@@ -3,7 +3,8 @@
 Custom firmware for the M5Stack Cardputer-ADV, with two modes used one at a time:
 
 - **Guitar Synth:** six-voice synth played from a Fishman TriplePlay, one voice per string.
-- **Sequencer:** 8-track polyphonic MIDI sequencer with arps, MIDI effects and CC lanes.
+- **Sequencer:** 8-track polyphonic MIDI sequencer with arps, MIDI effects, and LFOs and
+  envelopes that can be assigned to CCs.
 
 ## Status
 
@@ -57,11 +58,12 @@ MIDI only. Flashing steps are in `docs/bringup.md`.
 |---|---|
 | `firmware/components/midi` | Parsers, USB-MIDI packets, the queue between cores |
 | `firmware/components/synth` | Voices, effects, presets, TriplePlay input handling |
-| `firmware/components/seq` | Sequencer, arps, MIDI effects, CC lanes, step storage |
+| `firmware/components/seq` | Sequencer, arps, MIDI effects, CC modulation, step storage |
 | `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD drivers |
 | `firmware/main` | The bring-up app, which the real app replaces later |
 | `host/` | Tests, WAV renderer, benchmark, TriplePlay simulator |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |
+| `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/bringup.md` | What to test when the Cardputer arrives |
 | `docs/addon-design.md` | Design for a cap with USB MIDI host and TRS MIDI |
 

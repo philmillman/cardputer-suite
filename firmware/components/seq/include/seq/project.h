@@ -8,7 +8,7 @@ constexpr int kMaxSteps = 64;
 constexpr int kPatterns = 16;
 constexpr int kChordNotes = 6;
 constexpr int kStepPoolSize = 2048;
-constexpr int kCcLanes = 2;
+constexpr int kCcMods = 4;
 constexpr int kChainLength = 32;
 constexpr int kPpqn = 96;
 constexpr int kTicksPerMidiClock = kPpqn / 24;
@@ -101,14 +101,42 @@ struct FxConfig {
   uint8_t curveAmount = 100;
 };
 
-enum class CcShape : uint8_t { Off, Sine, Triangle, Ramp, Saw, Square, SampleHold, SmoothRandom };
+enum class ModSource : uint8_t { Off, Lfo, Envelope };
 
-struct CcLane {
-  CcShape shape = CcShape::Off;
+enum class LfoShape : uint8_t { Sine, Triangle, Ramp, Saw, Square, SampleHold, SmoothRandom };
+
+struct LfoConfig {
+  LfoShape shape = LfoShape::Triangle;
+  uint16_t periodTicks = kPpqn * 4;
+  uint8_t phase = 0;       // percent of a cycle
+  bool retrigger = false;  // restart on each note, instead of staying locked to the transport
+};
+
+enum class EnvTrigger : uint8_t {
+  Note,     // every note the track plays, with a chord counting once
+  Legato,   // only a note that starts while the track is silent
+  Pattern,  // each pass of the pattern, with no notes needed
+};
+
+// Times are in ticks, so they follow the tempo.
+struct EnvConfig {
+  EnvTrigger trigger = EnvTrigger::Note;
+  bool oneShot = false;  // run through the decay and release however short the notes are
+  uint16_t attackTicks = 0;
+  uint16_t decayTicks = kPpqn / 2;
+  uint8_t sustain = 0;  // percent of the way from low to high
+  uint16_t releaseTicks = kPpqn / 4;
+};
+
+// Drives one CC from an LFO or an envelope. Set low above high to invert it.
+struct CcMod {
+  ModSource source = ModSource::Off;
   uint8_t cc = 1;
   uint8_t low = 0;
   uint8_t high = 127;
-  uint16_t periodTicks = kPpqn * 4;
+  int8_t channel = -1;  // -1 follows the track; set it to reach gear the track doesn't play
+  LfoConfig lfo;
+  EnvConfig env;
 };
 
 struct Track {
@@ -118,7 +146,7 @@ struct Track {
   uint8_t stepTicks = kDefaultStepTicks;
   ArpConfig arp;
   FxConfig fx;
-  CcLane lanes[kCcLanes];
+  CcMod mods[kCcMods];
 };
 
 struct ChainEntry {

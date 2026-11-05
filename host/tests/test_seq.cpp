@@ -512,54 +512,426 @@ TEST(fx_humanize_stays_within_limits) {
   CHECK_EQ(r.out.soundingCount(), 0);
 }
 
-// CC lanes
+// CC modulation
 
 namespace {
-std::vector<int> runLane(CcShape shape, uint8_t low, uint8_t high) {
-  Rig r;
-  CcLane& lane = r.project->tracks[3].lanes[1];
+constexpr uint8_t kModCc = 21;
+
+std::vector<Logged> modCcs(const Rig& r, uint8_t cc = kModCc) {
+  std::vector<Logged> out;
+  for (const Logged& l : r.out.log) {
+    if (l.event.type() == midi::kControlChange && l.event.d1 == cc) out.push_back(l);
+  }
+  return out;
+}
+
+// The value the receiving synth holds at the end of a tick.
+int ccAt(const Rig& r, uint32_t tick) {
+  int value = -1;
+  for (const Logged& l : modCcs(r)) {
+    if (l.tick <= tick) value = l.event.d2;
+  }
+  return value;
+}
+
+int countValue(const Rig& r, int value) {
+  int n = 0;
+  for (const Logged& l : modCcs(r)) n += l.event.d2 == value ? 1 : 0;
+  return n;
+}
+
+int peak(const Rig& r) {
+  int value = -1;
+  for (const Logged& l : modCcs(r)) value = std::max<int>(value, l.event.d2);
+  return value;
+}
+
+CcMod& setUpLfo(Rig& r, LfoShape shape, uint8_t low, uint8_t high) {
+  CcMod& mod = r.project->tracks[3].mods[1];
   r.project->tracks[3].channel = 4;
-  lane.shape = shape;
-  lane.cc = 21;
-  lane.low = low;
-  lane.high = high;
-  lane.periodTicks = 96;
+  mod.source = ModSource::Lfo;
+  mod.cc = kModCc;
+  mod.low = low;
+  mod.high = high;
+  mod.lfo.shape = shape;
+  mod.lfo.periodTicks = 96;
+  return mod;
+}
+
+std::vector<int> runLfo(LfoShape shape, uint8_t low, uint8_t high) {
+  Rig r;
+  setUpLfo(r, shape, low, high);
   r.start();
   r.advance(96 * 3);
   std::vector<int> values;
-  for (const Logged& l : r.out.log) {
-    if (l.event.type() == midi::kControlChange) {
-      CHECK_EQ(l.event.channel(), 4);
-      CHECK_EQ(l.event.d1, 21);
-      values.push_back(l.event.d2);
-    }
+  for (const Logged& l : modCcs(r)) {
+    CHECK_EQ(l.event.channel(), 4);
+    values.push_back(l.event.d2);
   }
   return values;
 }
+
+CcMod& setUpEnv(Rig& r, uint16_t attack, uint16_t decay, uint8_t sustain, uint16_t release) {
+  CcMod& mod = r.project->tracks[0].mods[0];
+  mod.source = ModSource::Envelope;
+  mod.cc = kModCc;
+  mod.env.attackTicks = attack;
+  mod.env.decayTicks = decay;
+  mod.env.sustain = sustain;
+  mod.env.releaseTicks = release;
+  return mod;
+}
+
+// One note on the first step of track 0.
+Step& addNote(Rig& r, uint8_t gate) {
+  r.project->toggleNote(0, 0, 0, 60);
+  Step* step = r.project->steps.find(0, 0, 0);
+  step->gate = gate;
+  return *step;
+}
 }  // namespace
 
-TEST(lanes_cover_the_range_for_every_shape) {
-  for (CcShape shape : {CcShape::Sine, CcShape::Triangle, CcShape::Ramp, CcShape::Saw,
-                        CcShape::Square}) {
-    const auto v = runLane(shape, 20, 100);
+TEST(lfo_covers_the_range_for_every_shape) {
+  for (LfoShape shape : {LfoShape::Sine, LfoShape::Triangle, LfoShape::Ramp, LfoShape::Saw,
+                         LfoShape::Square}) {
+    const auto v = runLfo(shape, 20, 100);
     CHECK(!v.empty());
     const int lo = *std::min_element(v.begin(), v.end());
     const int hi = *std::max_element(v.begin(), v.end());
     CHECK(lo >= 20 && hi <= 100);
     CHECK(lo <= 25 && hi >= 90);
   }
-  for (CcShape shape : {CcShape::SampleHold, CcShape::SmoothRandom}) {
-    for (int value : runLane(shape, 40, 60)) CHECK(value >= 40 && value <= 60);
+  for (LfoShape shape : {LfoShape::SampleHold, LfoShape::SmoothRandom}) {
+    for (int value : runLfo(shape, 40, 60)) CHECK(value >= 40 && value <= 60);
   }
 }
 
-TEST(lanes_only_send_when_the_value_changes) {
-  // Square wave over 3 cycles: at most 6 changes, not one per clock.
-  CHECK(runLane(CcShape::Square, 0, 127).size() <= 7);
+TEST(lfo_only_sends_when_the_value_changes) {
+  // Square wave over 3 cycles: at most 6 changes, not one per update.
+  CHECK(runLfo(LfoShape::Square, 0, 127).size() <= 7);
 }
 
-TEST(lanes_at_midi_clock_rate_at_most) {
-  CHECK(runLane(CcShape::Ramp, 0, 127).size() <= 3 * 24 + 1);
+TEST(lfo_updates_at_48_ppqn_at_most) {
+  CHECK(runLfo(LfoShape::Ramp, 0, 127).size() <= 3 * 48 + 1);
+}
+
+TEST(lfo_lines_up_with_the_transport_whenever_it_starts) {
+  const auto run = [](int idleTicks) {
+    Rig r;
+    setUpLfo(r, LfoShape::Ramp, 0, 127);
+    r.advance(idleTicks);
+    r.out.tickNow = 0;
+    r.start();
+    r.advance(200);
+    return modCcs(r);
+  };
+  const auto a = run(0);
+  const auto b = run(37);
+  CHECK_EQ(a.size(), b.size());
+  for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+    CHECK_EQ(a[i].tick, b[i].tick);
+    CHECK_EQ(a[i].event.d2, b[i].event.d2);
+  }
+  CHECK_EQ(a.front().tick, 0);
+  CHECK_EQ(a.front().event.d2, 0);
+}
+
+TEST(lfo_restarts_from_the_top_when_the_transport_restarts) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 127);
+  r.start();
+  r.advance(50);
+  r.seq->stop();
+  r.out.log.clear();
+  r.start();
+  CHECK_EQ(modCcs(r).front().event.d2, 0);
+}
+
+TEST(lfo_phase_offsets_the_cycle) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 100).lfo.phase = 25;
+  r.start();
+  CHECK_EQ(modCcs(r).front().event.d2, 25);
+}
+
+TEST(lfo_retrigger_restarts_on_each_note) {
+  const auto run = [](bool retrigger) {
+    Rig r;
+    setUpLfo(r, LfoShape::Ramp, 0, 127).lfo.retrigger = retrigger;
+    for (uint8_t step = 0; step < 16; ++step) r.project->toggleNote(0, 3, step, 60);
+    r.start();
+    r.advance(200);
+    return peak(r);
+  };
+  CHECK(run(false) >= 120);
+  CHECK(run(true) <= 32);  // restarted every 24 ticks, a quarter of the way up
+}
+
+TEST(lfo_waits_for_the_transport) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 127);
+  r.advance(96);
+  CHECK(modCcs(r).empty());
+}
+
+TEST(env_stages_follow_the_tempo_grid) {
+  Rig r;
+  CcMod& mod = setUpEnv(r, 24, 24, 50, 24);
+  mod.high = 100;
+  addNote(r, 250);  // a 60 tick note on a 24 tick step
+  r.start();
+  r.advance(120);
+  CHECK_EQ(ccAt(r, 0), 0);
+  CHECK_EQ(ccAt(r, 12), 50);
+  CHECK_EQ(ccAt(r, 24), 100);
+  CHECK_EQ(ccAt(r, 36), 75);
+  CHECK_EQ(ccAt(r, 48), 50);
+  CHECK_EQ(ccAt(r, 60), 50);
+  CHECK_EQ(ccAt(r, 72), 25);
+  CHECK_EQ(ccAt(r, 84), 0);
+  CHECK_EQ(ccAt(r, 120), 0);
+}
+
+TEST(env_cc_reaches_the_synth_before_its_note) {
+  Rig r;
+  setUpEnv(r, 0, 96, 0, 0);
+  addNote(r, 100);
+  r.start();
+  int ccIndex = -1;
+  int noteIndex = -1;
+  for (size_t i = 0; i < r.out.log.size(); ++i) {
+    const Event& e = r.out.log[i].event;
+    if (ccIndex < 0 && e.type() == midi::kControlChange) ccIndex = static_cast<int>(i);
+    if (noteIndex < 0 && e.isNoteOn()) noteIndex = static_cast<int>(i);
+  }
+  CHECK(ccIndex >= 0 && noteIndex >= 0);
+  CHECK(ccIndex < noteIndex);
+  CHECK_EQ(r.out.log[static_cast<size_t>(ccIndex)].event.d2, 127);
+}
+
+TEST(env_counts_a_chord_once_and_each_ratchet_separately) {
+  Rig r;
+  setUpEnv(r, 0, 2, 0, 0);
+  addNote(r, 50).ratchet = 2;
+  r.project->toggleNote(0, 0, 0, 64);
+  r.project->toggleNote(0, 0, 0, 67);
+  r.start();
+  r.advance(24);
+  CHECK_EQ(countValue(r, 127), 2);
+}
+
+TEST(env_note_trigger_fires_on_every_note_but_legato_only_from_silence) {
+  const auto run = [](EnvTrigger trigger) {
+    Rig r;
+    setUpEnv(r, 0, 24, 50, 24).env.trigger = trigger;
+    r.seq->liveNoteOn(60, 100);
+    r.advance(48);
+    r.seq->liveNoteOn(64, 100);
+    r.advance(48);
+    const int peaks = countValue(r, 127);
+    r.seq->liveNoteOff(60);
+    r.advance(48);
+    const int sustained = ccAt(r, r.out.tickNow);
+    r.seq->liveNoteOff(64);
+    r.advance(48);
+    CHECK_EQ(sustained, 64);  // one of the two notes is still held
+    CHECK_EQ(ccAt(r, r.out.tickNow), 0);
+    r.seq->liveNoteOn(60, 100);
+    r.advance(4);
+    CHECK_EQ(countValue(r, 127), peaks + 1);  // silent again, so both modes fire
+    return peaks;
+  };
+  CHECK_EQ(run(EnvTrigger::Note), 2);
+  CHECK_EQ(run(EnvTrigger::Legato), 1);
+}
+
+TEST(env_retrigger_rises_from_the_current_level) {
+  Rig r;
+  setUpEnv(r, 48, 96, 100, 0);
+  r.seq->liveNoteOn(60, 100);
+  r.advance(24);
+  const int before = ccAt(r, r.out.tickNow);
+  CHECK(before > 40);
+  r.seq->liveNoteOn(64, 100);
+  r.advance(50);  // updates land on even ticks, and the attack ends on tick 72
+  int last = -1;
+  for (const Logged& l : modCcs(r)) {
+    CHECK(l.event.d2 >= last);  // no drop back to the floor
+    last = l.event.d2;
+  }
+  CHECK_EQ(last, 127);
+}
+
+TEST(env_one_shot_outlives_a_short_note) {
+  const auto run = [](bool oneShot) {
+    Rig r;
+    setUpEnv(r, 24, 24, 100, 24).env.oneShot = oneShot;
+    addNote(r, 10);  // 2 ticks long
+    r.start();
+    r.advance(90);
+    CHECK_EQ(ccAt(r, 90), 0);  // sustain doesn't hold it open either way
+    return peak(r);
+  };
+  CHECK_EQ(run(true), 127);
+  CHECK(run(false) < 30);
+}
+
+TEST(env_pattern_trigger_needs_no_notes) {
+  Rig r;
+  setUpEnv(r, 0, 24, 100, 0).env.trigger = EnvTrigger::Pattern;
+  r.project->patternTicks[0] = 96;
+  r.start();
+  r.advance(200);
+  std::vector<uint32_t> peaks;
+  for (const Logged& l : modCcs(r)) {
+    if (l.event.d2 == 127) peaks.push_back(l.tick);
+  }
+  CHECK_EQ(peaks.size(), 3);
+  CHECK_EQ(peaks[0], 0);
+  CHECK_EQ(peaks[1], 96);
+  CHECK_EQ(peaks[2], 192);
+  CHECK_EQ(ccAt(r, 90), 0);  // releases without a gate to hold it at sustain
+}
+
+TEST(env_inverts_when_low_is_above_high) {
+  Rig r;
+  CcMod& mod = setUpEnv(r, 0, 24, 0, 0);
+  mod.low = 127;
+  mod.high = 0;
+  addNote(r, 50);
+  r.start();
+  r.advance(48);
+  CHECK_EQ(ccAt(r, 0), 0);
+  CHECK_EQ(ccAt(r, 48), 127);
+}
+
+TEST(mod_channel_can_differ_from_the_track) {
+  Rig r;
+  setUpEnv(r, 0, 24, 0, 0).channel = 9;
+  r.project->tracks[0].channel = 2;
+  addNote(r, 50);
+  r.start();
+  r.advance(48);
+  CHECK(!modCcs(r).empty());
+  for (const Logged& l : modCcs(r)) CHECK_EQ(l.event.channel(), 9);
+  for (const Logged& l : r.out.noteOns()) CHECK_EQ(l.event.channel(), 2);
+}
+
+TEST(idle_env_sends_nothing) {
+  Rig r;
+  setUpEnv(r, 0, 24, 50, 24);
+  r.advance(100);
+  r.start();
+  r.advance(100);
+  CHECK(modCcs(r).empty());
+}
+
+TEST(stop_returns_a_running_env_to_rest) {
+  Rig r;
+  CcMod& mod = setUpEnv(r, 0, 24, 100, 96);
+  mod.low = 10;
+  addNote(r, 250);
+  r.start();
+  r.advance(10);
+  CHECK_EQ(ccAt(r, 10), 127);
+  r.seq->stop();
+  const auto sent = modCcs(r);
+  CHECK_EQ(sent.back().event.d2, 10);
+  r.advance(200);
+  CHECK_EQ(modCcs(r).size(), sent.size());
+}
+
+TEST(muted_track_stops_its_mods) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 127);
+  r.project->tracks[3].muted = true;
+  CcMod& env = setUpEnv(r, 0, 96, 100, 96);
+  r.project->tracks[0].mods[0].cc = kModCc + 1;
+  r.seq->setLiveTrack(0);
+  r.start();
+  r.seq->liveNoteOn(60, 100);
+  r.advance(10);
+  CHECK(modCcs(r).empty());  // the LFO on track 3
+
+  const auto envCcs = [&] { return modCcs(r, env.cc); };
+  CHECK_EQ(envCcs().back().event.d2, 127);
+  r.project->tracks[0].muted = true;
+  r.advance(2);
+  CHECK_EQ(envCcs().back().event.d2, 0);  // left parked, not stuck high
+  const size_t sent = envCcs().size();
+  r.seq->liveNoteOn(64, 100);
+  r.advance(10);
+  CHECK_EQ(envCcs().size(), sent);
+}
+
+TEST(env_gate_follows_the_track_the_note_started_on) {
+  Rig r;
+  CcMod& mod = r.project->tracks[1].mods[0];
+  mod.source = ModSource::Envelope;
+  mod.cc = kModCc;
+  mod.env.sustain = 100;
+  mod.env.releaseTicks = 0;
+  r.seq->setLiveTrack(1);
+  r.seq->liveNoteOn(60, 100);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, r.out.tickNow), 127);
+  r.seq->setLiveTrack(2);
+  r.seq->liveNoteOff(60);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, r.out.tickNow), 0);
+}
+
+TEST(env_fires_when_a_late_note_actually_sounds) {
+  Rig r;
+  setUpEnv(r, 0, 2, 0, 0);
+  r.project->tracks[0].fx.echoRepeats = 1;
+  r.project->tracks[0].fx.echoTicks = 30;
+  addNote(r, 50);
+  r.start();
+  r.advance(40);
+  std::vector<uint32_t> peaks;
+  for (const Logged& l : modCcs(r)) {
+    if (l.event.d2 == 127) peaks.push_back(l.tick);
+  }
+  CHECK_EQ(peaks.size(), 2);
+  CHECK_EQ(peaks[0], 0);
+  CHECK_EQ(peaks[1], 30);
+}
+
+TEST(env_follows_an_external_clock) {
+  Rig r;
+  CcMod& mod = setUpEnv(r, 24, 96, 100, 0);
+  mod.high = 100;
+  r.seq->setClockSource(ClockSource::External);
+  r.seq->liveNoteOn(60, 100);
+  r.out.tickNow = 0;
+  for (int clock = 0; clock < 3; ++clock) r.seq->handleMidi(Event::realtime(midi::kClock));
+  CHECK_EQ(modCcs(r).back().event.d2, 42);  // ticks 0-11 ran, so last updated 10/24 up
+}
+
+TEST(mod_output_is_capped_without_starving_any_mod) {
+  Rig r;
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    for (uint8_t m = 0; m < kCcMods; ++m) {
+      CcMod& mod = r.project->tracks[t].mods[m];
+      mod.source = ModSource::Lfo;
+      mod.cc = static_cast<uint8_t>(t * kCcMods + m);
+      mod.lfo.shape = LfoShape::Ramp;
+      mod.lfo.periodTicks = 48;
+    }
+  }
+  r.start();
+  r.advance(960);
+  std::vector<int> perTick(961 + 1, 0);
+  std::vector<int> perMod(kTracks * kCcMods, 0);
+  for (const Logged& l : r.out.log) {
+    if (l.event.type() != midi::kControlChange) continue;
+    ++perTick[l.tick];
+    ++perMod[l.event.d1];
+  }
+  for (int n : perTick) CHECK(n <= 4);
+  for (int n : perMod) CHECK(n >= 20);
+  CHECK_EQ(r.out.count(midi::kClock), 960 / 4 + 1);
 }
 
 // Patterns
@@ -737,6 +1109,25 @@ TEST(stress_random_edits_while_playing_leave_nothing_stuck) {
           r.seq->start();
         }
         break;
+      case 13: {
+        CcMod& mod = t.mods[pick(kCcMods)];
+        mod.source = static_cast<ModSource>(pick(3));
+        mod.cc = static_cast<uint8_t>(pick(128));
+        mod.low = static_cast<uint8_t>(pick(128));
+        mod.high = static_cast<uint8_t>(pick(128));
+        mod.channel = static_cast<int8_t>(pick(17) - 1);
+        mod.lfo.shape = static_cast<LfoShape>(pick(7));
+        mod.lfo.periodTicks = static_cast<uint16_t>(pick(400));  // includes 0
+        mod.lfo.phase = static_cast<uint8_t>(pick(256));
+        mod.lfo.retrigger = pick(2) == 0;
+        mod.env.trigger = static_cast<EnvTrigger>(pick(3));
+        mod.env.oneShot = pick(2) == 0;
+        mod.env.attackTicks = static_cast<uint16_t>(pick(100));
+        mod.env.decayTicks = static_cast<uint16_t>(pick(100));
+        mod.env.sustain = static_cast<uint8_t>(pick(256));
+        mod.env.releaseTicks = static_cast<uint16_t>(pick(100));
+        break;
+      }
       default:
         break;
     }
@@ -744,6 +1135,12 @@ TEST(stress_random_edits_while_playing_leave_nothing_stuck) {
   }
   r.seq->stop();
   CHECK_EQ(r.out.soundingCount(), 0);
+  const size_t sent = r.out.log.size();
+  r.advance(1000);  // nothing is left running once stopped
+  CHECK_EQ(r.out.log.size(), sent);
+  for (const Logged& l : r.out.log) {
+    if (l.event.type() == midi::kControlChange) CHECK(l.event.d2 <= 127);
+  }
 }
 
 // Together with the synth's budget this leaves the rest of internal RAM for

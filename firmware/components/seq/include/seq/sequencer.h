@@ -50,6 +50,7 @@ class Sequencer {
   struct Scheduled {
     uint32_t tick;
     midi::Event event;
+    uint8_t track;
   };
   struct ArpState {
     uint8_t held[kArpHeld];
@@ -64,15 +65,22 @@ class Sequencer {
     bool used;
     uint8_t input;
     uint8_t channel;
+    uint8_t track;
     uint8_t count;
     uint8_t outputs[kMaxOutputPerNote];
     int8_t arpTrack;
   };
-  struct LaneState {
+  enum class EnvStage : uint8_t { Idle, Attack, Decay, Sustain, Release };
+  struct ModState {
     int16_t lastValue;
     uint8_t randomA;
     uint8_t randomB;
     uint32_t lastCycle;
+    uint32_t lfoOrigin;
+    EnvStage stage;
+    uint32_t stageStart;
+    float startLevel;
+    float level;
   };
 
   void tick();
@@ -80,7 +88,15 @@ class Sequencer {
   void firePatternSteps();
   void fireStep(uint8_t trackIndex, uint8_t stepIndex);
   void runArps();
-  void runLanes();
+  void runMods();
+  void triggerPatternEnvelopes();
+  void noteStarted(uint8_t trackIndex);
+  void noteEnded(uint8_t trackIndex);
+  void triggerEnvelope(uint8_t trackIndex, uint8_t modIndex);
+  void parkEnvelope(uint8_t trackIndex, uint8_t modIndex);
+  void advanceEnvelope(const EnvConfig& env, ModState& state) const;
+  float lfoLevel(const LfoConfig& lfo, ModState& state);
+  bool sendModValue(uint8_t trackIndex, uint8_t modIndex, float level);
   void checkPatternBoundary();
   void switchPattern(uint8_t pattern);
 
@@ -88,7 +104,7 @@ class Sequencer {
                 uint32_t lengthTicks);
   int transformNote(const FxConfig& fx, uint8_t note, uint8_t* out) const;
   uint8_t transformVelocity(const FxConfig& fx, uint8_t velocity);
-  bool schedulePair(uint8_t channel, uint8_t note, uint8_t velocity, uint32_t atTick,
+  bool schedulePair(uint8_t trackIndex, uint8_t note, uint8_t velocity, uint32_t atTick,
                     uint32_t lengthTicks);
   void sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity);
   void sendNoteOff(uint8_t channel, uint8_t note);
@@ -110,8 +126,10 @@ class Sequencer {
 
   uint32_t now_ = 0;             // free-running, drives notes and arps
   uint32_t patternTick_ = 0;
+  uint32_t transportTick_ = 0;   // since start, so synced LFOs line up with the bars
   uint32_t trackTick_[kTracks] = {};
   uint32_t clockDivider_ = 0;
+  uint32_t modDivider_ = 0;
   uint64_t tickAccumulator_ = 0;
 
   Scheduled scheduled_[kSchedulerSize];
@@ -120,7 +138,9 @@ class Sequencer {
   uint8_t sounding_[16][128];
   ArpState arps_[kTracks];
   LiveNote live_[kLiveNotes];
-  LaneState lanes_[kTracks][kCcLanes];
+  ModState mods_[kTracks][kCcMods];
+  uint16_t trackNotes_[kTracks] = {};  // notes sounding, which is an envelope's gate
+  int nextMod_ = 0;
   uint32_t rng_ = 0x1234567u;
 
   uint64_t lastTapMicros_ = 0;

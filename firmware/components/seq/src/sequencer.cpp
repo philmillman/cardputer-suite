@@ -47,7 +47,11 @@ constexpr uint32_t kMinBpmHundredths = 2000;
 constexpr uint32_t kMaxBpmHundredths = 30000;
 constexpr uint64_t kTapTimeoutMicros = 2000000;
 constexpr uint32_t kLiveEchoLengthTicks = 12;
-constexpr uint32_t kLaneIntervalTicks = kTicksPerMidiClock;
+constexpr uint32_t kModIntervalTicks = 2;
+// DIN writes block the sequencer task and USB drops packets when its FIFO is
+// full, so CC movement can't be allowed to crowd out notes and clock.
+constexpr int kCcPerModUpdate = 4;
+constexpr uint32_t kNoCycle = 0xFFFFFFFFu;
 
 inline bool isDue(uint32_t tick, uint32_t now) {
   return static_cast<int32_t>(now - tick) >= 0;
@@ -73,8 +77,8 @@ Sequencer::Sequencer(Project& project, midi::Sink& out) : project_(project), out
   std::memset(sounding_, 0, sizeof(sounding_));
   std::memset(arps_, 0, sizeof(arps_));
   std::memset(live_, 0, sizeof(live_));
-  for (auto& trackLanes : lanes_) {
-    for (LaneState& lane : trackLanes) lane = {-1, 0, 0, 0xFFFFFFFFu};
+  for (auto& trackMods : mods_) {
+    for (ModState& mod : trackMods) mod = {-1, 0, 0, kNoCycle, 0, EnvStage::Idle, 0, 0.0f, 0.0f};
   }
 }
 
@@ -91,8 +95,20 @@ void Sequencer::start() {
   if (playing_) stop();
   playing_ = true;
   patternTick_ = 0;
+  transportTick_ = 0;
   clockDivider_ = 0;
+  modDivider_ = 0;
   tickAccumulator_ = 0;
+  for (int t = 0; t < kTracks; ++t) {
+    for (int m = 0; m < kCcMods; ++m) {
+      if (project_.tracks[t].mods[m].source != ModSource::Lfo) continue;
+      ModState& state = mods_[t][m];
+      state.lastValue = -1;
+      state.lfoOrigin = 0;
+      state.lastCycle = kNoCycle;
+      state.randomB = static_cast<uint8_t>(nextRandom() & 0x7F);
+    }
+  }
   std::memset(trackTick_, 0, sizeof(trackTick_));
   chainIndex_ = 0;
   chainRepeat_ = 0;
@@ -236,14 +252,16 @@ void Sequencer::tick() {
       clockDivider_ = (clockDivider_ + 1) % kTicksPerMidiClock;
     }
     checkPatternBoundary();
+    if (patternTick_ == 0) triggerPatternEnvelopes();
     firePatternSteps();
-    runLanes();
   }
   runArps();
+  runMods();
   runDueEvents();
   ++now_;
   if (playing_) {
     ++patternTick_;
+    ++transportTick_;
     for (uint32_t& t : trackTick_) ++t;
   }
 }
@@ -252,12 +270,20 @@ void Sequencer::runDueEvents() {
   if (scheduledCount_ == 0) return;
   // Offs first, so a repeated note ends before its next attack.
   for (const bool wantOff : {true, false}) {
+    // Envelopes move first, so a synth hears the new CC value before the attack.
+    if (!wantOff) {
+      for (int i = 0; i < scheduledCount_; ++i) {
+        const Scheduled& s = scheduled_[i];
+        if (isDue(s.tick, now_) && !s.event.isNoteOff()) noteStarted(s.track);
+      }
+    }
     int write = 0;
     for (int i = 0; i < scheduledCount_; ++i) {
       const Scheduled& s = scheduled_[i];
       if (isDue(s.tick, now_) && s.event.isNoteOff() == wantOff) {
         if (wantOff) {
           sendNoteOff(s.event.channel(), s.event.d1);
+          noteEnded(s.track);
         } else {
           sendNoteOn(s.event.channel(), s.event.d1, s.event.d2);
         }
@@ -364,60 +390,206 @@ void Sequencer::runArps() {
   }
 }
 
-// CC lanes
+// CC modulation
 
-void Sequencer::runLanes() {
-  if (now_ % kLaneIntervalTicks != 0) return;
-  for (int t = 0; t < kTracks; ++t) {
-    const Track& track = project_.tracks[t];
-    for (int l = 0; l < kCcLanes; ++l) {
-      const CcLane& lane = track.lanes[l];
-      if (lane.shape == CcShape::Off) continue;
-      LaneState& state = lanes_[t][l];
-      const uint32_t period = std::max<uint16_t>(lane.periodTicks, 1);
-      const uint32_t cycle = now_ / period;
-      const float phase =
-          static_cast<float>(now_ % period) / static_cast<float>(period);
-      if (cycle != state.lastCycle) {
-        state.lastCycle = cycle;
-        state.randomA = state.randomB;
-        state.randomB = static_cast<uint8_t>(nextRandom() & 0x7F);
-      }
-      float shape = 0.0f;
-      switch (lane.shape) {
-        case CcShape::Sine:
-          shape = 0.5f + 0.5f * std::sin(2.0f * 3.14159265f * phase);
-          break;
-        case CcShape::Triangle:
-          shape = phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
-          break;
-        case CcShape::Ramp:
-          shape = phase;
-          break;
-        case CcShape::Saw:
-          shape = 1.0f - phase;
-          break;
-        case CcShape::Square:
-          shape = phase < 0.5f ? 1.0f : 0.0f;
-          break;
-        case CcShape::SampleHold:
-          shape = static_cast<float>(state.randomB) / 127.0f;
-          break;
-        case CcShape::SmoothRandom:
-          shape = (static_cast<float>(state.randomA) * (1.0f - phase) +
-                   static_cast<float>(state.randomB) * phase) /
-                  127.0f;
-          break;
-        case CcShape::Off:
-          break;
-      }
-      const float range = static_cast<float>(lane.high) - static_cast<float>(lane.low);
-      const int value = std::clamp(
-          static_cast<int>(static_cast<float>(lane.low) + range * shape + 0.5f), 0, 127);
-      if (value == state.lastValue) continue;
-      state.lastValue = static_cast<int16_t>(value);
-      out_.send(Event::cc(track.channel, lane.cc, static_cast<uint8_t>(value)));
+void Sequencer::noteStarted(uint8_t t) {
+  const bool wasSilent = trackNotes_[t] == 0;
+  ++trackNotes_[t];
+  const Track& track = project_.tracks[t];
+  if (track.muted) return;
+  // Restarting twice on one tick changes nothing, so a chord counts once.
+  for (uint8_t m = 0; m < kCcMods; ++m) {
+    const CcMod& mod = track.mods[m];
+    if (mod.source == ModSource::Lfo && mod.lfo.retrigger && playing_) {
+      ModState& state = mods_[t][m];
+      state.lfoOrigin = transportTick_;
+      state.lastCycle = kNoCycle;
+      sendModValue(t, m, lfoLevel(mod.lfo, state));
+    } else if (mod.source == ModSource::Envelope &&
+               (mod.env.trigger == EnvTrigger::Note ||
+                (mod.env.trigger == EnvTrigger::Legato && wasSilent))) {
+      triggerEnvelope(t, m);
     }
+  }
+}
+
+void Sequencer::noteEnded(uint8_t t) {
+  // runMods() starts the release, which leaves a same-tick off and on as a retrigger.
+  if (trackNotes_[t] > 0) --trackNotes_[t];
+}
+
+void Sequencer::triggerPatternEnvelopes() {
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    const Track& track = project_.tracks[t];
+    if (track.muted) continue;
+    for (uint8_t m = 0; m < kCcMods; ++m) {
+      const CcMod& mod = track.mods[m];
+      if (mod.source == ModSource::Envelope && mod.env.trigger == EnvTrigger::Pattern) {
+        triggerEnvelope(t, m);
+      }
+    }
+  }
+}
+
+void Sequencer::triggerEnvelope(uint8_t t, uint8_t m) {
+  const EnvConfig& env = project_.tracks[t].mods[m].env;
+  ModState& state = mods_[t][m];
+  advanceEnvelope(env, state);
+  // Attacks start from the current level, so a retrigger never makes the CC jump.
+  state.startLevel = state.level;
+  state.stage = EnvStage::Attack;
+  state.stageStart = now_;
+  advanceEnvelope(env, state);
+  sendModValue(t, m, state.level);
+}
+
+void Sequencer::parkEnvelope(uint8_t t, uint8_t m) {
+  ModState& state = mods_[t][m];
+  if (state.stage == EnvStage::Idle) return;
+  state.stage = EnvStage::Idle;
+  state.level = 0.0f;
+  if (project_.tracks[t].mods[m].source == ModSource::Envelope) sendModValue(t, m, 0.0f);
+}
+
+void Sequencer::advanceEnvelope(const EnvConfig& env, ModState& state) const {
+  const float sustain = static_cast<float>(std::min<uint8_t>(env.sustain, 100)) / 100.0f;
+  for (;;) {
+    const uint32_t elapsed = now_ - state.stageStart;
+    switch (state.stage) {
+      case EnvStage::Idle:
+        state.level = 0.0f;
+        return;
+      case EnvStage::Attack:
+        if (elapsed < env.attackTicks) {
+          const float progress =
+              static_cast<float>(elapsed) / static_cast<float>(env.attackTicks);
+          state.level = state.startLevel + (1.0f - state.startLevel) * progress;
+          return;
+        }
+        state.stageStart += env.attackTicks;
+        state.stage = EnvStage::Decay;
+        break;
+      case EnvStage::Decay:
+        if (elapsed < env.decayTicks) {
+          const float progress = static_cast<float>(elapsed) / static_cast<float>(env.decayTicks);
+          state.level = 1.0f + (sustain - 1.0f) * progress;
+          return;
+        }
+        state.stageStart += env.decayTicks;
+        state.level = sustain;
+        if (env.oneShot || env.trigger == EnvTrigger::Pattern) {
+          state.startLevel = sustain;
+          state.stage = EnvStage::Release;
+        } else {
+          state.stage = EnvStage::Sustain;
+        }
+        break;
+      case EnvStage::Sustain:
+        state.level = sustain;
+        return;
+      case EnvStage::Release:
+        if (elapsed < env.releaseTicks) {
+          const float progress =
+              static_cast<float>(elapsed) / static_cast<float>(env.releaseTicks);
+          state.level = state.startLevel * (1.0f - progress);
+          return;
+        }
+        state.stage = EnvStage::Idle;
+        state.level = 0.0f;
+        return;
+    }
+  }
+}
+
+float Sequencer::lfoLevel(const LfoConfig& lfo, ModState& state) {
+  const uint32_t period = std::max<uint16_t>(lfo.periodTicks, 1);
+  const uint32_t ticks =
+      transportTick_ - state.lfoOrigin + period * std::min<uint8_t>(lfo.phase, 99) / 100;
+  const uint32_t cycle = ticks / period;
+  const float phase = static_cast<float>(ticks % period) / static_cast<float>(period);
+  if (cycle != state.lastCycle) {
+    state.lastCycle = cycle;
+    state.randomA = state.randomB;
+    state.randomB = static_cast<uint8_t>(nextRandom() & 0x7F);
+  }
+  switch (lfo.shape) {
+    case LfoShape::Sine:
+      return 0.5f + 0.5f * std::sin(2.0f * 3.14159265f * phase);
+    case LfoShape::Triangle:
+      return phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
+    case LfoShape::Ramp:
+      return phase;
+    case LfoShape::Saw:
+      return 1.0f - phase;
+    case LfoShape::Square:
+      return phase < 0.5f ? 1.0f : 0.0f;
+    case LfoShape::SampleHold:
+      return static_cast<float>(state.randomB) / 127.0f;
+    case LfoShape::SmoothRandom:
+      return (static_cast<float>(state.randomA) * (1.0f - phase) +
+              static_cast<float>(state.randomB) * phase) /
+             127.0f;
+  }
+  return 0.0f;
+}
+
+bool Sequencer::sendModValue(uint8_t t, uint8_t m, float level) {
+  const Track& track = project_.tracks[t];
+  const CcMod& mod = track.mods[m];
+  ModState& state = mods_[t][m];
+  const float range = static_cast<float>(mod.high) - static_cast<float>(mod.low);
+  const int value =
+      std::clamp(static_cast<int>(static_cast<float>(mod.low) + range * level + 0.5f), 0, 127);
+  if (value == state.lastValue) return false;
+  state.lastValue = static_cast<int16_t>(value);
+  const uint8_t channel = mod.channel < 0 ? track.channel : static_cast<uint8_t>(mod.channel);
+  out_.send(Event::cc(channel, mod.cc, static_cast<uint8_t>(value)));
+  return true;
+}
+
+void Sequencer::runMods() {
+  const bool due = modDivider_ == 0;
+  modDivider_ = (modDivider_ + 1) % kModIntervalTicks;
+  if (!due) return;
+  constexpr int kModCount = kTracks * kCcMods;
+  int budget = kCcPerModUpdate;
+  const int first = nextMod_;
+  for (int i = 0; i < kModCount && budget > 0; ++i) {
+    const int index = (first + i) % kModCount;
+    const uint8_t t = static_cast<uint8_t>(index / kCcMods);
+    const uint8_t m = static_cast<uint8_t>(index % kCcMods);
+    const Track& track = project_.tracks[t];
+    const CcMod& mod = track.mods[m];
+    ModState& state = mods_[t][m];
+    if (mod.source == ModSource::Off) {
+      state.stage = EnvStage::Idle;
+      state.lastValue = -1;
+      continue;
+    }
+    if (track.muted) {
+      parkEnvelope(t, m);
+      continue;
+    }
+    float level = 0.0f;
+    if (mod.source == ModSource::Lfo) {
+      if (!playing_) continue;
+      level = lfoLevel(mod.lfo, state);
+    } else {
+      // An idle envelope stays quiet, so powering on doesn't move anything.
+      if (state.stage == EnvStage::Idle) continue;
+      advanceEnvelope(mod.env, state);
+      const bool heldByNotes = state.stage == EnvStage::Attack || state.stage == EnvStage::Decay ||
+                               state.stage == EnvStage::Sustain;
+      const bool oneShot = mod.env.oneShot || mod.env.trigger == EnvTrigger::Pattern;
+      if (heldByNotes && !oneShot && trackNotes_[t] == 0) {
+        state.startLevel = state.level;
+        state.stage = EnvStage::Release;
+        state.stageStart = now_;
+      }
+      level = state.level;
+    }
+    // Whoever missed out goes first next time, so nothing starves under load.
+    if (sendModValue(t, m, level) && --budget == 0) nextMod_ = (index + 1) % kModCount;
   }
 }
 
@@ -471,27 +643,28 @@ void Sequencer::emitNote(uint8_t t, uint8_t note, uint8_t velocity, uint32_t atT
     const uint32_t delay =
         fx.humanizeTicks > 0 ? nextRandom() % (static_cast<uint32_t>(fx.humanizeTicks) + 1) : 0;
     const uint32_t at = atTick + delay;
-    schedulePair(track.channel, outputs[i], v, at, lengthTicks);
+    schedulePair(t, outputs[i], v, at, lengthTicks);
     int echoVelocity = v;
     for (uint32_t e = 1; e <= fx.echoRepeats; ++e) {
       echoVelocity = echoVelocity * fx.echoDecay / 100;
       if (echoVelocity < 1) break;
-      schedulePair(track.channel, outputs[i], static_cast<uint8_t>(echoVelocity),
-                   at + e * fx.echoTicks, lengthTicks);
+      schedulePair(t, outputs[i], static_cast<uint8_t>(echoVelocity), at + e * fx.echoTicks,
+                   lengthTicks);
     }
   }
 }
 
-bool Sequencer::schedulePair(uint8_t channel, uint8_t note, uint8_t velocity, uint32_t atTick,
+bool Sequencer::schedulePair(uint8_t t, uint8_t note, uint8_t velocity, uint32_t atTick,
                              uint32_t lengthTicks) {
   // Always both or neither: a lone note-on would stick.
   if (scheduledCount_ + 2 > kSchedulerSize) {
     ++dropped_;
     return false;
   }
-  scheduled_[scheduledCount_++] = {atTick, Event::noteOn(channel, note, velocity)};
+  const uint8_t channel = project_.tracks[t].channel;
+  scheduled_[scheduledCount_++] = {atTick, Event::noteOn(channel, note, velocity), t};
   scheduled_[scheduledCount_++] = {atTick + std::max<uint32_t>(lengthTicks, 1),
-                                   Event::noteOff(channel, note)};
+                                   Event::noteOff(channel, note), t};
   return true;
 }
 
@@ -512,6 +685,7 @@ void Sequencer::sendNoteOff(uint8_t channel, uint8_t note) {
 
 void Sequencer::allSoundingOff() {
   scheduledCount_ = 0;
+  std::memset(trackNotes_, 0, sizeof(trackNotes_));
   for (ArpState& arp : arps_) {
     arp.count = 0;
     arp.live = false;
@@ -523,6 +697,9 @@ void Sequencer::allSoundingOff() {
       sounding_[ch][note] = 0;
       out_.send(Event::noteOff(ch, note));
     }
+  }
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    for (uint8_t m = 0; m < kCcMods; ++m) parkEnvelope(t, m);
   }
 }
 
@@ -546,6 +723,7 @@ void Sequencer::liveNoteOn(uint8_t note, uint8_t velocity) {
   slot->used = true;
   slot->input = note;
   slot->channel = track.channel;
+  slot->track = liveTrack_;
   slot->count = 0;
   slot->arpTrack = -1;
 
@@ -567,12 +745,13 @@ void Sequencer::liveNoteOn(uint8_t note, uint8_t velocity) {
   slot->count = static_cast<uint8_t>(transformNote(fx, note, slot->outputs));
   for (int i = 0; i < slot->count; ++i) {
     const uint8_t v = transformVelocity(fx, velocity);
+    noteStarted(liveTrack_);
     sendNoteOn(track.channel, slot->outputs[i], v);
     int echoVelocity = v;
     for (uint32_t e = 1; e <= fx.echoRepeats; ++e) {
       echoVelocity = echoVelocity * fx.echoDecay / 100;
       if (echoVelocity < 1) break;
-      schedulePair(track.channel, slot->outputs[i], static_cast<uint8_t>(echoVelocity),
+      schedulePair(liveTrack_, slot->outputs[i], static_cast<uint8_t>(echoVelocity),
                    now_ + e * fx.echoTicks, kLiveEchoLengthTicks);
     }
   }
@@ -594,7 +773,10 @@ void Sequencer::liveNoteOff(uint8_t note) {
     } else {
       // Uses the notes recorded at note-on, so changing transpose or the live
       // track while holding a key can't leave a note stuck.
-      for (int i = 0; i < l.count; ++i) sendNoteOff(l.channel, l.outputs[i]);
+      for (int i = 0; i < l.count; ++i) {
+        sendNoteOff(l.channel, l.outputs[i]);
+        noteEnded(l.track);
+      }
     }
     return;
   }

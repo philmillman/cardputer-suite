@@ -1,0 +1,65 @@
+# CC modulation
+
+Each sequencer track has 4 modulators. Each one sends an LFO or an envelope to one CC. This
+is written and tested on a desktop only, and there's no screen to assign them yet: that
+comes with the Sequencer UI in milestone 5. Until then they're set in code, on
+`Track::mods` in `firmware/components/seq/include/seq/project.h`.
+
+## Settings on every modulator
+
+| Setting | What it does |
+|---|---|
+| Source | Off, LFO or envelope |
+| CC | The controller number to send |
+| Low, high | The CC range it moves over. Set low above high to invert it |
+| Channel | The track's channel by default, or any other, to reach gear the track doesn't play |
+
+## LFO
+
+| Setting | What it does |
+|---|---|
+| Shape | Sine, triangle, ramp, saw, square, sample and hold, smooth random |
+| Period | Length of a cycle in ticks, at 96 per quarter note |
+| Phase | Where in the cycle it starts, as a percent |
+| Retrigger | Restart on each note, instead of staying locked to the transport |
+
+Without retrigger, an LFO starts its cycle when the transport starts, so a 1-bar LFO stays
+lined up with the bar. LFOs only run while the transport is playing.
+
+## Envelope
+
+| Setting | What it does |
+|---|---|
+| Attack, decay, release | Stage lengths in ticks, so they follow the tempo |
+| Sustain | The level it holds, as a percent of the way from low to high |
+| Trigger | **Note:** every note, with a chord counting once. **Legato:** only a note that starts while the track is silent. **Pattern:** each pass of the pattern, with no notes needed |
+| One shot | Run through decay and release however short the notes are. Pattern trigger always does this |
+
+- Stages are straight lines in CC values.
+- Echoes and ratchets are real notes, so they trigger it too, when they sound.
+- A retrigger rises from the current level, so the CC doesn't jump.
+- The first CC value goes out just before the note that triggered it.
+- Envelopes also respond to live notes while stopped. On an external clock they only move
+  while clock messages are arriving.
+
+## Behaviour to know about
+
+- **Stop:** a running envelope goes straight to its low value. An LFO stays at its last value.
+- **Mute:** a muted track sends no CCs from its modulators, and a running envelope goes to
+  its low value.
+- **Power on:** an envelope that hasn't been triggered sends nothing, so it can't move
+  anything on the receiving gear.
+- **Same CC twice:** nothing stops two modulators sending the same CC on the same channel.
+  They'd fight.
+
+## Output limit
+
+Modulators update every 2 ticks, and together send at most 4 CCs per update. That's about
+384 CCs per second at 120 BPM, and a DIN cable carries about 1000 messages per second. Writes
+to DIN block the sequencer task and USB drops packets when its buffer is full, so without a
+limit heavy modulation could delay clock or lose note-offs. Modulators take turns when the
+limit is reached, so none of them stalls. The first value of an envelope or a retriggered
+LFO goes out straight away and doesn't count toward the limit.
+
+Neither figure has been tested on hardware yet. Bring-up should check them with several
+modulators running on a real synth.

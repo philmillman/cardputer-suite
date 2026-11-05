@@ -169,8 +169,8 @@ void setUpDemoPattern() {
     for (uint8_t note : chords[c]) gProject.toggleNote(0, 0, step, note);
     gProject.steps.find(0, 0, step)->gate = 90;
   }
-  gProject.tracks[0].lanes[0].shape = seq::CcShape::Triangle;
-  gProject.tracks[0].lanes[0].cc = 74;
+  gProject.tracks[0].mods[0].source = seq::ModSource::Lfo;
+  gProject.tracks[0].mods[0].cc = 74;
 }
 
 // Timing runs here rather than from a hardware timer so that all sequencer calls
