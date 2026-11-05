@@ -1,0 +1,7 @@
+dependencies:
+  idf: ">=5.4"
+  # Same line M5Stack's Cardputer-ADV firmware uses.
+  espressif/esp_tinyusb: "~1.7.6"
+  M5GFX:
+    git: https://github.com/m5stack/M5GFX.git
+    version: "0.2.15"

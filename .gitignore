@@ -1,0 +1,12 @@
+host/build/
+host/out/
+firmware/build/
+sdkconfig
+sdkconfig.old
+.DS_Store
+__pycache__/
+firmware/.pio/
+firmware/managed_components/
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+!firmware/sdkconfig.defaults.*

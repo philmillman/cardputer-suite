@@ -1,0 +1,603 @@
+#include "seq/sequencer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace seq {
+
+using midi::Event;
+
+namespace {
+
+// Bit n set means pitch class n above the root is in the scale.
+constexpr uint16_t kScaleMasks[static_cast<int>(Scale::kCount)] = {
+    0xFFF,  // Chromatic
+    0xAB5,  // Major
+    0x5AD,  // Minor
+    0x6AD,  // Dorian
+    0x5AB,  // Phrygian
+    0xAD5,  // Lydian
+    0x6B5,  // Mixolydian
+    0x9AD,  // Harmonic minor
+    0x295,  // Major pentatonic
+    0x4A9,  // Minor pentatonic
+};
+
+struct ChordShape {
+  uint8_t count;
+  int8_t intervals[Sequencer::kMaxOutputPerNote - 1];
+};
+
+constexpr ChordShape kChordShapes[static_cast<int>(ChordGen::kCount)] = {
+    {0, {0, 0, 0}},     // Off
+    {1, {12, 0, 0}},    // Octave
+    {1, {7, 0, 0}},     // Fifth
+    {2, {7, 12, 0}},    // Power
+    {2, {4, 7, 0}},     // Major
+    {2, {3, 7, 0}},     // Minor
+    {2, {2, 7, 0}},     // Sus2
+    {2, {5, 7, 0}},     // Sus4
+    {3, {4, 7, 11}},    // Major 7
+    {3, {3, 7, 10}},    // Minor 7
+};
+
+constexpr uint64_t kAccumulatorPerTick = 6000000000ull;  // 60e6 us, x100 for bpm hundredths
+constexpr uint32_t kMinBpmHundredths = 2000;
+constexpr uint32_t kMaxBpmHundredths = 30000;
+constexpr uint64_t kTapTimeoutMicros = 2000000;
+constexpr uint32_t kLiveEchoLengthTicks = 12;
+constexpr uint32_t kLaneIntervalTicks = kTicksPerMidiClock;
+
+inline bool isDue(uint32_t tick, uint32_t now) {
+  return static_cast<int32_t>(now - tick) >= 0;
+}
+
+uint8_t snapToScale(int note, Scale scale, uint8_t root) {
+  const uint16_t mask = kScaleMasks[static_cast<int>(scale)];
+  for (int distance = 0; distance < 12; ++distance) {
+    // Ties go downward.
+    for (int sign : {-1, 1}) {
+      const int candidate = note + sign * distance;
+      if (candidate < 0 || candidate > 127) continue;
+      const int pitchClass = ((candidate - root) % 12 + 12) % 12;
+      if ((mask >> pitchClass) & 1) return static_cast<uint8_t>(candidate);
+    }
+  }
+  return static_cast<uint8_t>(note);
+}
+
+}  // namespace
+
+Sequencer::Sequencer(Project& project, midi::Sink& out) : project_(project), out_(out) {
+  std::memset(sounding_, 0, sizeof(sounding_));
+  std::memset(arps_, 0, sizeof(arps_));
+  std::memset(live_, 0, sizeof(live_));
+  for (auto& trackLanes : lanes_) {
+    for (LaneState& lane : trackLanes) lane = {-1, 0, 0, 0xFFFFFFFFu};
+  }
+}
+
+uint32_t Sequencer::nextRandom() {
+  rng_ ^= rng_ << 13;
+  rng_ ^= rng_ >> 17;
+  rng_ ^= rng_ << 5;
+  return rng_;
+}
+
+// Transport
+
+void Sequencer::start() {
+  if (playing_) stop();
+  playing_ = true;
+  patternTick_ = 0;
+  clockDivider_ = 0;
+  tickAccumulator_ = 0;
+  std::memset(trackTick_, 0, sizeof(trackTick_));
+  chainIndex_ = 0;
+  chainRepeat_ = 0;
+  if (chainMode_ && project_.chainLength > 0) pattern_ = project_.chain[0].pattern;
+  if (clockSource_ == ClockSource::Internal) {
+    out_.send(Event::realtime(midi::kStart));
+    tick();  // step 0 and the first clock go out straight away
+  }
+}
+
+void Sequencer::stop() {
+  if (!playing_) {
+    allSoundingOff();
+    return;
+  }
+  playing_ = false;
+  queuedPattern_ = -1;
+  if (clockSource_ == ClockSource::Internal) out_.send(Event::realtime(midi::kStop));
+  allSoundingOff();
+}
+
+void Sequencer::resume() {
+  if (playing_) return;
+  playing_ = true;
+  if (clockSource_ == ClockSource::Internal) out_.send(Event::realtime(midi::kContinue));
+}
+
+void Sequencer::setClockSource(ClockSource source) {
+  if (source == clockSource_) return;
+  stop();
+  clockSource_ = source;
+}
+
+void Sequencer::advanceMicros(uint32_t micros) {
+  if (clockSource_ != ClockSource::Internal) return;
+  tickAccumulator_ += static_cast<uint64_t>(micros) * project_.bpmHundredths * kPpqn;
+  while (tickAccumulator_ >= kAccumulatorPerTick) {
+    tickAccumulator_ -= kAccumulatorPerTick;
+    tick();
+  }
+}
+
+void Sequencer::handleMidi(const Event& e) {
+  if (e.isRealtime()) {
+    if (clockSource_ != ClockSource::External) return;
+    switch (e.status) {
+      case midi::kClock:
+        for (int i = 0; i < kTicksPerMidiClock; ++i) tick();
+        break;
+      case midi::kStart:
+        start();
+        break;
+      case midi::kContinue:
+        resume();
+        break;
+      case midi::kStop:
+        stop();
+        break;
+      default:
+        break;
+    }
+    return;
+  }
+  if (e.isNoteOn()) {
+    liveNoteOn(e.d1, e.d2);
+  } else if (e.isNoteOff()) {
+    liveNoteOff(e.d1);
+  }
+}
+
+uint32_t Sequencer::tapTempo(uint64_t nowMicros) {
+  if (tapCount_ > 0 && nowMicros - lastTapMicros_ <= kTapTimeoutMicros) {
+    const uint32_t interval = static_cast<uint32_t>(nowMicros - lastTapMicros_);
+    tapIntervals_[0] = tapIntervals_[1];
+    tapIntervals_[1] = tapIntervals_[2];
+    tapIntervals_[2] = interval;
+    if (tapCount_ < 4) ++tapCount_;
+  } else {
+    tapCount_ = 1;
+  }
+  lastTapMicros_ = nowMicros;
+  if (tapCount_ < 2) return project_.bpmHundredths;
+
+  const int used = tapCount_ - 1;
+  uint64_t total = 0;
+  for (int i = 0; i < used; ++i) total += tapIntervals_[2 - i];
+  const uint64_t average = total / static_cast<uint64_t>(used);
+  const uint64_t bpm = kAccumulatorPerTick / average;
+  project_.bpmHundredths = static_cast<uint32_t>(
+      std::clamp<uint64_t>(bpm, kMinBpmHundredths, kMaxBpmHundredths));
+  return project_.bpmHundredths;
+}
+
+// Pattern handling
+
+void Sequencer::queuePattern(uint8_t pattern) {
+  if (pattern >= kPatterns) return;
+  if (playing_) {
+    queuedPattern_ = pattern;
+  } else {
+    switchPattern(pattern);
+  }
+}
+
+void Sequencer::switchPattern(uint8_t pattern) {
+  pattern_ = pattern;
+  std::memset(trackTick_, 0, sizeof(trackTick_));
+}
+
+void Sequencer::checkPatternBoundary() {
+  const uint32_t length = std::max<uint16_t>(project_.patternTicks[pattern_], 1);
+  if (patternTick_ < length) return;
+  patternTick_ = 0;
+  if (queuedPattern_ >= 0) {
+    switchPattern(static_cast<uint8_t>(queuedPattern_));
+    queuedPattern_ = -1;
+    return;
+  }
+  if (!chainMode_ || project_.chainLength == 0) return;
+  const ChainEntry& entry = project_.chain[chainIndex_];
+  if (++chainRepeat_ < std::max<uint8_t>(entry.repeats, 1)) return;
+  chainRepeat_ = 0;
+  chainIndex_ = static_cast<uint8_t>((chainIndex_ + 1) % project_.chainLength);
+  switchPattern(project_.chain[chainIndex_].pattern);
+}
+
+int Sequencer::stepPosition(uint8_t track) const {
+  const Track& t = project_.tracks[track];
+  const uint32_t stepTicks = std::max<uint8_t>(t.stepTicks, 1);
+  const uint32_t length = std::max<uint8_t>(project_.lengths[pattern_][track], 1);
+  return static_cast<int>((trackTick_[track] / stepTicks) % length);
+}
+
+// The tick
+
+void Sequencer::tick() {
+  runDueEvents();  // note-offs land before anything new this tick
+  if (playing_) {
+    if (clockSource_ == ClockSource::Internal) {
+      if (clockDivider_ == 0) out_.send(Event::realtime(midi::kClock));
+      clockDivider_ = (clockDivider_ + 1) % kTicksPerMidiClock;
+    }
+    checkPatternBoundary();
+    firePatternSteps();
+    runLanes();
+  }
+  runArps();
+  runDueEvents();
+  ++now_;
+  if (playing_) {
+    ++patternTick_;
+    for (uint32_t& t : trackTick_) ++t;
+  }
+}
+
+void Sequencer::runDueEvents() {
+  if (scheduledCount_ == 0) return;
+  // Offs first, so a repeated note ends before its next attack.
+  for (const bool wantOff : {true, false}) {
+    int write = 0;
+    for (int i = 0; i < scheduledCount_; ++i) {
+      const Scheduled& s = scheduled_[i];
+      if (isDue(s.tick, now_) && s.event.isNoteOff() == wantOff) {
+        if (wantOff) {
+          sendNoteOff(s.event.channel(), s.event.d1);
+        } else {
+          sendNoteOn(s.event.channel(), s.event.d1, s.event.d2);
+        }
+      } else {
+        scheduled_[write++] = s;
+      }
+    }
+    scheduledCount_ = write;
+  }
+}
+
+void Sequencer::firePatternSteps() {
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    const Track& track = project_.tracks[t];
+    const uint32_t stepTicks = std::max<uint8_t>(track.stepTicks, 1);
+    if (trackTick_[t] % stepTicks != 0) continue;
+    const uint32_t length = std::max<uint8_t>(project_.lengths[pattern_][t], 1);
+    if (!track.muted) {
+      fireStep(t, static_cast<uint8_t>((trackTick_[t] / stepTicks) % length));
+    }
+  }
+}
+
+void Sequencer::fireStep(uint8_t t, uint8_t stepIndex) {
+  const Step* step = project_.steps.find(pattern_, t, stepIndex);
+  if (!step || step->count == 0) return;
+  if (step->probability < 100 && (nextRandom() % 100) >= step->probability) return;
+
+  const Track& track = project_.tracks[t];
+  const uint32_t stepTicks = std::max<uint8_t>(track.stepTicks, 1);
+
+  if (track.arp.mode != ArpMode::Off) {
+    ArpState& arp = arps_[t];
+    if (arp.live) return;  // live playing takes over the arp
+    arp.count = std::min<uint8_t>(step->count, kArpHeld);
+    std::memcpy(arp.held, step->notes, arp.count);
+    arp.velocity = step->velocity;
+    arp.untilTick = now_ + std::max<uint32_t>(stepTicks * step->gate / 100, 1);
+    arp.nextTick = now_;
+    arp.position = 0;
+    return;
+  }
+
+  const uint32_t ratchet = std::max<uint8_t>(step->ratchet, 1);
+  const uint32_t slot = stepTicks / ratchet;
+  const uint32_t length = std::max<uint32_t>(slot * step->gate / 100, 1);
+  for (uint32_t r = 0; r < ratchet; ++r) {
+    for (int n = 0; n < step->count; ++n) {
+      emitNote(t, step->notes[n], step->velocity, now_ + r * slot, length);
+    }
+  }
+}
+
+// Arpeggiator
+
+int Sequencer::arpLength(const ArpState& arp, const ArpConfig& config) const {
+  return arp.count * std::clamp<uint8_t>(config.octaves, 1, 4);
+}
+
+uint8_t Sequencer::arpNote(ArpState& arp, const ArpConfig& config) {
+  uint8_t sorted[kArpHeld];
+  std::memcpy(sorted, arp.held, arp.count);
+  if (config.mode != ArpMode::AsPlayed) std::sort(sorted, sorted + arp.count);
+
+  const int length = arpLength(arp, config);
+  const int period = config.mode == ArpMode::UpDown && length > 1 ? 2 * length - 2 : length;
+  const int position = arp.position % period;
+  int index = position;
+  switch (config.mode) {
+    case ArpMode::Down:
+      index = length - 1 - position;
+      break;
+    case ArpMode::UpDown:
+      index = position < length ? position : 2 * length - 2 - position;
+      break;
+    case ArpMode::Random:
+      index = static_cast<int>(nextRandom() % static_cast<uint32_t>(length));
+      break;
+    default:
+      break;
+  }
+  arp.position = (position + 1) % period;
+  const int note = sorted[index % arp.count] + 12 * (index / arp.count);
+  return static_cast<uint8_t>(note > 127 ? sorted[index % arp.count] : note);
+}
+
+void Sequencer::runArps() {
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    ArpState& arp = arps_[t];
+    if (arp.count == 0) continue;
+    const Track& track = project_.tracks[t];
+    const bool expired = !arp.live && isDue(arp.untilTick, now_);
+    if (track.arp.mode == ArpMode::Off || expired) {
+      arp.count = 0;
+      arp.live = false;
+      continue;
+    }
+    if (!isDue(arp.nextTick, now_)) continue;
+    const uint32_t rate = std::max<uint8_t>(track.arp.rateTicks, 1);
+    arp.nextTick = now_ + rate;
+    if (track.muted) continue;
+    const uint8_t note = arpNote(arp, track.arp);
+    emitNote(t, note, arp.velocity, now_, std::max<uint32_t>(rate * track.arp.gate / 100, 1));
+  }
+}
+
+// CC lanes
+
+void Sequencer::runLanes() {
+  if (now_ % kLaneIntervalTicks != 0) return;
+  for (int t = 0; t < kTracks; ++t) {
+    const Track& track = project_.tracks[t];
+    for (int l = 0; l < kCcLanes; ++l) {
+      const CcLane& lane = track.lanes[l];
+      if (lane.shape == CcShape::Off) continue;
+      LaneState& state = lanes_[t][l];
+      const uint32_t period = std::max<uint16_t>(lane.periodTicks, 1);
+      const uint32_t cycle = now_ / period;
+      const float phase =
+          static_cast<float>(now_ % period) / static_cast<float>(period);
+      if (cycle != state.lastCycle) {
+        state.lastCycle = cycle;
+        state.randomA = state.randomB;
+        state.randomB = static_cast<uint8_t>(nextRandom() & 0x7F);
+      }
+      float shape = 0.0f;
+      switch (lane.shape) {
+        case CcShape::Sine:
+          shape = 0.5f + 0.5f * std::sin(2.0f * 3.14159265f * phase);
+          break;
+        case CcShape::Triangle:
+          shape = phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
+          break;
+        case CcShape::Ramp:
+          shape = phase;
+          break;
+        case CcShape::Saw:
+          shape = 1.0f - phase;
+          break;
+        case CcShape::Square:
+          shape = phase < 0.5f ? 1.0f : 0.0f;
+          break;
+        case CcShape::SampleHold:
+          shape = static_cast<float>(state.randomB) / 127.0f;
+          break;
+        case CcShape::SmoothRandom:
+          shape = (static_cast<float>(state.randomA) * (1.0f - phase) +
+                   static_cast<float>(state.randomB) * phase) /
+                  127.0f;
+          break;
+        case CcShape::Off:
+          break;
+      }
+      const float range = static_cast<float>(lane.high) - static_cast<float>(lane.low);
+      const int value = std::clamp(
+          static_cast<int>(static_cast<float>(lane.low) + range * shape + 0.5f), 0, 127);
+      if (value == state.lastValue) continue;
+      state.lastValue = static_cast<int16_t>(value);
+      out_.send(Event::cc(track.channel, lane.cc, static_cast<uint8_t>(value)));
+    }
+  }
+}
+
+// MIDI effects and output
+
+int Sequencer::transformNote(const FxConfig& fx, uint8_t note, uint8_t* out) const {
+  const ChordShape& shape = kChordShapes[static_cast<int>(fx.chord)];
+  const int root = note + fx.transpose;
+  int count = 0;
+  for (int i = -1; i < shape.count; ++i) {
+    const int candidate = i < 0 ? root : root + shape.intervals[i];
+    if (candidate < 0 || candidate > 127) continue;
+    const uint8_t snapped = snapToScale(candidate, fx.scale, fx.scaleRoot);
+    bool duplicate = false;
+    for (int j = 0; j < count; ++j) duplicate = duplicate || out[j] == snapped;
+    if (!duplicate) out[count++] = snapped;
+  }
+  return count;
+}
+
+uint8_t Sequencer::transformVelocity(const FxConfig& fx, uint8_t velocity) {
+  int v = velocity;
+  switch (fx.curve) {
+    case VelocityCurve::Thru:
+      break;
+    case VelocityCurve::Fixed:
+      v = fx.curveAmount;
+      break;
+    case VelocityCurve::Scale:
+      v = v * fx.curveAmount / 100;
+      break;
+    case VelocityCurve::Compress:
+      v = (v + fx.curveAmount) / 2;
+      break;
+  }
+  if (fx.humanizeVelocity > 0) {
+    const int span = 2 * fx.humanizeVelocity + 1;
+    v += static_cast<int>(nextRandom() % static_cast<uint32_t>(span)) - fx.humanizeVelocity;
+  }
+  return static_cast<uint8_t>(std::clamp(v, 1, 127));
+}
+
+void Sequencer::emitNote(uint8_t t, uint8_t note, uint8_t velocity, uint32_t atTick,
+                         uint32_t lengthTicks) {
+  const Track& track = project_.tracks[t];
+  const FxConfig& fx = track.fx;
+  uint8_t outputs[kMaxOutputPerNote];
+  const int count = transformNote(fx, note, outputs);
+  for (int i = 0; i < count; ++i) {
+    const uint8_t v = transformVelocity(fx, velocity);
+    const uint32_t delay =
+        fx.humanizeTicks > 0 ? nextRandom() % (static_cast<uint32_t>(fx.humanizeTicks) + 1) : 0;
+    const uint32_t at = atTick + delay;
+    schedulePair(track.channel, outputs[i], v, at, lengthTicks);
+    int echoVelocity = v;
+    for (uint32_t e = 1; e <= fx.echoRepeats; ++e) {
+      echoVelocity = echoVelocity * fx.echoDecay / 100;
+      if (echoVelocity < 1) break;
+      schedulePair(track.channel, outputs[i], static_cast<uint8_t>(echoVelocity),
+                   at + e * fx.echoTicks, lengthTicks);
+    }
+  }
+}
+
+bool Sequencer::schedulePair(uint8_t channel, uint8_t note, uint8_t velocity, uint32_t atTick,
+                             uint32_t lengthTicks) {
+  // Always both or neither: a lone note-on would stick.
+  if (scheduledCount_ + 2 > kSchedulerSize) {
+    ++dropped_;
+    return false;
+  }
+  scheduled_[scheduledCount_++] = {atTick, Event::noteOn(channel, note, velocity)};
+  scheduled_[scheduledCount_++] = {atTick + std::max<uint32_t>(lengthTicks, 1),
+                                   Event::noteOff(channel, note)};
+  return true;
+}
+
+void Sequencer::sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) {
+  uint8_t& count = sounding_[channel][note];
+  // Re-attack a note that's still ringing, and only send the final off once
+  // the last overlapping copy has ended.
+  if (count > 0) out_.send(Event::noteOff(channel, note));
+  if (count < 255) ++count;
+  out_.send(Event::noteOn(channel, note, velocity));
+}
+
+void Sequencer::sendNoteOff(uint8_t channel, uint8_t note) {
+  uint8_t& count = sounding_[channel][note];
+  if (count == 0) return;
+  if (--count == 0) out_.send(Event::noteOff(channel, note));
+}
+
+void Sequencer::allSoundingOff() {
+  scheduledCount_ = 0;
+  for (ArpState& arp : arps_) {
+    arp.count = 0;
+    arp.live = false;
+  }
+  for (LiveNote& l : live_) l.used = false;
+  for (uint8_t ch = 0; ch < 16; ++ch) {
+    for (uint8_t note = 0; note < 128; ++note) {
+      if (sounding_[ch][note] == 0) continue;
+      sounding_[ch][note] = 0;
+      out_.send(Event::noteOff(ch, note));
+    }
+  }
+}
+
+// Live input
+
+void Sequencer::liveNoteOn(uint8_t note, uint8_t velocity) {
+  liveNoteOff(note);  // a repeat of a held note restarts it
+  LiveNote* slot = nullptr;
+  for (LiveNote& l : live_) {
+    if (!l.used) {
+      slot = &l;
+      break;
+    }
+  }
+  if (!slot) {
+    ++dropped_;
+    return;
+  }
+
+  const Track& track = project_.tracks[liveTrack_];
+  slot->used = true;
+  slot->input = note;
+  slot->channel = track.channel;
+  slot->count = 0;
+  slot->arpTrack = -1;
+
+  if (track.arp.mode != ArpMode::Off) {
+    ArpState& arp = arps_[liveTrack_];
+    if (!arp.live) {
+      arp.count = 0;
+      arp.live = true;
+      arp.position = 0;
+      arp.nextTick = now_;
+    }
+    if (arp.count < kArpHeld) arp.held[arp.count++] = note;
+    arp.velocity = velocity;
+    slot->arpTrack = static_cast<int8_t>(liveTrack_);
+    return;
+  }
+
+  const FxConfig& fx = track.fx;
+  slot->count = static_cast<uint8_t>(transformNote(fx, note, slot->outputs));
+  for (int i = 0; i < slot->count; ++i) {
+    const uint8_t v = transformVelocity(fx, velocity);
+    sendNoteOn(track.channel, slot->outputs[i], v);
+    int echoVelocity = v;
+    for (uint32_t e = 1; e <= fx.echoRepeats; ++e) {
+      echoVelocity = echoVelocity * fx.echoDecay / 100;
+      if (echoVelocity < 1) break;
+      schedulePair(track.channel, slot->outputs[i], static_cast<uint8_t>(echoVelocity),
+                   now_ + e * fx.echoTicks, kLiveEchoLengthTicks);
+    }
+  }
+}
+
+void Sequencer::liveNoteOff(uint8_t note) {
+  for (LiveNote& l : live_) {
+    if (!l.used || l.input != note) continue;
+    l.used = false;
+    if (l.arpTrack >= 0) {
+      ArpState& arp = arps_[l.arpTrack];
+      for (int i = 0; i < arp.count; ++i) {
+        if (arp.held[i] != note) continue;
+        for (int j = i; j + 1 < arp.count; ++j) arp.held[j] = arp.held[j + 1];
+        --arp.count;
+        break;
+      }
+      if (arp.count == 0) arp.live = false;
+    } else {
+      // Uses the notes recorded at note-on, so changing transpose or the live
+      // track while holding a key can't leave a note stuck.
+      for (int i = 0; i < l.count; ++i) sendNoteOff(l.channel, l.outputs[i]);
+    }
+    return;
+  }
+}
+
+}  // namespace seq

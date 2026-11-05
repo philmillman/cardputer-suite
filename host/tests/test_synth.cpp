@@ -1,0 +1,454 @@
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+#include "synth/guitar_input.h"
+#include "synth/synth.h"
+#include "test.h"
+
+using namespace synth;
+using midi::Event;
+
+namespace {
+
+constexpr float kSr = 32000.0f;
+constexpr float kBlockMs = 1000.0f * kBlockSize / kSr;
+
+std::unique_ptr<Synth> makeSynth(const Preset& preset) {
+  auto s = std::make_unique<Synth>();
+  s->prepare(kSr);
+  s->setPreset(preset);
+  return s;
+}
+
+Preset testPreset(Engine engine) {
+  Preset p;
+  p.name = "test";
+  for (Patch& patch : p.patches) {
+    patch = Patch{};
+    patch.engine = engine;
+    patch.amp = {0.002f, 0.05f, 1.0f, 0.02f};
+    patch.cutoffHz = 15000.0f;
+    patch.keyTrack = 0.0f;
+    patch.vibratoCents = 0.0f;
+    patch.fmIndex = 0.0f;
+    patch.fmIndexSustain = 0.0f;
+    patch.oscCount = 1;
+  }
+  return p;
+}
+
+std::vector<float> renderSeconds(Synth& s, float seconds) {
+  const int blocks = static_cast<int>(seconds * kSr / kBlockSize);
+  std::vector<float> out(static_cast<size_t>(blocks) * kBlockSize);
+  for (int b = 0; b < blocks; ++b) s.renderBlock(&out[static_cast<size_t>(b) * kBlockSize]);
+  return out;
+}
+
+float peak(const std::vector<float>& v, size_t from = 0) {
+  float m = 0.0f;
+  for (size_t i = from; i < v.size(); ++i) m = std::max(m, std::fabs(v[i]));
+  return m;
+}
+
+bool allFinite(const std::vector<float>& v) {
+  for (float x : v) {
+    if (!std::isfinite(x)) return false;
+  }
+  return true;
+}
+
+// Fundamental by autocorrelation, for checking pitch without an FFT.
+float estimateHz(const std::vector<float>& v, size_t from, float minHz, float maxHz) {
+  const int minLag = static_cast<int>(kSr / maxHz);
+  const int maxLag = static_cast<int>(kSr / minHz);
+  const size_t len = 4096;
+  float bestScore = -1e9f;
+  int bestLag = minLag;
+  for (int lag = minLag; lag <= maxLag; ++lag) {
+    float score = 0.0f;
+    for (size_t i = 0; i < len; ++i) {
+      score += v[from + i] * v[from + i + static_cast<size_t>(lag)];
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestLag = lag;
+    }
+  }
+  return kSr / static_cast<float>(bestLag);
+}
+
+void advanceBlocks(Synth& s, GuitarInput& in, int blocks) {
+  float buf[kBlockSize];
+  for (int i = 0; i < blocks; ++i) {
+    in.advance(kBlockMs);
+    s.renderBlock(buf);
+  }
+}
+
+}  // namespace
+
+TEST(voice_idle_is_silent) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  CHECK(peak(renderSeconds(*s, 0.1f)) == 0.0f);
+}
+
+TEST(each_engine_is_in_tune) {
+  for (Engine e : {Engine::Pad, Engine::Fm, Engine::Mono}) {
+    auto s = makeSynth(testPreset(e));
+    s->noteOnPoly(0, 69, 127);
+    const auto out = renderSeconds(*s, 0.5f);
+    const float hz = estimateHz(out, 4000, 200.0f, 900.0f);
+    CHECK(std::fabs(hz - 440.0f) < 8.0f);
+  }
+}
+
+TEST(all_presets_are_valid_and_stay_in_range) {
+  for (int i = 0; i < kFactoryPresets; ++i) {
+    const Preset& preset = factoryPreset(i);
+    CHECK(std::strlen(preset.name) > 0);
+    for (int j = 0; j < i; ++j) CHECK(std::strcmp(preset.name, factoryPreset(j).name) != 0);
+    auto s = makeSynth(preset);
+    for (int str = 0; str < kVoices; ++str) {
+      s->noteOnString(str, static_cast<uint8_t>(str), static_cast<uint8_t>(40 + str * 5), 127);
+    }
+    const auto held = renderSeconds(*s, 1.5f);
+    CHECK(allFinite(held));
+    CHECK(peak(held) <= 1.0f);
+    CHECK(peak(held) > 0.02f);
+  }
+}
+
+TEST(mono_mode_gives_each_string_its_own_voice) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  in.configure(cfg);
+  for (uint8_t ch = 0; ch < 6; ++ch) {
+    in.handle(Event::noteOn(ch, static_cast<uint8_t>(40 + ch), 100));
+  }
+  CHECK_EQ(s->activeVoices(), 6);
+  for (int i = 0; i < 6; ++i) {
+    CHECK_EQ(s->voice(i).channel(), i);
+    CHECK_EQ(s->voice(i).note(), 40 + i);
+  }
+  // A new note on a string replaces that string's note rather than stacking.
+  in.handle(Event::noteOn(2, 70, 100));
+  CHECK_EQ(s->activeVoices(), 6);
+  CHECK_EQ(s->voice(2).note(), 70);
+  CHECK_EQ(s->voice(3).note(), 43);
+}
+
+TEST(per_string_bend_only_moves_that_string) {
+  auto s = makeSynth(testPreset(Engine::Mono));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  cfg.bendRangeSemis = 12.0f;
+  in.configure(cfg);
+  in.handle(Event::noteOn(0, 60, 100));
+  in.handle(Event::noteOn(1, 64, 100));
+  in.handle(Event::bend(0, 8191 / 6));  // +2 semitones with a 12 semitone range
+  advanceBlocks(*s, in, 50);
+  CHECK(std::fabs(s->voice(0).pitchSemis() - 62.0f) < 0.05f);
+  CHECK(std::fabs(s->voice(1).pitchSemis() - 64.0f) < 0.01f);
+}
+
+TEST(bend_changes_the_audible_pitch) {
+  auto s = makeSynth(testPreset(Engine::Fm));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  in.configure(cfg);
+  in.handle(Event::noteOn(0, 69, 127));
+  in.handle(Event::bend(0, 8191));  // +12 semitones
+  const auto out = renderSeconds(*s, 0.5f);
+  const float hz = estimateHz(out, 8000, 500.0f, 1100.0f);
+  CHECK(std::fabs(hz - 880.0f) < 25.0f);
+}
+
+TEST(rpn_sets_the_bend_range_for_one_channel) {
+  auto s = makeSynth(testPreset(Engine::Mono));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  cfg.bendRangeSemis = 12.0f;
+  in.configure(cfg);
+  in.handle(Event::cc(0, midi::kCcRpnMsb, 0));
+  in.handle(Event::cc(0, midi::kCcRpnLsb, 0));
+  in.handle(Event::cc(0, midi::kCcDataEntryMsb, 2));
+  in.handle(Event::noteOn(0, 60, 100));
+  in.handle(Event::noteOn(1, 60, 100));
+  in.handle(Event::bend(0, 8191));
+  in.handle(Event::bend(1, 8191));
+  advanceBlocks(*s, in, 50);
+  CHECK(std::fabs(s->voice(0).pitchSemis() - 62.0f) < 0.05f);
+  CHECK(std::fabs(s->voice(1).pitchSemis() - 72.0f) < 0.05f);
+}
+
+TEST(poly_mode_steals_without_leaving_stuck_notes) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Poly;
+  in.configure(cfg);
+  for (uint8_t n = 0; n < 8; ++n) in.handle(Event::noteOn(0, static_cast<uint8_t>(50 + n), 100));
+  CHECK_EQ(s->activeVoices(), 6);
+  for (uint8_t n = 0; n < 8; ++n) in.handle(Event::noteOff(0, static_cast<uint8_t>(50 + n)));
+  advanceBlocks(*s, in, 100);
+  CHECK_EQ(s->activeVoices(), 0);
+}
+
+TEST(mono_engine_stays_monophonic_in_poly_mode) {
+  auto s = makeSynth(testPreset(Engine::Mono));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Poly;
+  in.configure(cfg);
+  in.handle(Event::noteOn(0, 50, 100));
+  in.handle(Event::noteOn(0, 55, 100));
+  CHECK_EQ(s->activeVoices(), 1);
+  // Letting go of the older note must not cut the current one.
+  in.handle(Event::noteOff(0, 50));
+  CHECK(s->voice(0).gateOn());
+  in.handle(Event::noteOff(0, 55));
+  CHECK(!s->voice(0).gateOn());
+}
+
+TEST(auto_detects_mono_from_two_channels_and_reverts) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  in.configure(GuitarConfig{});
+  in.handle(Event::noteOn(0, 40, 100));
+  CHECK(!in.monoActive());
+  in.handle(Event::noteOn(1, 45, 100));
+  CHECK(in.monoActive());
+  CHECK(in.monitor().monoDetected);
+  in.handle(Event::noteOff(0, 40));
+  in.handle(Event::noteOff(1, 45));
+  in.advance(11000.0f);
+  CHECK(!in.monoActive());
+}
+
+TEST(base_channel_and_reversed_strings) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  cfg.baseChannel = 10;
+  cfg.reverseStrings = true;
+  in.configure(cfg);
+  in.handle(Event::noteOn(10, 60, 100));
+  CHECK(s->voice(5).active());
+  in.handle(Event::noteOn(15, 61, 100));
+  CHECK(s->voice(0).active());
+}
+
+TEST(velocity_gate_rejects_ghost_notes) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Poly;
+  cfg.velocityGate = 20;
+  in.configure(cfg);
+  in.handle(Event::noteOn(0, 60, 15));
+  CHECK_EQ(s->activeVoices(), 0);
+  CHECK_EQ(in.monitor().rejected, 1);
+  in.handle(Event::noteOff(0, 60));
+  in.handle(Event::noteOn(0, 60, 21));
+  CHECK_EQ(s->activeVoices(), 1);
+}
+
+TEST(holdoff_drops_glitches_and_delays_real_notes) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Mono;
+  cfg.holdoffMs = 10;
+  in.configure(cfg);
+
+  // Short note: gone before the hold-off ends, never sounds.
+  in.handle(Event::noteOn(0, 60, 100));
+  in.advance(4.0f);
+  in.handle(Event::noteOff(0, 60));
+  in.advance(20.0f);
+  CHECK_EQ(s->activeVoices(), 0);
+
+  // A wrong pitch replaced quickly: only the final note sounds.
+  in.handle(Event::noteOn(1, 61, 100));
+  in.advance(3.0f);
+  in.handle(Event::noteOn(1, 62, 100));
+  CHECK_EQ(s->activeVoices(), 0);
+  in.advance(11.0f);
+  CHECK_EQ(s->activeVoices(), 1);
+  CHECK_EQ(s->voice(1).note(), 62);
+}
+
+TEST(sustain_holds_until_pedal_up) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  GuitarConfig cfg;
+  cfg.mode = PickupMode::Poly;
+  in.configure(cfg);
+  in.handle(Event::cc(0, midi::kCcSustain, 127));
+  in.handle(Event::noteOn(0, 60, 100));
+  in.handle(Event::noteOff(0, 60));
+  advanceBlocks(*s, in, 100);
+  CHECK_EQ(s->activeVoices(), 1);
+  in.handle(Event::cc(0, midi::kCcSustain, 0));
+  advanceBlocks(*s, in, 100);
+  CHECK_EQ(s->activeVoices(), 0);
+}
+
+TEST(all_notes_off_and_panic) {
+  auto s = makeSynth(factoryPreset(0));
+  for (uint8_t i = 0; i < 6; ++i) s->noteOnString(i, i, static_cast<uint8_t>(50 + i), 100);
+  renderSeconds(*s, 0.2f);
+  s->allNotesOff();
+  for (int i = 0; i < 6; ++i) CHECK(!s->voice(i).gateOn());
+  s->panic();
+  CHECK_EQ(s->activeVoices(), 0);
+  // Effects keep a tiny anti-denormal offset, far below one 16-bit step.
+  CHECK(peak(renderSeconds(*s, 0.1f)) < 1e-9f);
+  int16_t out[kBlockSize];
+  s->renderBlock(out);
+  for (int16_t x : out) CHECK_EQ(x, 0);
+}
+
+TEST(mod_wheel_and_brightness_are_independent) {
+  auto wheelThenBright = makeSynth(testPreset(Engine::Mono));
+  GuitarInput in(*wheelThenBright);
+  in.configure(GuitarConfig{});
+  in.handle(Event::cc(0, midi::kCcBrightness, 0));
+  in.handle(Event::cc(0, midi::kCcModWheel, 127));
+  in.handle(Event::noteOn(0, 60, 100));
+  const auto muffled = renderSeconds(*wheelThenBright, 0.3f);
+
+  auto plain = makeSynth(testPreset(Engine::Mono));
+  plain->setBrightness(0.0f);
+  plain->noteOnPoly(0, 60, 100);
+  const auto open = renderSeconds(*plain, 0.3f);
+
+  // CC74 at zero must still be darkening after CC1 arrives. Energy in the
+  // sample-to-sample difference tracks high-frequency content.
+  const auto hf = [](const std::vector<float>& v) {
+    float sum = 0.0f;
+    for (size_t i = 4000; i + 1 < v.size(); ++i) sum += std::fabs(v[i + 1] - v[i]);
+    return sum;
+  };
+  CHECK(hf(muffled) < hf(open));
+}
+
+TEST(auto_mode_first_strum_keeps_every_string) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  GuitarInput in(*s);
+  in.configure(GuitarConfig{});
+  // High string first: this note arrives before mono mode is detected.
+  for (int ch = 5; ch >= 0; --ch) {
+    in.handle(Event::noteOn(static_cast<uint8_t>(ch), static_cast<uint8_t>(40 + ch), 100));
+  }
+  CHECK(in.monoActive());
+  CHECK_EQ(s->activeVoices(), 6);
+  for (int i = 0; i < 6; ++i) CHECK_EQ(s->voice(i).note(), 40 + i);
+}
+
+TEST(effect_tails_decay_to_silence) {
+  for (int i = 0; i < kFactoryPresets; ++i) {
+    auto s = makeSynth(factoryPreset(i));
+    s->noteOnString(0, 0, 60, 127);
+    renderSeconds(*s, 0.5f);
+    s->allNotesOff();
+    const auto tail = renderSeconds(*s, 30.0f);
+    CHECK(allFinite(tail));
+    CHECK_EQ(s->activeVoices(), 0);
+    CHECK(peak(tail, tail.size() - 3200) < 0.002f);
+  }
+}
+
+TEST(delay_echo_arrives_on_time) {
+  auto fx = std::make_unique<Effects>();
+  fx->prepare(kSr);
+  FxSettings set;
+  set.delayMix = 1.0f;
+  set.delaySeconds = 0.1f;
+  set.delayFeedback = 0.0f;
+  fx->set(set);
+  float block[kBlockSize] = {};
+  block[0] = 1.0f;
+  int firstEcho = -1;
+  for (int b = 0; b < 100 && firstEcho < 0; ++b) {
+    fx->process(block);
+    if (b > 0) {
+      for (int n = 0; n < kBlockSize; ++n) {
+        if (std::fabs(block[n]) > 0.5f) {
+          firstEcho = b * kBlockSize + n;
+          break;
+        }
+      }
+    }
+    std::memset(block, 0, sizeof(block));
+  }
+  CHECK_EQ(firstEcho, 3200);
+}
+
+TEST(ensemble_stays_bounded_over_lfo_wraps) {
+  auto s = makeSynth(factoryPreset(0));
+  s->noteOnString(0, 0, 60, 127);
+  const auto out = renderSeconds(*s, 8.0f);
+  CHECK(allFinite(out));
+  CHECK(peak(out) <= 1.0f);
+}
+
+TEST(int16_output_matches_range) {
+  auto s = makeSynth(factoryPreset(0));
+  for (uint8_t i = 0; i < 6; ++i) s->noteOnString(i, i, static_cast<uint8_t>(50 + i), 127);
+  int16_t out[kBlockSize];
+  int16_t highest = 0;
+  for (int b = 0; b < 500; ++b) {
+    s->renderBlock(out);
+    for (int16_t x : out) highest = std::max<int16_t>(highest, static_cast<int16_t>(std::abs(x)));
+  }
+  CHECK(highest > 100);
+}
+
+// The ESP32-S3 has about 512KB of internal RAM and no PSRAM on the ADV. Display,
+// USB, Wi-Fi-free drivers and stacks need room, so hold the synth to a budget.
+TEST(synth_fits_ram_budget) {
+  CHECK(sizeof(Synth) <= 160 * 1024);
+}
+
+// Regression: the ensemble's fast LFO used to jump whenever the slow LFO wrapped,
+// which bent the pitch for one block about every 1.7 seconds. A ramp input makes
+// this directly measurable: the output slope is the input slope times the gain,
+// minus how fast each tap's delay is moving. Tap phases can't cancel it out.
+TEST(ensemble_modulation_has_no_jumps) {
+  auto fx = std::make_unique<Effects>();
+  fx->prepare(kSr);
+  FxSettings set;
+  set.ensembleMix = 1.0f;
+  fx->set(set);
+  constexpr float kSlope = 1e-5f;
+  constexpr float kGain = 1.9f;  // dry 0.4 plus three taps at 0.5
+  float x = 0.0f;
+  float previous = 0.0f;
+  float worst = 0.0f;
+  const int blocks = static_cast<int>(2.0f * kSr / kBlockSize);  // past all three wraps
+  for (int b = 0; b < blocks; ++b) {
+    float block[kBlockSize];
+    for (float& sample : block) {
+      sample = x;
+      x += kSlope;
+    }
+    fx->process(block);
+    for (float y : block) {
+      // Skip the start, while the delay line is still filling.
+      if (b > 50) worst = std::max(worst, std::fabs((y - previous) / kSlope - kGain));
+      previous = y;
+    }
+  }
+  // Steady modulation moves the three taps by at most 0.05 between them. The old
+  // jump added about 0.13 on its own.
+  CHECK(worst < 0.08f);
+}

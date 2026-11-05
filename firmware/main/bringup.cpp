@@ -1,0 +1,373 @@
+// Bring-up firmware: exercises each piece of the Cardputer-ADV for docs/bringup.md.
+// This isn't the final app. The Guitar Synth and Sequencer UIs replace it later.
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+
+#include "esp_cpu.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "midi/spsc_queue.h"
+#include "platform/audio_out.h"
+#include "platform/din_midi.h"
+#include "platform/display.h"
+#include "platform/keyboard.h"
+#include "platform/sd_card.h"
+#include "platform/usb_midi.h"
+#include "seq/sequencer.h"
+#include "soc/rtc_cntl_reg.h"
+#include "synth/dsp_tables.h"
+#include "synth/guitar_input.h"
+#include "synth/synth.h"
+
+namespace {
+
+constexpr const char* kTag = "bringup";
+constexpr uint32_t kCpuHz = 240000000;
+constexpr uint32_t kCyclesPerBlock =
+    kCpuHz / platform::AudioOut::kSampleRate * platform::AudioOut::kBlockFrames;
+constexpr float kBlockMs = 1000.0f * synth::kBlockSize / platform::AudioOut::kSampleRate;
+
+using EventQueue = midi::SpscQueue<midi::Event, 128>;
+
+// Each source gets its own queue, because a queue only allows one writer.
+EventQueue gUsbToAudio;
+EventQueue gDinToAudio;
+EventQueue gKeysToAudio;
+EventQueue gUsbToSeq;
+
+platform::AudioOut gAudio;
+synth::Synth gSynth;
+synth::GuitarInput gInput(gSynth);
+platform::Display gDisplay;
+
+class UsbSink : public midi::Sink {
+ public:
+  void send(const midi::Event& e) override { platform::usbMidiSend(e); }
+};
+UsbSink gUsbSink;
+seq::Project gProject;
+seq::Sequencer gSequencer(gProject, gUsbSink);
+
+std::atomic<int> gPresetRequest{0};
+std::atomic<bool> gToneOn{false};
+std::atomic<bool> gHoldSixVoices{false};
+std::atomic<bool> gPanic{false};
+std::atomic<bool> gSeqToggle{false};
+std::atomic<uint32_t> gUsbEvents{0};
+std::atomic<uint32_t> gDinEvents{0};
+std::atomic<uint32_t> gLastUsbEvent{0};
+std::atomic<uint32_t> gPeakCycles{0};
+std::atomic<uint32_t> gAverageCycles{0};
+std::atomic<int> gActiveVoices{0};
+
+void onUsbMidi(const midi::Event& e, void*) {
+  gUsbEvents.fetch_add(1, std::memory_order_relaxed);
+  gLastUsbEvent.store((uint32_t{e.status} << 16) | (uint32_t{e.d1} << 8) | e.d2,
+                      std::memory_order_relaxed);
+  if (e.isRealtime()) {
+    gUsbToSeq.push(e);
+  } else {
+    gUsbToAudio.push(e);
+  }
+}
+
+void onDinMidi(const midi::Event& e, void*) {
+  gDinEvents.fetch_add(1, std::memory_order_relaxed);
+  gDinToAudio.push(e);
+}
+
+void updateSixVoiceTest(bool hold, bool& holding) {
+  if (hold == holding) return;
+  holding = hold;
+  if (hold) {
+    for (uint8_t i = 0; i < synth::kVoices; ++i) {
+      gSynth.noteOnString(i, i, static_cast<uint8_t>(40 + i * 5), 100);
+    }
+  } else {
+    gSynth.allNotesOff();
+  }
+}
+
+void audioTask(void*) {
+  gSynth.prepare(platform::AudioOut::kSampleRate);
+  gSynth.setPreset(synth::factoryPreset(0));
+  gInput.configure(synth::GuitarConfig{});
+
+  int16_t block[synth::kBlockSize];
+  int preset = 0;
+  bool holding = false;
+  float tonePhase = 0.0f;
+  uint32_t peak = 0;
+  uint64_t total = 0;
+  uint32_t blocks = 0;
+  uint32_t blocksWritten = 0;
+
+  for (;;) {
+    midi::Event e;
+    while (gUsbToAudio.pop(e)) gInput.handle(e);
+    while (gDinToAudio.pop(e)) gInput.handle(e);
+    while (gKeysToAudio.pop(e)) gInput.handle(e);
+
+    const int wanted = gPresetRequest.load(std::memory_order_relaxed);
+    if (wanted != preset) {
+      preset = wanted;
+      gSynth.setPreset(synth::factoryPreset(preset));
+      holding = false;  // the six-voice test restarts below with the new sound
+    }
+    if (gPanic.exchange(false, std::memory_order_relaxed)) {
+      gSynth.panic();
+      holding = false;
+      gHoldSixVoices.store(false, std::memory_order_relaxed);
+    }
+    updateSixVoiceTest(gHoldSixVoices.load(std::memory_order_relaxed), holding);
+
+    gInput.advance(kBlockMs);
+
+    const uint32_t start = esp_cpu_get_cycle_count();
+    if (gToneOn.load(std::memory_order_relaxed)) {
+      // A pure 440Hz sine, the easiest thing to judge for distortion and dropouts.
+      for (int16_t& sample : block) {
+        sample = static_cast<int16_t>(synth::sineLookup(tonePhase) * 10000.0f);
+        tonePhase += 440.0f / static_cast<float>(platform::AudioOut::kSampleRate);
+        if (tonePhase >= 1.0f) tonePhase -= 1.0f;
+      }
+    } else {
+      gSynth.renderBlock(block);
+    }
+    const uint32_t cycles = esp_cpu_get_cycle_count() - start;
+
+    gAudio.write(block);
+    // I2S starts before the first block exists, so its empty start-up isn't a dropout.
+    if (blocksWritten < platform::AudioOut::kDmaBlocks + 1 &&
+        ++blocksWritten == platform::AudioOut::kDmaBlocks + 1) {
+      gAudio.resetUnderruns();
+    }
+
+    if (cycles > peak) peak = cycles;
+    total += cycles;
+    if (++blocks == 500) {  // publishes about once a second
+      gPeakCycles.store(peak, std::memory_order_relaxed);
+      gAverageCycles.store(static_cast<uint32_t>(total / blocks), std::memory_order_relaxed);
+      gActiveVoices.store(gSynth.activeVoices(), std::memory_order_relaxed);
+      peak = 0;
+      total = 0;
+      blocks = 0;
+    }
+  }
+}
+
+void setUpDemoPattern() {
+  gProject.bpmHundredths = 12000;
+  gProject.lengths[0][0] = 16;
+  const uint8_t chords[4][3] = {{52, 59, 67}, {48, 55, 64}, {55, 62, 71}, {50, 57, 66}};
+  for (uint8_t c = 0; c < 4; ++c) {
+    const uint8_t step = static_cast<uint8_t>(c * 4);
+    for (uint8_t note : chords[c]) gProject.toggleNote(0, 0, step, note);
+    gProject.steps.find(0, 0, step)->gate = 90;
+  }
+  gProject.tracks[0].lanes[0].shape = seq::CcShape::Triangle;
+  gProject.tracks[0].lanes[0].cc = 74;
+}
+
+// Timing runs here rather than from a hardware timer so that all sequencer calls
+// stay on one task. The accumulator keeps long-term tempo exact whatever the jitter.
+void sequencerTask(void*) {
+  setUpDemoPattern();
+  int64_t last = esp_timer_get_time();
+  for (;;) {
+    vTaskDelay(1);
+    const int64_t now = esp_timer_get_time();
+    midi::Event e;
+    while (gUsbToSeq.pop(e)) gSequencer.handleMidi(e);
+    if (gSeqToggle.exchange(false, std::memory_order_relaxed)) {
+      if (gSequencer.playing()) {
+        gSequencer.stop();
+      } else {
+        gSequencer.start();
+      }
+    }
+    gSequencer.advanceMicros(static_cast<uint32_t>(now - last));
+    last = now;
+  }
+}
+
+// Fn plus a key runs a test. Keys alone play notes, in a piano layout.
+constexpr char kPianoKeys[] = "awsedftgyhujkolp;";
+
+int noteForKey(char key) {
+  for (int i = 0; kPianoKeys[i] != '\0'; ++i) {
+    if (kPianoKeys[i] == key) return 60 + i;
+  }
+  return -1;
+}
+
+void sendTestNote() {
+  platform::usbMidiSend(midi::Event::noteOn(0, 60, 100));
+  platform::dinMidiSend(midi::Event::noteOn(0, 60, 100));
+  vTaskDelay(pdMS_TO_TICKS(150));
+  platform::usbMidiSend(midi::Event::noteOff(0, 60));
+  platform::dinMidiSend(midi::Event::noteOff(0, 60));
+}
+
+void rebootToDownloadMode() {
+  gDisplay.setCursor(0, 0);
+  gDisplay.fillScreen(TFT_BLUE);
+  gDisplay.println("Download mode. Flash now.");
+  vTaskDelay(pdMS_TO_TICKS(200));
+  REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+  esp_restart();
+}
+
+char gSdStatus[32] = "SD: Fn+c to test";
+char gLastKey[24] = "-";
+uint8_t gVolume = 0xBF;
+
+void handleCommand(char key) {
+  switch (key) {
+    case 't':
+      gToneOn.store(!gToneOn.load());
+      break;
+    case 'p':
+      gPresetRequest.store((gPresetRequest.load() + 1) % synth::kFactoryPresets);
+      break;
+    case 'v':
+      gHoldSixVoices.store(!gHoldSixVoices.load());
+      break;
+    case 'x':
+      gPanic.store(true);
+      break;
+    case 'q':
+      gSeqToggle.store(true);
+      break;
+    case 'm':
+      sendTestNote();
+      break;
+    case 'c':
+      platform::sdSelfTest(gSdStatus, sizeof(gSdStatus));
+      break;
+    case 'b':
+      rebootToDownloadMode();
+      break;
+    case '[':
+      gVolume = gVolume >= 0x08 ? static_cast<uint8_t>(gVolume - 8) : 0;
+      gAudio.setVolumeRegister(gVolume);
+      break;
+    case ']':
+      gVolume = gVolume <= 0xF7 ? static_cast<uint8_t>(gVolume + 8) : 0xFF;
+      gAudio.setVolumeRegister(gVolume);
+      break;
+    default:
+      break;
+  }
+}
+
+void drawStatus() {
+  const uint32_t peak = gPeakCycles.load(std::memory_order_relaxed);
+  const uint32_t average = gAverageCycles.load(std::memory_order_relaxed);
+  const uint32_t last = gLastUsbEvent.load(std::memory_order_relaxed);
+  char line[48];
+  gDisplay.setCursor(0, 0);
+  const auto print = [&](const char* text) {
+    gDisplay.printf("%-39.39s\n", text);
+  };
+
+  std::snprintf(line, sizeof(line), "BRINGUP USB:%s %s", platform::usbMidiMounted() ? "up" : "--",
+                gToneOn.load() ? "TONE" : "");
+  print(line);
+  std::snprintf(line, sizeof(line), "Preset %d %s", gPresetRequest.load(),
+                synth::factoryPreset(gPresetRequest.load()).name);
+  print(line);
+  std::snprintf(line, sizeof(line), "CPU avg %lu%% peak %lu%% voices %d",
+                static_cast<unsigned long>(average * 100 / kCyclesPerBlock),
+                static_cast<unsigned long>(peak * 100 / kCyclesPerBlock),
+                gActiveVoices.load(std::memory_order_relaxed));
+  print(line);
+  std::snprintf(line, sizeof(line), "Underruns %lu  Vol 0x%02X",
+                static_cast<unsigned long>(gAudio.underruns()), gVolume);
+  print(line);
+  std::snprintf(line, sizeof(line), "USB in %lu last %06lX  DIN in %lu",
+                static_cast<unsigned long>(gUsbEvents.load()),
+                static_cast<unsigned long>(last),
+                static_cast<unsigned long>(gDinEvents.load()));
+  print(line);
+  std::snprintf(line, sizeof(line), "Seq %s step %d  Key %s",
+                gSequencer.playing() ? "play" : "stop", gSequencer.stepPosition(0), gLastKey);
+  print(line);
+  print(gSdStatus);
+  print("");
+  print("Keys play notes. Fn +");
+  print("t tone  p preset  v 6voices  x panic");
+  print("q seq  m MIDI out  c SD  [ ] vol");
+  print("b flash mode");
+  static int drawCount = 0;
+  if (++drawCount % 4 != 0) return;
+  ESP_LOGI(kTag, "cpu avg=%lu%% peak=%lu%% underruns=%lu heap=%lu",
+           static_cast<unsigned long>(average * 100 / kCyclesPerBlock),
+           static_cast<unsigned long>(peak * 100 / kCyclesPerBlock),
+           static_cast<unsigned long>(gAudio.underruns()),
+           static_cast<unsigned long>(esp_get_free_heap_size()));
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+  synth::initDspTables();
+
+  gDisplay.init();
+  gDisplay.setBrightness(128);
+  gDisplay.fillScreen(TFT_BLACK);
+  gDisplay.setTextColor(TFT_WHITE, TFT_BLACK);
+  gDisplay.setFont(&fonts::Font0);
+  gDisplay.setTextSize(1);
+  gDisplay.println("Starting...");
+
+  // A failed driver is reported on screen instead of aborting, so the rest of the
+  // board can still be checked.
+  const auto report = [](const char* name, esp_err_t err) {
+    if (err == ESP_OK) return;
+    ESP_LOGE(kTag, "%s failed: %s", name, esp_err_to_name(err));
+    gDisplay.printf("%s FAILED: %s\n", name, esp_err_to_name(err));
+    vTaskDelay(pdMS_TO_TICKS(1500));
+  };
+
+  report("USB", platform::usbMidiBegin(onUsbMidi, nullptr));
+  report("Audio", gAudio.begin());
+  platform::Keyboard keyboard;
+  report("Keyboard", keyboard.begin());
+  report("DIN", platform::dinMidiBegin(onDinMidi, nullptr));
+
+  xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, nullptr, 1);
+  xTaskCreatePinnedToCore(sequencerTask, "sequencer", 4096, nullptr, 15, nullptr, 0);
+
+  gDisplay.fillScreen(TFT_BLACK);
+  uint32_t lastDraw = 0;
+  platform::KeyEvent event;
+  for (;;) {
+    while (keyboard.poll(event)) {
+      if (event.pressed) {
+        std::snprintf(gLastKey, sizeof(gLastKey), "%d,%d", event.row, event.col);
+      }
+      if (event.pressed && event.fnHeld) {
+        handleCommand(event.key);
+        continue;
+      }
+      // Releases always go through, in case Fn went down while a note was held.
+      const int note = noteForKey(event.key);
+      if (note >= 0) {
+        const auto n = static_cast<uint8_t>(note);
+        gKeysToAudio.push(event.pressed ? midi::Event::noteOn(15, n, 100)
+                                        : midi::Event::noteOff(15, n));
+      }
+    }
+    const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    if (now - lastDraw >= 250) {
+      lastDraw = now;
+      drawStatus();
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
