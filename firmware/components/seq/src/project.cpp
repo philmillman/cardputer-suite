@@ -1,0 +1,98 @@
+#include "seq/project.h"
+
+namespace seq {
+
+int StepPool::lowerBound(uint16_t key) const {
+  int lo = 0;
+  int hi = size_;
+  while (lo < hi) {
+    const int mid = (lo + hi) / 2;
+    if (keys_[mid] < key) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+const Step* StepPool::find(uint8_t pattern, uint8_t track, uint8_t step) const {
+  const uint16_t key = makeKey(pattern, track, step);
+  const int i = lowerBound(key);
+  return (i < size_ && keys_[i] == key) ? &steps_[i] : nullptr;
+}
+
+Step* StepPool::find(uint8_t pattern, uint8_t track, uint8_t step) {
+  return const_cast<Step*>(static_cast<const StepPool*>(this)->find(pattern, track, step));
+}
+
+Step* StepPool::findOrCreate(uint8_t pattern, uint8_t track, uint8_t step) {
+  const uint16_t key = makeKey(pattern, track, step);
+  const int i = lowerBound(key);
+  if (i < size_ && keys_[i] == key) return &steps_[i];
+  if (size_ == kStepPoolSize) return nullptr;
+  for (int j = size_; j > i; --j) {
+    keys_[j] = keys_[j - 1];
+    steps_[j] = steps_[j - 1];
+  }
+  keys_[i] = key;
+  steps_[i] = Step{};
+  ++size_;
+  return &steps_[i];
+}
+
+void StepPool::removeAt(int index) {
+  for (int j = index; j + 1 < size_; ++j) {
+    keys_[j] = keys_[j + 1];
+    steps_[j] = steps_[j + 1];
+  }
+  --size_;
+}
+
+void StepPool::erase(uint8_t pattern, uint8_t track, uint8_t step) {
+  const uint16_t key = makeKey(pattern, track, step);
+  const int i = lowerBound(key);
+  if (i < size_ && keys_[i] == key) removeAt(i);
+}
+
+void StepPool::clearPattern(uint8_t pattern) {
+  const uint16_t first = makeKey(pattern, 0, 0);
+  const int start = lowerBound(first);
+  int end = start;
+  while (end < size_ && (keys_[end] >> 9) == pattern) ++end;
+  const int removed = end - start;
+  for (int j = end; j < size_; ++j) {
+    keys_[j - removed] = keys_[j];
+    steps_[j - removed] = steps_[j];
+  }
+  size_ -= removed;
+}
+
+Project::Project() {
+  for (int t = 0; t < kTracks; ++t) tracks[t].channel = static_cast<uint8_t>(t);
+  for (int p = 0; p < kPatterns; ++p) {
+    patternTicks[p] = kPpqn * 4;
+    for (int t = 0; t < kTracks; ++t) lengths[p][t] = 16;
+  }
+}
+
+bool Project::toggleNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note) {
+  Step* s = steps.find(pattern, track, step);
+  if (s) {
+    for (int i = 0; i < s->count; ++i) {
+      if (s->notes[i] != note) continue;
+      for (int j = i; j + 1 < s->count; ++j) s->notes[j] = s->notes[j + 1];
+      --s->count;
+      if (s->count == 0) steps.erase(pattern, track, step);
+      return true;
+    }
+  } else {
+    s = steps.findOrCreate(pattern, track, step);
+    if (!s) return false;
+  }
+  if (s->count == kChordNotes) return false;
+  s->notes[s->count++] = note;
+  return true;
+}
+
+}  // namespace seq

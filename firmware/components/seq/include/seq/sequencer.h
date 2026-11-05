@@ -1,0 +1,131 @@
+#pragma once
+#include <cstdint>
+
+#include "midi/event.h"
+#include "seq/project.h"
+
+namespace seq {
+
+enum class ClockSource : uint8_t { Internal, External };
+
+// Pure sequencing logic: no hardware, no heap, no blocking. The device calls
+// advanceMicros() from a high-priority timer task and hands incoming MIDI to
+// handleMidi() on that same task.
+class Sequencer {
+ public:
+  static constexpr int kSchedulerSize = 384;
+  static constexpr int kArpHeld = 12;
+  static constexpr int kLiveNotes = 12;
+  static constexpr int kMaxOutputPerNote = 4;
+
+  Sequencer(Project& project, midi::Sink& out);
+
+  void start();
+  void stop();
+  void resume();
+  bool playing() const { return playing_; }
+
+  void setClockSource(ClockSource source);
+  void advanceMicros(uint32_t micros);
+  void handleMidi(const midi::Event& e);
+  // Returns the new tempo in hundredths of a BPM once there are enough taps.
+  uint32_t tapTempo(uint64_t nowMicros);
+
+  // Switches at the next pattern boundary, or immediately if stopped.
+  void queuePattern(uint8_t pattern);
+  void setChainMode(bool on) { chainMode_ = on; }
+  uint8_t currentPattern() const { return pattern_; }
+
+  void setLiveTrack(uint8_t track) { liveTrack_ = track; }
+  void liveNoteOn(uint8_t note, uint8_t velocity);
+  void liveNoteOff(uint8_t note);
+
+  void setRandomSeed(uint32_t seed) { rng_ = seed ? seed : 1; }
+
+  // For the UI.
+  int stepPosition(uint8_t track) const;
+  uint32_t droppedNotes() const { return dropped_; }
+
+ private:
+  struct Scheduled {
+    uint32_t tick;
+    midi::Event event;
+  };
+  struct ArpState {
+    uint8_t held[kArpHeld];
+    uint8_t count;
+    uint8_t velocity;
+    bool live;
+    uint32_t untilTick;
+    uint32_t nextTick;
+    int position;
+  };
+  struct LiveNote {
+    bool used;
+    uint8_t input;
+    uint8_t channel;
+    uint8_t count;
+    uint8_t outputs[kMaxOutputPerNote];
+    int8_t arpTrack;
+  };
+  struct LaneState {
+    int16_t lastValue;
+    uint8_t randomA;
+    uint8_t randomB;
+    uint32_t lastCycle;
+  };
+
+  void tick();
+  void runDueEvents();
+  void firePatternSteps();
+  void fireStep(uint8_t trackIndex, uint8_t stepIndex);
+  void runArps();
+  void runLanes();
+  void checkPatternBoundary();
+  void switchPattern(uint8_t pattern);
+
+  void emitNote(uint8_t trackIndex, uint8_t note, uint8_t velocity, uint32_t atTick,
+                uint32_t lengthTicks);
+  int transformNote(const FxConfig& fx, uint8_t note, uint8_t* out) const;
+  uint8_t transformVelocity(const FxConfig& fx, uint8_t velocity);
+  bool schedulePair(uint8_t channel, uint8_t note, uint8_t velocity, uint32_t atTick,
+                    uint32_t lengthTicks);
+  void sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity);
+  void sendNoteOff(uint8_t channel, uint8_t note);
+  void allSoundingOff();
+  uint32_t nextRandom();
+  int arpLength(const ArpState& arp, const ArpConfig& config) const;
+  uint8_t arpNote(ArpState& arp, const ArpConfig& config);
+
+  Project& project_;
+  midi::Sink& out_;
+  ClockSource clockSource_ = ClockSource::Internal;
+  bool playing_ = false;
+  bool chainMode_ = false;
+  uint8_t pattern_ = 0;
+  int16_t queuedPattern_ = -1;
+  uint8_t chainIndex_ = 0;
+  uint8_t chainRepeat_ = 0;
+  uint8_t liveTrack_ = 0;
+
+  uint32_t now_ = 0;             // free-running, drives notes and arps
+  uint32_t patternTick_ = 0;
+  uint32_t trackTick_[kTracks] = {};
+  uint32_t clockDivider_ = 0;
+  uint64_t tickAccumulator_ = 0;
+
+  Scheduled scheduled_[kSchedulerSize];
+  int scheduledCount_ = 0;
+  uint32_t dropped_ = 0;
+  uint8_t sounding_[16][128];
+  ArpState arps_[kTracks];
+  LiveNote live_[kLiveNotes];
+  LaneState lanes_[kTracks][kCcLanes];
+  uint32_t rng_ = 0x1234567u;
+
+  uint64_t lastTapMicros_ = 0;
+  uint32_t tapIntervals_[3] = {};
+  int tapCount_ = 0;
+};
+
+}  // namespace seq
