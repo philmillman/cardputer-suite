@@ -48,7 +48,8 @@ for its own PID.
 ## Future USB host adapter
 
 Only needed for milestone 7, where the Cardputer would drive the TriplePlay directly.
-This is a design sketch that hasn't been built:
+`docs/addon-design.md` now recommends a cap for this instead, and this adapter remains a useful
+bench test. It's a design sketch that hasn't been built:
 
 ```
 Cardputer USB-C ── D+ and D- only, VBUS not connected ──┐
