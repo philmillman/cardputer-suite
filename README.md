@@ -63,6 +63,7 @@ MIDI only. Flashing steps are in `docs/bringup.md`.
 | `host/` | Tests, WAV renderer, benchmark, TriplePlay simulator |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |
 | `docs/bringup.md` | What to test when the Cardputer arrives |
+| `docs/addon-design.md` | Design for a cap with USB MIDI host and TRS MIDI |
 
 The `midi`, `synth` and `seq` components don't touch hardware, so the same code runs on the
 desktop and the device.
