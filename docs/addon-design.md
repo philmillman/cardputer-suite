@@ -4,8 +4,12 @@ A cap for the Cardputer-ADV, the same shape as M5Stack's Cap LoRa-1262, that let
 and read a Fishman TriplePlay Express directly, with TRS MIDI in and out. No H4MIDI or hub
 needed, so it can work away from a table. This replaces plan milestone 7.
 
-**Status: design only.** Nothing here has been built or measured, there's no Cardputer-ADV
-or TriplePlay on hand, and PCB layout hasn't started.
+**Timing: this is a follow-up, after the surprise.** The firmware gets handed over first, using
+the H4MIDI or DIN routes. The cap comes later, when a real TriplePlay is available to test with
+and Bay Mud can be asked how they'd use it.
+
+**Status: design only.** Nothing here has been built or measured, and PCB layout hasn't started.
+No TriplePlay was available while writing this, so anything about one is still unverified.
 
 **How sure each fact is:**
 
@@ -31,9 +35,9 @@ or TriplePlay on hand, and PCB layout hasn't started.
 **Expected runtime is about 3.7 hours** with a 1500mAh battery, if the TriplePlay draws
 100mA. That current is a guess (section 5).
 
-**The biggest risk is that we can't test against a real TriplePlay.** Its current draw and
-USB descriptors are both unknown, and either could change this design. Section 11 lists
-what to do before ordering boards, and testing a real TriplePlay comes first.
+**Test a real TriplePlay before anything else.** Its current draw and USB descriptors are
+both unknown, and either could change this design. That test is cheap and comes first in
+section 11, before any money goes on boards.
 
 ## 2. Findings that shaped the design
 
@@ -111,7 +115,8 @@ per-string mode. Bay Mud's unit stays in whatever mode it was last set to:
 - **Single Channel (Poly) Mode:** all strings on channel 1.
 
 The firmware's automatic mode detection matters more than expected, and the handover guide
-should explain how to set Multi-Channel Mode.
+should explain how to set Multi-Channel Mode. This applies to the H4MIDI and DIN routes too, so
+it's needed for the surprise itself, not just the cap.
 
 **Bay Mud's cable should fit (Fishman).** The Express comes with a USB-C cable and a USB-C to
 USB-A adapter, so a USB-C socket on the cap accepts the cable already in the box.
@@ -186,16 +191,15 @@ also run TRS MIDI, so SD writes wouldn't delay guitar input at all.
 
 **Against it:**
 
-- **Two firmware images.** Fixing a TriplePlay problem after handover would mean updating the
-  RP2040 too. Bay Mud can update the ESP32-S3 from microSD, but the RP2040 would need its own
-  loader or pads for a debug probe.
+- **Two firmware images.** Every later fix to USB handling would mean updating the RP2040 too.
+  The ESP32-S3 can update from microSD, but the RP2040 would need its own loader or pads for a
+  debug probe.
 - **A known hardware problem.** The `usb_midi_host` README describes an apparent bug in the
   RP2040's USB controller that blocks the Arturia Beatstep Pro, and warns other MIDI hardware
   may have the same problem. The workaround, Pico-PIO-USB, needs a clock at a multiple of
   120MHz and takes a lot of CPU, so it costs more power.
 - **The same TinyUSB limit.** It uses the same driver, so it has the same endpoint limit.
-- **More to go wrong.** More parts, and more ways to fail that can't be tested before
-  handover.
+- **More to go wrong.** More parts, and a link between two chips to debug.
 
 **This is the fallback** if prototype testing finds SD contention or the MAX3421E unusable.
 
@@ -226,8 +230,8 @@ step (section 11).
 
 **Use the MAX3421E,** because it's the only option that meets the goals with one firmware image
 and the USB-C port free. Being able to play a TriplePlay while connected to a computer and
-charging is a real benefit, and one image means every fix reaches Bay Mud through the normal
-update path. For a small run, the chip's price doesn't matter. Its SD contention can be
+charging is a real benefit, and one image means every fix goes through the normal update
+path. For a small run, the chip's price doesn't matter. Its SD contention can be
 designed around, because the firmware controls when SD is used.
 
 **Move to the RP2040 if** prototype testing shows SD contention or CPU load can't be managed.
@@ -246,8 +250,9 @@ designed around, because the firmware controls when SD is used.
 
 Reviews and forum posts describe TriplePlay models as class compliant, and Fishman says the
 Express works with "any computer, tablet, or device that accepts USB MIDI". That's encouraging
-but doesn't describe the descriptors, so **firmware must save a full descriptor dump to microSD
-on first connection,** so any problem at handover can be diagnosed.
+but doesn't describe the descriptors. **Reading them from a real unit (section 11) replaces this
+table with facts.** The firmware should still save a descriptor dump to microSD on connection, for
+diagnosing other USB devices and firmware versions.
 
 ## 4. Block diagram
 
@@ -625,8 +630,8 @@ Cardputer's own stays free for DIN MIDI.
 **It looks feasible.** The total weight is about 110g (Estimate: 81g for the Cardputer plus about
 28g for the cap).
 
-**Permanent mounts are out,** since this is a gift and Bay Mud's Telecaster shouldn't be modified or
-marked without asking.
+**Avoid permanent mounts unless Bay Mud wants one.** By this stage they can be asked, so settle the
+mounting with them and try it on the actual Telecaster.
 
 | Method | For | Against |
 |---|---|---|
@@ -693,9 +698,9 @@ Use `spi_device_polling_transmit` while holding the bus, to reduce overhead.
 
 ### Other firmware work
 
-- **Descriptor dump:** on first connection, save the device and configuration descriptors,
-  `bMaxPower` and the chip revision to microSD, and show them on the monitor screen. This is what will
-  diagnose a problem at handover.
+- **Descriptor dump:** on connection, save the device and configuration descriptors, `bMaxPower` and
+  the chip revision to microSD, and show them on the monitor screen. This helps with bring-up and with
+  any other USB device someone plugs in.
 - **MIDI handling:** merge virtual cables, show the cable number on the monitor, and ignore sysex for
   now, since `decodeUsbPacket` already skips it. Send all notes off if the device disconnects.
 - **Power:**
@@ -706,7 +711,7 @@ Use `spi_device_polling_transmit` while holding the bus, to reduce overhead.
   on fault, and let the user retry with a key. Toggling EN clears the latch.
 - **Sequencer mode:** keep VBUS off unless a USB device is wanted, to save power.
 - **SD discipline:** don't write during playback. Make the SD load and save paths check for this.
-- **Handover guide:** cover setting TriplePlay Multi-Channel Mode in Fishman's Utility, and matching
+- **Quick-start guide:** cover setting TriplePlay Multi-Channel Mode in Fishman's Utility, and matching
   the pitch bend range. Fishman calls ±2 and ±12 the most common values.
 
 The latency target stays under 10ms from USB to audio. Polling adds up to about 1.5ms (Estimate) to
@@ -744,6 +749,23 @@ An own-battery version would add about $10 to $20 for the cell, charger, boost a
 
 In order, cheapest and most decisive first.
 
+**A real TriplePlay Express, needing only a Mac or Pi and a USB meter:**
+
+- [ ] Current with a USB meter: idle, playing hard, and at plug-in.
+- [ ] `lsusb -v` on a Mac or Pi: endpoints, interfaces, cables, `bMaxPower`, packet size.
+- [ ] Whether it powers up and enumerates with VBUS always on and 56k on CC1 and CC2. A USB-C
+      breakout and a bench supply can test this.
+- [ ] Which channel carries which string, and the bend range in each mode.
+- [ ] MIDI capture of real playing, including how quickly it sends after a note.
+
+**What these results decide:**
+
+| Result | Effect on the design |
+|---|---|
+| Draws more than about 250mA | Revisit the own-battery option in section 6 |
+| More than one IN or OUT endpoint | Write the dedicated host driver instead of using `midi_host.c` |
+| Won't power up with that USB-C wiring | Fix the CC or VBUS design before layout |
+
 **Measure on the Cardputer, needing only load resistors:**
 
 - [ ] Running current with this firmware at 3.7V and 4.2V, in both modes.
@@ -754,15 +776,6 @@ In order, cheapest and most decisive first.
 - [ ] Reset test: step the load on and off with 120µF on the load.
 - [ ] Battery capacity on your unit, since sources disagree.
 - [ ] 3.3V and audio noise at each load. Watch for whine on the jack, since it's the product.
-
-**A real TriplePlay Express, the most valuable step:**
-
-- [ ] **Buy or borrow one.** Everything else here is a guess until this is done.
-- [ ] Current with a USB meter: idle, playing hard, and at plug-in.
-- [ ] `lsusb -v` on a Mac or Pi: endpoints, interfaces, cables, `bMaxPower`, packet size.
-- [ ] Whether it needs a USB-C CC pull-down to get power, or works with VBUS always on.
-- [ ] Which channel carries which string, and the bend range in each mode.
-- [ ] MIDI capture of real playing, including how quickly it sends after a note.
 
 **Prove the USB host choice without a custom board:**
 
@@ -807,9 +820,9 @@ The design goes ahead on the recommended defaults unless you say otherwise.
 
 | Decision | Default | Why it's your call |
 |---|---|---|
-| Get a TriplePlay Express to test with | **Yes, before ordering boards** | Costs real money or means borrowing one, and the alternative is finding out at handover |
 | Assembly | PCB assembly house | Cost versus doing a QFN by hand |
 | USB MIDI out to USB synths | Not a first-version goal | The hardware allows it, but it needs driver and revision testing |
+| Mounting and connector sides | Strap clip, USB-C right, TRS left | Bay Mud can be asked by this stage, and their answer may change them |
 
 ## Sources
 
