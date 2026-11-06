@@ -5,7 +5,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "midi/parser.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
+#include "soc/rtc_cntl_struct.h"
 #include "tinyusb.h"
 
 #if CONFIG_TINYUSB_CDC_ENABLED
@@ -103,6 +105,15 @@ esp_err_t usbMidiBegin(MidiHandler handler, void* context) {
 }
 
 bool usbMidiMounted() { return tud_mounted(); }
+
+void usbHandBackToSerialJtag() {
+  tud_disconnect();
+  vTaskDelay(pdMS_TO_TICKS(100));  // long enough for the host to see the device leave
+  // The inverse of what the USB PHY driver does in usb_wrap_ll_phy_enable_external():
+  // keep software control, and map the internal PHY back to USB-Serial-JTAG.
+  RTCCNTL.usb_conf.sw_hw_usb_phy_sel = 1;
+  RTCCNTL.usb_conf.sw_usb_phy_sel = 0;
+}
 
 bool usbMidiSend(const midi::Event& event) {
   if (!tud_midi_mounted()) return false;
