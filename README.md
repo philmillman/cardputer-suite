@@ -11,9 +11,11 @@ Custom firmware for the M5Stack Cardputer-ADV, with two modes used one at a time
 Milestone 1 of 7 is done: the MIDI, synth and sequencer code runs and is tested on a
 desktop.
 
-Milestone 2 is ready to test: the drivers and a bring-up app build for the ESP32-S3.
-**None of this firmware has run on a Cardputer yet**, so a successful build is all it has
-proven. The Guitar Synth and Sequencer screens and the synth profile data aren't written.
+Milestone 2 is mostly done: the bring-up firmware runs on a Cardputer-ADV. The screen,
+keyboard, audio jack and USB MIDI work, and six voices fit on every preset, with a 58% peak.
+Still to test: microSD, DIN MIDI and USB-to-audio latency. Results are in
+`docs/bringup.md`. The Guitar Synth and Sequencer screens and the synth profile data aren't
+written.
 
 ## Running it on a desktop
 

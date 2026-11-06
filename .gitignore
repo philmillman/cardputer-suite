@@ -10,3 +10,4 @@ firmware/managed_components/
 firmware/sdkconfig.*
 !firmware/sdkconfig.defaults
 !firmware/sdkconfig.defaults.*
+backups/

@@ -3,7 +3,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
+#include "esp_attr.h"
 #include "esp_cpu.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -218,12 +220,43 @@ void rebootToDownloadMode() {
   gDisplay.fillScreen(TFT_BLUE);
   gDisplay.println("Download mode. Flash now.");
   vTaskDelay(pdMS_TO_TICKS(200));
+#ifndef BRINGUP_SKIP_USB
+  platform::usbHandBackToSerialJtag();
+#endif
   REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
   esp_restart();
 }
 
 char gSdStatus[32] = "SD: Fn+c to test";
 char gLastKey[24] = "-";
+TaskHandle_t gAudioTask = nullptr;
+TaskHandle_t gSequencerTask = nullptr;
+
+// Kept across a reset, so after a crash the next boot can say how far it got.
+constexpr uint32_t kStageMagic = 0x5354414Eu;
+RTC_NOINIT_ATTR uint32_t gStageMagic;
+RTC_NOINIT_ATTR char gStage[16];
+
+void setStage(const char* stage) {
+  std::strncpy(gStage, stage, sizeof(gStage) - 1);
+  gStage[sizeof(gStage) - 1] = '\0';
+  gStageMagic = kStageMagic;
+}
+
+const char* resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
 uint8_t gVolume = 0xBF;
 
 void handleCommand(char key) {
@@ -298,18 +331,29 @@ void drawStatus() {
                 gSequencer.playing() ? "play" : "stop", gSequencer.stepPosition(0), gLastKey);
   print(line);
   print(gSdStatus);
-  print("");
+  // The least free stack each task has had, in bytes. Near zero means it's about to overflow.
+  std::snprintf(line, sizeof(line), "Stack free audio %u seq %u",
+                gAudioTask ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(gAudioTask)) : 0u,
+                gSequencerTask ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(gSequencerTask))
+                               : 0u);
+  print(line);
   print("Keys play notes. Fn +");
   print("t tone  p preset  v 6voices  x panic");
   print("q seq  m MIDI out  c SD  [ ] vol");
   print("b flash mode");
   static int drawCount = 0;
   if (++drawCount % 4 != 0) return;
-  ESP_LOGI(kTag, "cpu avg=%lu%% peak=%lu%% underruns=%lu heap=%lu",
+  ESP_LOGI(kTag,
+           "preset=%d voices=%d cpu avg=%lu%% peak=%lu%% underruns=%lu heap=%lu stack audio=%u "
+           "seq=%u",
+           gPresetRequest.load(), gActiveVoices.load(std::memory_order_relaxed),
            static_cast<unsigned long>(average * 100 / kCyclesPerBlock),
            static_cast<unsigned long>(peak * 100 / kCyclesPerBlock),
            static_cast<unsigned long>(gAudio.underruns()),
-           static_cast<unsigned long>(esp_get_free_heap_size()));
+           static_cast<unsigned long>(esp_get_free_heap_size()),
+           gAudioTask ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(gAudioTask)) : 0u,
+           gSequencerTask ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(gSequencerTask))
+                          : 0u);
 }
 
 }  // namespace
@@ -325,6 +369,17 @@ extern "C" void app_main(void) {
   gDisplay.setTextSize(1);
   gDisplay.println("Starting...");
 
+  const esp_reset_reason_t reason = esp_reset_reason();
+  if (reason != ESP_RST_POWERON && reason != ESP_RST_SW) {
+    const bool known = gStageMagic == kStageMagic;
+    gStage[sizeof(gStage) - 1] = '\0';
+    ESP_LOGE(kTag, "Restarted by %s, last stage %s", resetReasonName(reason),
+             known ? gStage : "unknown");
+    gDisplay.printf("Restarted by %s\nLast stage: %s\n", resetReasonName(reason),
+                    known ? gStage : "unknown");
+    vTaskDelay(pdMS_TO_TICKS(4000));
+  }
+
   // A failed driver is reported on screen instead of aborting, so the rest of the
   // board can still be checked.
   const auto report = [](const char* name, esp_err_t err) {
@@ -334,15 +389,26 @@ extern "C" void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(1500));
   };
 
+#ifdef BRINGUP_SKIP_USB
+  // Diagnostic builds leave USB to the chip's own serial port, which carries crash reports.
+  gDisplay.println("USB MIDI skipped");
+#else
+  setStage("usb");
   report("USB", platform::usbMidiBegin(onUsbMidi, nullptr));
+#endif
+  setStage("audio");
   report("Audio", gAudio.begin());
+  setStage("keyboard");
   platform::Keyboard keyboard;
   report("Keyboard", keyboard.begin());
+  setStage("din");
   report("DIN", platform::dinMidiBegin(onDinMidi, nullptr));
 
-  xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, nullptr, 1);
-  xTaskCreatePinnedToCore(sequencerTask, "sequencer", 4096, nullptr, 15, nullptr, 0);
+  setStage("tasks");
+  xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1);
+  xTaskCreatePinnedToCore(sequencerTask, "sequencer", 4096, nullptr, 15, &gSequencerTask, 0);
 
+  setStage("running");
   gDisplay.fillScreen(TFT_BLACK);
   uint32_t lastDraw = 0;
   platform::KeyEvent event;

@@ -8,21 +8,30 @@ the others.
 
 ## Flashing
 
-This replaces the stock firmware, so first make sure you can restore it: M5Burner lists the
-official Cardputer-ADV image.
+This replaces the stock firmware. M5Burner lists the official Cardputer-ADV image, and a
+full 8MB backup of one board's stock flash is in `backups/`, which git ignores. To restore
+it, run this from `firmware/`, with that board in download mode:
 
-1. Turn the Cardputer off with the side switch.
-2. Hold the G0 button and connect USB to the Mac. This starts the chip's built-in flasher.
+```bash
+pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0 ../backups/factory-cardputer-adv-70af09df2960.bin
+```
+
+A board running the stock firmware or a `diag` build can be flashed with no buttons, since
+esptool resets it through USB. Otherwise use download mode:
+
+1. Turn the side switch off, then unplug USB. The switch only connects the battery, so
+   with USB in, the board keeps running whichever way it's set.
+2. Hold the G0 button and plug USB back in. Let go after a second. The screen stays dark.
 3. From `firmware/`, run:
 
 ```bash
 pio run -e bringup -t upload
 ```
 
-4. Turn the power off and on, or press reset, to start the new firmware.
+4. Unplug and replug USB without touching G0, to start the new firmware.
 
-Once it's running, **Fn+b** should jump to the flasher without holding G0. That shortcut is
-untested, so fall back to the G0 steps if the upload can't find the port.
+Once it's running, **Fn+b** jumps to the flasher without holding G0. The upload then works
+with no buttons or replugs, and the board restarts into the new firmware by itself.
 
 To read logs from a `bringup` build:
 
@@ -31,6 +40,67 @@ pio device monitor
 ```
 
 `release` builds have no serial port, so they always need the flasher for updates.
+
+**If a build keeps restarting**, flash the `diag` build instead. It leaves out USB MIDI, so the
+chip's own USB serial port stays up for logs and crash reports. It stops on a crash instead
+of restarting, and can be reflashed without G0. Every build also shows on screen why it last
+restarted, and how far it got.
+
+```bash
+pio run -e diag -t upload
+```
+
+Don't open the `diag` serial port with a tool that raises DTR or RTS. On this port those
+lines restart the chip into download mode. `pio device monitor` is set up not to.
+
+## First run, 2026-11-06
+
+- The first bring-up build crashed at every start, from an audio task stack overflow. The
+  factory preset table needed 12.5KB of stack to build on a 6KB task. Fixed: it now builds
+  in place, using 272 bytes.
+- Now stable, with zero underruns. The status page shows each task's free stack. The audio
+  task's lowest is about 4.8KB of 6KB, and the sequencer's about 3.4KB of 4KB.
+- Enumerates as "Cardputer Mud", with a MIDI port and a log port (`/dev/cu.usbmodem00011`).
+  It took about 10 seconds before it was ready the first time.
+- A three-note chord from the Mac reached the synth. With Tidal Strings, the CPU average
+  went from 7% to 18%, with a 40% peak.
+- Fn+b first restarted into a flasher that the Mac couldn't see. The USB MIDI driver routes
+  the chip's USB port away from its own serial port, and that setting survives a restart.
+  Fixed: Fn+b now routes it back first.
+
+**Six voices held, on every preset.** Each row is the highest value seen over a few
+seconds. The 70% limit leaves room for the UI and MIDI handling.
+
+| Preset | Average | Peak |
+|---|---|---|
+| Glass Fog | 26% | 58% |
+| Slow Whale, Mud Bloom | 25% | 49% |
+| Tine EP | 23% | 47% |
+| Tidal Strings, Six Synths, String Tower | 24-25% | 46% |
+| Solina Dust | 25% | 45% |
+| Orbit Choir | 25% | 43% |
+| Glide Lead, Fat Unison | 19-23% | 41% |
+| Bell Tine, Round Bass | 18-22% | 40% |
+| Acid Rail | 19% | 38% |
+| Clean Keys | 17% | 37% |
+| Wurly Bark | 20% | 33% |
+
+With nothing playing, the effects use 7%. Underruns stayed at 0 throughout, and the audio
+task never had less than 4.8KB of stack free.
+
+**Demo pattern clock**, measured on the Mac over 20 seconds at 120 BPM:
+
+- Average interval 20.832ms, against 20.833ms, so 120.01 BPM.
+- The spacing varied by 0.35ms on average, and the worst single clock was off by 1.3ms.
+  USB polls once a millisecond, so this includes delay on the way to the Mac, not just
+  timing on the Cardputer.
+- 1.2ms of drift over 20 seconds, about 60 parts per million, which is normal crystal
+  tolerance.
+- 121 note-ons and 121 note-offs, with none left stuck. The first note came 0.35ms after
+  Start.
+
+**For the real UI:** the text is sharp, but it sits right against the screen edges. Leave a
+margin around it.
 
 ## Bring-up keys
 
@@ -50,17 +120,18 @@ Plain keys play notes, in a piano layout starting from `a` (C4). Hold Fn for tes
 
 ## Board bring-up
 
-- [ ] The screen shows the status page the right way up, with clean text.
-- [ ] Every key: press each one and check the row and column on screen.
-- [ ] Fn+t gives a clean tone at the 3.5mm jack with no dropouts, and `Underruns` stays at 0.
-- [ ] Left and right match on the jack. The schematic says they should, as the codec is mono.
-- [ ] Fn+c reports the card's size.
-- [ ] The Mac lists "Cardputer Mud" in Audio MIDI Setup, and Fn+m reaches a MIDI monitor.
-- [ ] Notes sent from the Mac play the synth, and `USB in` counts up.
-- [ ] Six-voice load: Fn+v, then Fn+p through the presets. `CPU peak` needs to stay under 70%.
-      Solina Dust was the most expensive on the desktop, but the device may differ.
-- [ ] Fn+q sends a steady clock and notes. Check its timing on a MIDI monitor.
-- [ ] Recovery: the G0 steps above still work from a running MIDI build.
+- [x] The screen shows the status page the right way up, with clean text.
+- [x] Every key: press each one and check the row and column on screen.
+- [x] Fn+t gives a clean tone at the 3.5mm jack with no dropouts, and `Underruns` stays at 0.
+- [x] Left and right match on the jack. The schematic says they should, as the codec is mono.
+- [ ] Fn+c reports the card's size. Not tested yet, as no card was in. With no card it
+      reports that correctly.
+- [x] The Mac lists "Cardputer Mud" as a MIDI device, and Fn+m reaches it.
+- [x] Notes sent from the Mac play the synth.
+- [x] Six-voice load: Fn+v, then Fn+p through the presets. `CPU peak` needs to stay under 70%.
+- [x] Fn+q sends a steady clock and notes. Check its timing on a MIDI monitor.
+- [x] Recovery: the G0 steps above work from a build that keeps restarting.
+- [x] Fn+b reaches the flasher, and the upload restarts the board, with no buttons.
 - [ ] Measure USB-to-audio latency. The target is under 10ms. Output buffering alone is up to
       6ms, which `AudioOut::kDmaBlocks` controls.
 
