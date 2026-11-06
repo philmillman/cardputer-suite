@@ -17,7 +17,7 @@ bool usbMidiSend(const midi::Event& event);
 // Disconnects USB MIDI and gives the USB port back to the chip's own serial port,
 // which is what its built-in flasher uses. Call it just before restarting into
 // download mode. The choice survives a restart, so without this the flasher
-// comes up with nothing connected to it.
+// comes up with nothing connected to it. Also safe to call in host mode.
 void usbHandBackToSerialJtag();
 
 }  // namespace platform
