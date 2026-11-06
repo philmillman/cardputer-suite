@@ -117,6 +117,7 @@ Plain keys play notes, in a piano layout starting from `a` (C4). Hold Fn for tes
 | Fn+c | microSD write and read test |
 | Fn+[ and Fn+] | Output volume |
 | Fn+b | Jump to the flasher |
+| Fn+h | Restart as a USB host, or back to a USB device |
 
 ## Board bring-up
 
@@ -154,6 +155,49 @@ Use the `release` build for this test, so the Cardputer appears as a plain MIDI 
 
 **If routing fails:** fall back to DIN. H4MIDI DIN out into an M5 Unit MIDI on Grove, with
 the Grove switch set to `+5VOUT`. It uses the default routes with no hub.
+
+## USB host mode test
+
+This could replace both the H4MIDI hub route and DIN for the guitar: the TriplePlay plugs
+straight into the Cardputer. The ESP32-S3 can be a USB host, but the Cardputer can't put 5V
+on its USB-C port, so the device needs power from somewhere else.
+
+**Status:** Fn+h switches modes, and the Cardputer leaves and rejoins the Mac correctly. No
+MIDI device has been connected in host mode yet.
+
+**How it works.** Fn+h restarts the board in the other USB role. A power-on always starts
+as a USB device, so the board can't get stuck where a computer can't see it. In host mode:
+
+- Notes from the device play the synth, the same as notes from the Mac do in device mode.
+- Fn+m and the demo pattern (Fn+q) send to the device, so a USB synth can be driven too.
+- The status page shows the device's IDs and name, packets in and out, and errors.
+- There's no log port, since USB is busy being the host. Fn+b still reaches the flasher.
+- It takes the first device with a MIDI interface, directly or through a hub. A hub, or a
+  device that isn't MIDI, is skipped.
+
+**Ways to power the device**, each untested:
+
+1. **Powered hub** between the Cardputer and the controller. Strictly, a hub waits for 5V
+   from its host before it connects, and the Cardputer can't supply that. Many hubs don't
+   check, so try several.
+2. **Powered USB-C OTG adapter**, the kind sold for phones with a charging input. It puts
+   5V on the cable, which powers the device and charges the Cardputer at the same time. That
+   is electrically the same as charging, so it's safe. Some may not pass power, because
+   the Cardputer presents itself to the adapter as a device, not a host.
+3. **The Grove adapter** in `docs/hardware.md`, which runs from the Cardputer's battery.
+
+**Steps:**
+
+- [ ] Fn+h. The top line reads `BRINGUP USB HOST --` and the next reads `Dev none`.
+- [ ] Connect a USB MIDI controller using one of the power options. `Dev` shows its IDs and
+      name, and the top line shows `MIDI`.
+- [ ] Play it. The synth plays, and `Host in` counts up.
+- [ ] Fn+m. A synth on the other end gets middle C.
+- [ ] Unplug and replug the controller several times. It comes back each time, with no
+      restart.
+- [ ] Note which hub or adapter worked. That's the part of the kit to send Bay Mud.
+- [ ] With a real TriplePlay, if you can borrow one: its current draw, and whether it
+      enumerates from the chosen power option.
 
 ## Unknowns only a real TriplePlay can answer
 

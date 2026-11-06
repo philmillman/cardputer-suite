@@ -19,6 +19,7 @@
 #include "platform/keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
+#include "platform/usb_midi_host.h"
 #include "seq/sequencer.h"
 #include "soc/rtc_cntl_reg.h"
 #include "synth/dsp_tables.h"
@@ -46,9 +47,20 @@ synth::Synth gSynth;
 synth::GuitarInput gInput(gSynth);
 platform::Display gDisplay;
 
+// Fn+h picks the USB role for the next boot. A power-on always starts as a USB device, so
+// the board stays reachable from a computer.
+constexpr uint32_t kUsbModeMagic = 0x484F5354u;
+RTC_NOINIT_ATTR uint32_t gUsbModeMagic;
+RTC_NOINIT_ATTR uint32_t gUsbHostNext;
+bool gHostMode = false;
+
+bool usbSend(const midi::Event& e) {
+  return gHostMode ? platform::usbMidiHostSend(e) : platform::usbMidiSend(e);
+}
+
 class UsbSink : public midi::Sink {
  public:
-  void send(const midi::Event& e) override { platform::usbMidiSend(e); }
+  void send(const midi::Event& e) override { usbSend(e); }
 };
 UsbSink gUsbSink;
 seq::Project gProject;
@@ -208,11 +220,22 @@ int noteForKey(char key) {
 }
 
 void sendTestNote() {
-  platform::usbMidiSend(midi::Event::noteOn(0, 60, 100));
+  usbSend(midi::Event::noteOn(0, 60, 100));
   platform::dinMidiSend(midi::Event::noteOn(0, 60, 100));
   vTaskDelay(pdMS_TO_TICKS(150));
-  platform::usbMidiSend(midi::Event::noteOff(0, 60));
+  usbSend(midi::Event::noteOff(0, 60));
   platform::dinMidiSend(midi::Event::noteOff(0, 60));
+}
+
+void switchUsbMode() {
+  gUsbModeMagic = kUsbModeMagic;
+  gUsbHostNext = gHostMode ? 0 : 1;
+  gDisplay.setCursor(0, 0);
+  gDisplay.fillScreen(TFT_DARKGREEN);
+  gDisplay.println(gHostMode ? "Restarting as USB device" : "Restarting as USB host");
+  vTaskDelay(pdMS_TO_TICKS(200));
+  platform::usbHandBackToSerialJtag();  // so the computer sees the device leave
+  esp_restart();
 }
 
 void rebootToDownloadMode() {
@@ -285,6 +308,9 @@ void handleCommand(char key) {
     case 'b':
       rebootToDownloadMode();
       break;
+    case 'h':
+      switchUsbMode();
+      break;
     case '[':
       gVolume = gVolume >= 0x08 ? static_cast<uint8_t>(gVolume - 8) : 0;
       gAudio.setVolumeRegister(gVolume);
@@ -308,9 +334,29 @@ void drawStatus() {
     gDisplay.printf("%-39.39s\n", text);
   };
 
-  std::snprintf(line, sizeof(line), "BRINGUP USB:%s %s", platform::usbMidiMounted() ? "up" : "--",
-                gToneOn.load() ? "TONE" : "");
+  platform::UsbHostStatus host;
+  if (gHostMode) {
+    host = platform::usbMidiHostStatus();
+    std::snprintf(line, sizeof(line), "BRINGUP USB HOST %s %s",
+                  host.midi ? "MIDI" : (host.attached ? "not MIDI" : "--"), gToneOn.load() ? "TONE" : "");
+  } else {
+    std::snprintf(line, sizeof(line), "BRINGUP USB:%s %s", platform::usbMidiMounted() ? "up" : "--",
+                  gToneOn.load() ? "TONE" : "");
+  }
   print(line);
+  if (gHostMode) {
+    if (host.attached) {
+      std::snprintf(line, sizeof(line), "Dev %04X:%04X %s", host.vid, host.pid, host.product);
+    } else {
+      std::snprintf(line, sizeof(line), "Dev none: needs 5V from outside");
+    }
+    print(line);
+    std::snprintf(line, sizeof(line), "Host in %lu out %lu err %lu",
+                  static_cast<unsigned long>(host.packetsIn),
+                  static_cast<unsigned long>(host.packetsOut),
+                  static_cast<unsigned long>(host.errors));
+    print(line);
+  }
   std::snprintf(line, sizeof(line), "Preset %d %s", gPresetRequest.load(),
                 synth::factoryPreset(gPresetRequest.load()).name);
   print(line);
@@ -340,7 +386,7 @@ void drawStatus() {
   print("Keys play notes. Fn +");
   print("t tone  p preset  v 6voices  x panic");
   print("q seq  m MIDI out  c SD  [ ] vol");
-  print("b flash mode");
+  print(gHostMode ? "b flash mode  h USB device mode" : "b flash mode  h USB host mode");
   static int drawCount = 0;
   if (++drawCount % 4 != 0) return;
   ESP_LOGI(kTag,
@@ -389,12 +435,19 @@ extern "C" void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(1500));
   };
 
+  gHostMode = gUsbModeMagic == kUsbModeMagic && gUsbHostNext == 1;
 #ifdef BRINGUP_SKIP_USB
   // Diagnostic builds leave USB to the chip's own serial port, which carries crash reports.
+  gHostMode = false;
   gDisplay.println("USB MIDI skipped");
 #else
-  setStage("usb");
-  report("USB", platform::usbMidiBegin(onUsbMidi, nullptr));
+  if (gHostMode) {
+    setStage("usb host");
+    report("USB host", platform::usbMidiHostBegin(onUsbMidi, nullptr));
+  } else {
+    setStage("usb");
+    report("USB", platform::usbMidiBegin(onUsbMidi, nullptr));
+  }
 #endif
   setStage("audio");
   report("Audio", gAudio.begin());

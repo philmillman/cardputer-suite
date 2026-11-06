@@ -21,6 +21,7 @@ namespace {
 MidiHandler gHandler = nullptr;
 void* gContext = nullptr;
 SemaphoreHandle_t gSendLock = nullptr;
+bool gInstalled = false;
 
 enum StringIndex { kStrLang, kStrMaker, kStrProduct, kStrSerial, kStrMidi, kStrCdc };
 
@@ -92,6 +93,7 @@ esp_err_t usbMidiBegin(MidiHandler handler, void* context) {
   config.configuration_descriptor = kConfigDescriptor;
   esp_err_t err = tinyusb_driver_install(&config);
   if (err != ESP_OK) return err;
+  gInstalled = true;
 
 #if CONFIG_TINYUSB_CDC_ENABLED
   tinyusb_config_cdcacm_t cdc = {};
@@ -104,11 +106,13 @@ esp_err_t usbMidiBegin(MidiHandler handler, void* context) {
   return err;
 }
 
-bool usbMidiMounted() { return tud_mounted(); }
+bool usbMidiMounted() { return gInstalled && tud_mounted(); }
 
 void usbHandBackToSerialJtag() {
-  tud_disconnect();
-  vTaskDelay(pdMS_TO_TICKS(100));  // long enough for the host to see the device leave
+  if (gInstalled) {
+    tud_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(100));  // long enough for the host to see the device leave
+  }
   // The inverse of what the USB PHY driver does in usb_wrap_ll_phy_enable_external():
   // keep software control, and map the internal PHY back to USB-Serial-JTAG.
   RTCCNTL.usb_conf.sw_hw_usb_phy_sel = 1;
@@ -116,7 +120,7 @@ void usbHandBackToSerialJtag() {
 }
 
 bool usbMidiSend(const midi::Event& event) {
-  if (!tud_midi_mounted()) return false;
+  if (!gInstalled || !tud_midi_mounted()) return false;
   uint8_t packet[4];
   if (!midi::encodeUsbPacket(event, packet)) return false;
   xSemaphoreTake(gSendLock, portMAX_DELAY);

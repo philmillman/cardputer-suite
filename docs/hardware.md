@@ -33,10 +33,15 @@ Grove 5V ── side switch ──┬── +5VOUT  (Cardputer powers the Grove 
 
 ## USB
 
-The ESP32-S3 has one USB port, shared by flashing, logging and MIDI. The firmware runs as
-a USB MIDI device, connected to a host: the H4MIDI's USB-A port, a Deluge, or a computer.
+The ESP32-S3 has one USB port, shared by flashing, logging and MIDI. The firmware normally
+runs as a USB MIDI device, connected to a host: the H4MIDI's USB-A port, a Deluge, or a
+computer.
 
-MIDI builds take over the port, so flashing needs G0 held at boot.
+The port can also be a USB host, and Fn+h switches the bring-up build to that. Its only
+limit is power: USB-C 5V is input-only, so the Cardputer can't power what it hosts. See
+"USB host mode test" in `docs/bringup.md`.
+
+MIDI builds take over the port. Fn+b gets back to the flasher, or hold G0 at boot.
 
 The default UART console can't be used: GPIO43 is the codec's word clock and GPIO44 drives
 the IR LED. `bringup` builds log over a USB serial port instead, and `release` builds don't
@@ -47,9 +52,9 @@ for its own PID.
 
 ## Future USB host adapter
 
-Only needed for milestone 7, where the Cardputer would drive the TriplePlay directly.
-`docs/addon-design.md` now recommends a cap for this instead, and this adapter remains a useful
-bench test. It's a design sketch that hasn't been built:
+One way to power a device in host mode from the Cardputer's own battery. A powered hub or
+OTG adapter may make it unnecessary, and the cap in `docs/addon-design.md` is the longer-term
+option. It's a design sketch that hasn't been built:
 
 ```
 Cardputer USB-C ── D+ and D- only, VBUS not connected ──┐
@@ -63,8 +68,8 @@ Leaving the Cardputer's VBUS unconnected keeps `+5VIN` low, so the battery stays
 Open questions: the TriplePlay's current draw isn't published, and the SY7088's output
 limit on this board isn't known. Measure both before building it.
 
-M5Liven's `src/transport/UsbMidiSource.cpp` (MIT) is a working reference for the host
-side, but it only reads MIDI. Driving a synth would also need an output path.
+The host driver is `platform/usb_midi_host`, which reads and sends MIDI. M5Liven's
+`src/transport/UsbMidiSource.cpp` (MIT) was the reference for its structure.
 
 ## Memory
 
