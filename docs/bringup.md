@@ -144,13 +144,33 @@ a USB power meter and any class-compliant USB MIDI controller to stand in for th
 First check that your unit is the WC model, since the notes below come from the WC manual.
 Use the `release` build for this test, so the Cardputer appears as a plain MIDI device.
 
+**On the Mac, USB-C Port 3 is the one that reaches USB-A.** The H4MIDI shows up as
+`H4MIDI-WC Port 1` to `Port 4`. With default routes, only notes sent to Port 3 reached a
+Cardputer on USB-A. Ports 1, 2 and 4 didn't. Send the simulator to Port 3.
+
+### First run, 2026-11-08
+
+Unit is a WC. Mac on H4MIDI USB-C, and the Cardputer on USB-A with no hub and the `bringup`
+build. The Cardputer ran from the H4MIDI's USB-A power with its battery switch off, and
+didn't restart.
+
+- All four simulator scenarios played on Port 3, 323 events, with the audio complete:
+  `strum_mono`, `riff_with_bends`, `poly_chords` and `glitchy_mono`.
+- Fn+m reached the Mac through the H4MIDI. Five presses gave five clean note-on and note-off
+  pairs, middle C at velocity 100, 150ms apart, with nothing missing or extra.
+
+The simulator was played from a `dump` file by a small CoreMIDI player, because `mido`
+isn't installed on this Mac.
+
 - [ ] Default routes: the Cardputer on USB-A reaches DIN out 1 and 2, and USB-C out.
+      USB-C out works, see above. DIN out isn't checked.
 - [ ] Both devices enumerate on the hub.
 - [ ] In HxMIDI Tools, route USB-A In 1 to USB-A Out 2, and USB-A In 2 to USB-A Out 1.
 - [ ] Controller notes reach the Cardputer through that route.
 - [ ] Power cycle several times, with the devices plugged in both orders. Notes must still
       arrive. A forum user reports ports swapping, which the two-way route should survive.
-- [ ] Mac to H4MIDI USB-C to USB-A Out, with `tripleplay_sim.py play`, as a full simulated run.
+- [x] Mac to H4MIDI USB-C to USB-A Out, with `tripleplay_sim.py play`, as a full simulated run.
+      Port 3, see above.
 - [ ] Note total current on the hub with the Cardputer charging. The USB-A limit is 1A.
 
 **If routing fails:** fall back to DIN. H4MIDI DIN out into an M5 Unit MIDI on Grove, with
