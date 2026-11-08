@@ -18,3 +18,7 @@ CONFIG_TINYUSB_TASK_AFFINITY_CPU0=y
 
 # Host mode can reach a USB MIDI device through a hub, which can also be what powers it.
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
+# Enumeration rejects a device whose configuration descriptor is bigger than this. The
+# default of 256 is too small for composite devices: a minichord (Teensy with audio, MIDI
+# and serial) is about 370 bytes. It costs this much RAM per connected device.
+CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024
