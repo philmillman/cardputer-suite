@@ -179,11 +179,33 @@ the Grove switch set to `+5VOUT`. It uses the default routes with no hub.
 ## USB host mode test
 
 This could replace both the H4MIDI hub route and DIN for the guitar: the TriplePlay plugs
-straight into the Cardputer. The ESP32-S3 can be a USB host, but the Cardputer can't put 5V
-on its USB-C port, so the device needs power from somewhere else.
+straight into the Cardputer. The ESP32-S3 can be a USB host.
 
-**Status:** Fn+h switches modes, and the Cardputer leaves and rejoins the Mac correctly. No
-MIDI device has been connected in host mode yet.
+**Status:** works with two MIDI devices, see the first run below. Power is the open
+question. The schematic reading in `docs/hardware.md` said the Cardputer can't put 5V on
+its USB-C port, but it powered an H4MIDI there.
+
+### First run, 2026-11-08
+
+On battery, with nothing else connected:
+
+- **H4MIDI-WC,** plugged straight into the Cardputer's USB-C, and through a plain OTG
+  adapter with a USB-A to USB-C cable in either direction. The H4MIDI powered up, and `Dev`
+  showed `7104:2100 H4MIDI-WC`. The H4MIDI has no other power source, so the Cardputer is
+  supplying some. The voltage isn't measured yet.
+- **minichord,** running the keyandcableco firmware, through the same OTG adapter. First
+  `Dev none`, then after the fix below it showed `minichord`, and its notes played the synth.
+
+**Fixed: devices with a large configuration descriptor were rejected.** The minichord
+presents USB audio, MIDI and serial together, so its configuration descriptor is about 370
+bytes. ESP-IDF rejects a device during enumeration when that's bigger than
+`CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE`, default 256, before the driver hears about it,
+so it looked like no device at all. It's now 1024 in `sdkconfig.defaults`. A TriplePlay or
+any other composite USB device could have hit the same limit.
+
+**Still to check:** the voltage and current on the Cardputer's USB-C in host mode, with a
+USB meter. It tells us which devices it can power, and whether the TriplePlay would need a
+powered hub.
 
 **How it works.** Fn+h restarts the board in the other USB role. A power-on always starts
 as a USB device, so the board can't get stuck where a computer can't see it. In host mode:
@@ -195,7 +217,8 @@ as a USB device, so the board can't get stuck where a computer can't see it. In 
 - It takes the first device with a MIDI interface, directly or through a hub. A hub, or a
   device that isn't MIDI, is skipped.
 
-**Ways to power the device**, each untested:
+**Ways to power the device.** The Cardputer itself powered an H4MIDI, see above, so try
+it with nothing first. If a device doesn't power up, these remain, each untested:
 
 1. **Powered hub** between the Cardputer and the controller. Strictly, a hub waits for 5V
    from its host before it connects, and the Cardputer can't supply that. Many hubs don't
@@ -208,10 +231,10 @@ as a USB device, so the board can't get stuck where a computer can't see it. In 
 
 **Steps:**
 
-- [ ] Fn+h. The top line reads `BRINGUP USB HOST --` and the next reads `Dev none`.
-- [ ] Connect a USB MIDI controller using one of the power options. `Dev` shows its IDs and
-      name, and the top line shows `MIDI`.
-- [ ] Play it. The synth plays, and `Host in` counts up.
+- [x] Fn+h. The top line reads `BRINGUP USB HOST --` and the next reads `Dev none`.
+- [x] Connect a USB MIDI controller using one of the power options. `Dev` shows its IDs and
+      name, and the top line shows `MIDI`. H4MIDI and minichord, on a plain OTG adapter.
+- [x] Play it. The synth plays, and `Host in` counts up. minichord.
 - [ ] Fn+m. A synth on the other end gets middle C.
 - [ ] Unplug and replug the controller several times. It comes back each time, with no
       restart.

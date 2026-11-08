@@ -13,8 +13,9 @@ desktop.
 
 Milestone 2 is mostly done: the bring-up firmware runs on a Cardputer-ADV. The screen,
 keyboard, audio jack and USB MIDI work, and six voices fit on every preset, with a 58% peak.
-Still to test: microSD, DIN MIDI, USB-to-audio latency, and USB host mode with a real
-device (Fn+h). Results are in
+USB host mode (Fn+h) works with an H4MIDI and a minichord, and MIDI works both ways through
+the H4MIDI. Still to test: microSD, DIN MIDI, USB-to-audio latency, the H4MIDI hub route,
+and how much power host mode supplies. Results are in
 `docs/bringup.md`. The Guitar Synth and Sequencer screens and the synth profile data aren't
 written.
 

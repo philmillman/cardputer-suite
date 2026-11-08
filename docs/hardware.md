@@ -22,7 +22,11 @@ Grove 5V ── side switch ──┬── +5VOUT  (Cardputer powers the Grove 
                           └── +5VIN   (Grove device powers the Cardputer)
 ```
 
-- **USB-C can't supply 5V on battery.** Nothing connects `+5VOUT` to USB-C VBUS.
+- **USB-C can't supply 5V on battery,** going by this schematic: nothing connects `+5VOUT`
+  to USB-C VBUS. **But on a real board it does supply some.** In host mode on battery, it
+  powered an H4MIDI-WC through its USB-C port, see "USB host mode test" in
+  `docs/bringup.md`. Either this reading is wrong or the board differs from the schematic.
+  Voltage and current aren't measured yet.
 - **USB-C identifies as a power receiver.** CC1 and CC2 each have a 5.1k pull-down.
 - **Never connect `+5VOUT` to `+5VIN`.** The CN809J would switch off the battery, which
   stops the boost converter, so the power would likely cycle on and off.
@@ -37,9 +41,10 @@ The ESP32-S3 has one USB port, shared by flashing, logging and MIDI. The firmwar
 runs as a USB MIDI device, connected to a host: the H4MIDI's USB-A port, a Deluge, or a
 computer.
 
-The port can also be a USB host, and Fn+h switches the bring-up build to that. Its only
-limit is power: USB-C 5V is input-only, so the Cardputer can't power what it hosts. See
-"USB host mode test" in `docs/bringup.md`.
+The port can also be a USB host, and Fn+h switches the bring-up build to that. It has
+worked with an H4MIDI and a minichord, both on a plain OTG adapter. The H4MIDI ran from the
+Cardputer's power. How much it can power isn't measured yet. See "USB host mode test" in
+`docs/bringup.md`.
 
 MIDI builds take over the port. Fn+b gets back to the flasher, or hold G0 at boot.
 
