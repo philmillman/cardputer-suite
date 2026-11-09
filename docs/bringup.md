@@ -205,7 +205,7 @@ any other composite USB device could have hit the same limit.
 
 **Still to check:** the voltage and current on the Cardputer's USB-C in host mode, with a
 USB meter. It tells us which devices it can power, and whether the TriplePlay would need a
-powered hub.
+powered hub. Skipped for now, since there's no meter to hand.
 
 **How it works.** Fn+h restarts the board in the other USB role. A power-on always starts
 as a USB device, so the board can't get stuck where a computer can't see it. In host mode:
@@ -235,10 +235,12 @@ it with nothing first. If a device doesn't power up, these remain, each untested
 - [x] Connect a USB MIDI controller using one of the power options. `Dev` shows its IDs and
       name, and the top line shows `MIDI`. H4MIDI and minichord, on a plain OTG adapter.
 - [x] Play it. The synth plays, and `Host in` counts up. minichord.
-- [ ] Fn+m. A synth on the other end gets middle C.
-- [ ] Unplug and replug the controller several times. It comes back each time, with no
-      restart.
-- [ ] Note which hub or adapter worked. That's the part of the kit to send Bay Mud.
+- [x] Fn+m. A synth on the other end gets middle C. The minichord played Fn+m and the Fn+q
+      demo pattern.
+- [x] Unplug and replug the controller several times. It comes back each time, with no
+      restart. minichord.
+- [x] Note which hub or adapter worked. That's the part of the kit to send Bay Mud. A plain
+      USB-C OTG adapter, with no external power.
 - [ ] With a real TriplePlay, if you can borrow one: its current draw, and whether it
       enumerates from the chosen power option.
 
