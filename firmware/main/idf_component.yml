@@ -1,0 +1,3 @@
+dependencies:
+  # The app keeps user presets and projects in internal flash.
+  joltwallet/littlefs: ">=1.14.0"

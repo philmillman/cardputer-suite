@@ -1,5 +1,7 @@
 #include "platform/display.h"
 
+#include <algorithm>
+
 #include "platform/board.h"
 
 namespace platform {
@@ -49,6 +51,33 @@ Display::Display() {
   }
   setPanel(&panel_);
   setRotation(1);
+}
+
+void Display::pushIndexed(const uint8_t* pixels, const uint16_t* palette) {
+  startWrite();
+  int buffer = 0;
+  for (int y = 0; y < kHeight; y += kStripRows) {
+    const int rows = std::min(kStripRows, kHeight - y);
+    const int count = rows * kWidth;
+    const uint8_t* src = pixels + y * kWidth;
+
+    uint32_t hash = 2166136261u;  // FNV-1a
+    for (int i = 0; i < count; ++i) hash = (hash ^ src[i]) * 16777619u;
+    const int strip = y / kStripRows;
+    if (pushedOnce_ && stripHash_[strip] == hash) continue;
+    stripHash_[strip] = hash;
+
+    // The DMA before last used this buffer, and starting the last one waited for it, so
+    // it's free to fill while the last one is still going out.
+    uint16_t* out = strip_[buffer];
+    buffer ^= 1;
+    for (int i = 0; i < count; ++i) out[i] = palette[src[i]];
+    setAddrWindow(0, y, kWidth, rows);
+    writePixelsDMA(out, count, false);
+  }
+  waitDMA();
+  endWrite();
+  pushedOnce_ = true;
 }
 
 }  // namespace platform

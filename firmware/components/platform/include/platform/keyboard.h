@@ -24,6 +24,7 @@ struct KeyEvent {
   char key = 0;     // unshifted character or a Key value
   bool pressed = false;
   bool fnHeld = false;
+  bool shiftHeld = false;
 };
 
 // TCA8418 keypad controller. Its FIFO holds 10 events, so polling every few ms
@@ -40,6 +41,7 @@ class Keyboard {
 
   i2c_master_dev_handle_t dev_ = nullptr;
   bool fnHeld_ = false;
+  bool shiftHeld_ = false;
 };
 
 }  // namespace platform

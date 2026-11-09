@@ -90,7 +90,9 @@ bool Keyboard::poll(KeyEvent& event) {
   event.key = kLayout[row][col];
   event.pressed = (raw & 0x80) != 0;
   if (event.key == kKeyFn) fnHeld_ = event.pressed;
+  if (event.key == kKeyShift) shiftHeld_ = event.pressed;
   event.fnHeld = fnHeld_;
+  event.shiftHeld = shiftHeld_;
   return true;
 }
 

@@ -1,0 +1,95 @@
+#include "ui/widgets.h"
+
+#include <algorithm>
+
+namespace ui {
+
+void drawBar(Canvas& canvas, const Rect& r, float fraction, uint8_t fill, uint8_t track) {
+  fraction = std::min(1.0f, std::max(0.0f, fraction));
+  canvas.fillRect(r, track);
+  const int w = static_cast<int>(static_cast<float>(r.w) * fraction + 0.5f);
+  canvas.fillRect(r.x, r.y, w, r.h, fill);
+}
+
+void drawPanel(Canvas& canvas, const Rect& r, const char* title, uint8_t titleColor) {
+  canvas.fillRect(r, kPanel);
+  canvas.rect(r, kLine);
+  if (title && *title) {
+    canvas.fillRect(r.x + 1, r.y + 1, r.w - 2, 12, kPanelHi);
+    canvas.text({r.x + 5, r.y + 1, r.w - 10, 12}, title, titleColor, Font::Small, Align::Left);
+  }
+}
+
+void drawList(Canvas& canvas, const Rect& area, const ListRow* rows, int count, int selected,
+              int& scroll) {
+  const int visible = std::max(1, area.h / kListRowHeight);
+  if (selected < scroll) scroll = selected;
+  if (selected >= scroll + visible) scroll = selected - visible + 1;
+  scroll = std::max(0, std::min(scroll, std::max(0, count - visible)));
+
+  // Room on the right for the scroll mark when the list doesn't fit.
+  const bool scrolls = count > visible;
+  const Rect rowsArea{area.x, area.y, area.w - (scrolls ? 5 : 0), area.h};
+  canvas.setClip(area);
+  const int labelWidth = rowsArea.w * 45 / 100;
+  for (int i = scroll; i < count && i < scroll + visible; ++i) {
+    const ListRow& row = rows[i];
+    const int y = rowsArea.y + (i - scroll) * kListRowHeight;
+    const bool isSelected = i == selected && !row.info;
+    if (isSelected) {
+      canvas.fillRect(rowsArea.x, y, rowsArea.w, kListRowHeight - 1, kPanelHi);
+      canvas.fillRect(rowsArea.x, y, 2, kListRowHeight - 1, kAccent);
+    }
+    const Rect label{rowsArea.x + 6, y, labelWidth - 6, kListRowHeight - 1};
+    canvas.text(label, row.label, row.info ? kTextDim : (isSelected ? kWhite : kText),
+                Font::Small, Align::Left);
+
+    int valueRight = rowsArea.right() - 4;
+    if (row.opens) {
+      canvas.text({valueRight - 5, y, 5, kListRowHeight - 1}, ">",
+                  isSelected ? kAccent : kTextDim, Font::Small, Align::Right);
+      valueRight -= 10;
+    }
+    const int valueLeft = rowsArea.x + labelWidth;
+    if (row.bar >= 0.0f) {
+      const int barWidth = 44;
+      drawBar(canvas, {valueRight - barWidth, y + 4, barWidth, 4}, row.bar,
+              isSelected ? kAccent : kTextDim, kLine);
+      valueRight -= barWidth + 6;
+    }
+    canvas.text({valueLeft, y, valueRight - valueLeft, kListRowHeight - 1}, row.value,
+                row.valueColor, Font::Small, Align::Right);
+  }
+  canvas.clearClip();
+
+  if (scrolls) {
+    const int trackH = visible * kListRowHeight - 2;
+    const int thumbH = std::max(6, trackH * visible / count);
+    const int thumbY = area.y + (trackH - thumbH) * scroll / std::max(1, count - visible);
+    canvas.vline(area.right() - 1, area.y, trackH, kPanelHi);
+    canvas.fillRect(area.right() - 2, thumbY, 2, thumbH, kTextDim);
+  }
+}
+
+int firstSelectable(const ListRow* rows, int count, int from) {
+  for (int i = std::max(0, from); i < count; ++i) {
+    if (!rows[i].info) return i;
+  }
+  return 0;
+}
+
+bool moveSelection(const KeyAction& key, const ListRow* rows, int count, int& selected) {
+  int step = 0;
+  if (key.action == Action::Up) step = -1;
+  if (key.action == Action::Down) step = 1;
+  if (step == 0) return false;
+  for (int i = selected + step; i >= 0 && i < count; i += step) {
+    if (!rows[i].info) {
+      selected = i;
+      break;
+    }
+  }
+  return true;
+}
+
+}  // namespace ui

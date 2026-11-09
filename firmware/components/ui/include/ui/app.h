@@ -1,0 +1,81 @@
+#pragma once
+#include <cstdint>
+
+#include "ui/canvas.h"
+#include "ui/keys.h"
+#include "ui/screen.h"
+#include "ui/screens.h"
+#include "ui/system_model.h"
+
+namespace ui {
+
+// Holds a mode's pages and the screens pushed on top of them, routes keys, and draws
+// the header. Tab and Fn+1-9 move between pages; Back leaves a pushed screen.
+class App {
+ public:
+  static constexpr int kMaxPages = 9;
+  static constexpr int kMaxStack = 6;
+
+  explicit App(SystemModel& system);
+
+  SystemModel& system() { return system_; }
+  const SystemStatus& status() const { return status_; }
+  uint32_t now() const { return nowMs_; }
+
+  void addPage(Screen* page);
+  int pageCount() const { return pageCount_; }
+  int page() const { return page_; }
+  void setPage(int index);
+
+  void push(Screen* screen);
+  void pop();
+  Screen* top();
+  int stackDepth() const { return stackDepth_; }
+
+  // A splash takes the whole screen, and keys are ignored until it's dismissed.
+  void showSplash(Screen* splash) { splash_ = splash; }
+  void dismissSplash() { splash_ = nullptr; }
+  bool splashShowing() const { return splash_ != nullptr; }
+
+  // On yes, calls owner->onConfirm(id).
+  void confirm(const char* question, Screen* owner, int id);
+  void openModeMenu();
+  void toast(const char* text, uint32_t durationMs = 1500);
+
+  void handleKey(const RawKey& key);
+  void tick(uint32_t nowMs);
+  void draw(Canvas& canvas);
+
+ private:
+  enum OwnConfirm { kConfirmFlasher = 1 };
+  class Self : public Screen {
+   public:
+    const char* title() const override { return ""; }
+    void draw(Canvas&, const Rect&, App&) override {}
+    void onConfirm(int id, App& app) override;
+  };
+
+  void drawHeader(Canvas& canvas, Screen* titled);
+  void refreshStatus();
+
+  SystemModel& system_;
+  SystemStatus status_;
+  Screen* pages_[kMaxPages] = {};
+  int pageCount_ = 0;
+  int page_ = 0;
+  Screen* stack_[kMaxStack] = {};
+  int stackDepth_ = 0;
+  Screen* splash_ = nullptr;
+
+  ConfirmDialog dialog_;
+  ModeMenuScreen modeMenu_;
+  Self self_;
+
+  char toast_[40] = "";
+  uint32_t toastUntil_ = 0;
+  uint32_t nowMs_ = 0;
+  uint32_t lastStatusMs_ = 0;
+  bool statusRead_ = false;
+};
+
+}  // namespace ui
