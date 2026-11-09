@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include <algorithm>
 #include <atomic>
 
 #include "esp_cpu.h"
@@ -11,6 +12,7 @@
 #include "platform/usb_midi_host.h"
 #include "seq/sequencer.h"
 #include "synth/guitar_input.h"
+#include "synth/macros.h"
 #include "synth/synth.h"
 
 namespace app {
@@ -27,6 +29,29 @@ using EventQueue = midi::SpscQueue<midi::Event, 128>;
 EventQueue gUsbToAudio;
 EventQueue gDinToAudio;
 EventQueue gUsbToSeq;
+EventQueue gKeysToAudio;
+EventQueue gUsbToUi;
+EventQueue gDinToUi;
+
+// The UI's latest sound and guitar setup, handed to the audio task. Only the newest
+// matters, so a spinlock-guarded slot does instead of a queue that could drop the last one.
+portMUX_TYPE gHandoffLock = portMUX_INITIALIZER_UNLOCKED;
+struct SoundHandoff {
+  bool pending = false;
+  bool fresh = false;
+  uint8_t base = 0;
+  synth::Macros macros;
+};
+SoundHandoff gSoundHandoff;
+bool gGuitarPending = false;
+synth::GuitarConfig gGuitarHandoff;
+synth::Preset gScratchPreset;  // too big for the audio task's stack
+
+// What the audio task last saw, for the string meters and the monitor.
+constexpr uint8_t kKeysChannel = 15;
+std::atomic<uint32_t> gStringState[synth::kVoices];
+portMUX_TYPE gMonitorLock = portMUX_INITIALIZER_UNLOCKED;
+synth::InputMonitor gMonitorCopy;
 
 platform::AudioOut gAudio;
 synth::Synth gSynth;
@@ -54,6 +79,87 @@ std::atomic<int> gActiveVoices{0};
 TaskHandle_t gAudioTask = nullptr;
 TaskHandle_t gSequencerTask = nullptr;
 
+void applyHandoffs() {
+  SoundHandoff sound;
+  bool guitarPending = false;
+  synth::GuitarConfig guitar;
+  taskENTER_CRITICAL(&gHandoffLock);
+  sound = gSoundHandoff;
+  gSoundHandoff.pending = false;
+  gSoundHandoff.fresh = false;
+  guitarPending = gGuitarPending;
+  guitar = gGuitarHandoff;
+  gGuitarPending = false;
+  taskEXIT_CRITICAL(&gHandoffLock);
+
+  if (sound.pending) {
+    synth::applyMacros(synth::factoryPreset(sound.base), sound.macros, gScratchPreset);
+    if (sound.fresh) {
+      gSynth.setPreset(gScratchPreset);
+    } else {
+      gSynth.updatePreset(gScratchPreset);
+    }
+  }
+  if (guitarPending) gInput.configure(guitar);
+}
+
+void publishState() {
+  for (int i = 0; i < synth::kVoices; ++i) {
+    const synth::Voice& v = gSynth.voice(i);
+    const int level = static_cast<int>(v.level() * 255.0f);
+    const int bend = static_cast<int>((v.pitchSemis() - static_cast<float>(v.note())) * 16.0f);
+    const uint32_t packed = (v.active() ? 1u << 24 : 0u) | (v.gateOn() ? 1u << 25 : 0u) |
+                            (static_cast<uint32_t>(static_cast<uint8_t>(
+                                 std::clamp(bend, -127, 127)))
+                             << 16) |
+                            (static_cast<uint32_t>(std::clamp(level, 0, 255)) << 8) | v.note();
+    gStringState[i].store(packed, std::memory_order_relaxed);
+  }
+  taskENTER_CRITICAL(&gMonitorLock);
+  gMonitorCopy = gInput.monitor();
+  gMonitorCopy.monoDetected = gInput.monoActive();
+  taskEXIT_CRITICAL(&gMonitorLock);
+}
+
+class FirmwareSynth : public ui::SynthBackend {
+ public:
+  void loadSound(uint8_t base, const synth::Macros& macros, bool fresh) override {
+    taskENTER_CRITICAL(&gHandoffLock);
+    gSoundHandoff.pending = true;
+    // A fresh load followed by an edit before the audio task looks is still fresh.
+    gSoundHandoff.fresh = gSoundHandoff.fresh || fresh;
+    gSoundHandoff.base = base;
+    gSoundHandoff.macros = macros;
+    taskEXIT_CRITICAL(&gHandoffLock);
+  }
+  void configureGuitar(const synth::GuitarConfig& config) override {
+    taskENTER_CRITICAL(&gHandoffLock);
+    gGuitarPending = true;
+    gGuitarHandoff = config;
+    taskEXIT_CRITICAL(&gHandoffLock);
+  }
+  void playNote(uint8_t note, bool on) override {
+    gKeysToAudio.push(on ? midi::Event::noteOn(kKeysChannel, note, 100)
+                         : midi::Event::noteOff(kKeysChannel, note));
+  }
+  void readStrings(ui::StringView* out) override {
+    for (int i = 0; i < synth::kVoices; ++i) {
+      const uint32_t p = gStringState[i].load(std::memory_order_relaxed);
+      out[i].active = (p >> 24) & 1;
+      out[i].gate = (p >> 25) & 1;
+      out[i].note = static_cast<uint8_t>(p & 0xFF);
+      out[i].level = static_cast<uint8_t>((p >> 8) & 0xFF);
+      out[i].bend = static_cast<float>(static_cast<int8_t>((p >> 16) & 0xFF)) / 16.0f;
+    }
+  }
+  void readMonitor(synth::InputMonitor& out) override {
+    taskENTER_CRITICAL(&gMonitorLock);
+    out = gMonitorCopy;
+    taskEXIT_CRITICAL(&gMonitorLock);
+  }
+};
+FirmwareSynth gFirmwareSynth;
+
 void audioTask(void*) {
   gSynth.prepare(platform::AudioOut::kSampleRate);
   gSynth.setPreset(synth::factoryPreset(0));
@@ -66,9 +172,11 @@ void audioTask(void*) {
   uint32_t blocksWritten = 0;
 
   for (;;) {
+    applyHandoffs();
     midi::Event e;
     while (gUsbToAudio.pop(e)) gInput.handle(e);
     while (gDinToAudio.pop(e)) gInput.handle(e);
+    while (gKeysToAudio.pop(e)) gInput.handle(e);
     if (gPanic.exchange(false, std::memory_order_relaxed)) gSynth.panic();
 
     gInput.advance(kBlockMs);
@@ -83,6 +191,7 @@ void audioTask(void*) {
       gAudio.resetUnderruns();
     }
 
+    if ((blocks & 7) == 0) publishState();  // every 16ms
     if (cycles > peak) peak = cycles;
     total += cycles;
     if (++blocks == 500) {  // about once a second
@@ -133,14 +242,31 @@ void onUsbMidi(const midi::Event& e, void*) {
   gUsbEvents.fetch_add(1, std::memory_order_relaxed);
   if (e.isRealtime()) {
     if (gSeqRunning) gUsbToSeq.push(e);
-  } else if (gAudioTask) {
-    gUsbToAudio.push(e);
+    return;
   }
+  if (gAudioTask) gUsbToAudio.push(e);
+  gUsbToUi.push(e);
 }
 
 void onDinMidi(const midi::Event& e, void*) {
   gDinEvents.fetch_add(1, std::memory_order_relaxed);
+  if (e.isRealtime()) return;
   if (gAudioTask) gDinToAudio.push(e);
+  gDinToUi.push(e);
+}
+
+ui::SynthBackend& synthBackend() { return gFirmwareSynth; }
+
+bool popUiMidi(midi::Event& event, ui::MidiSource& source) {
+  if (gUsbToUi.pop(event)) {
+    source = ui::MidiSource::Usb;
+    return true;
+  }
+  if (gDinToUi.pop(event)) {
+    source = ui::MidiSource::Din;
+    return true;
+  }
+  return false;
 }
 
 void engineStart(ui::Mode mode) {

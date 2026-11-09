@@ -1,0 +1,452 @@
+#include <cmath>
+#include <cstring>
+
+#include "../tools/fake_synth.h"
+#include "../tools/fake_system.h"
+#include "../tools/key_script.h"
+#include "synth/macros.h"
+#include "synth/patch.h"
+#include "synth/synth.h"
+#include "test.h"
+#include "ui/app.h"
+#include "ui/guitar_screens.h"
+#include "ui/guitar_synth.h"
+
+using namespace ui;
+using synth::Macro;
+
+namespace {
+
+midi::Event cc(uint8_t ch, uint8_t num, uint8_t value) { return midi::Event::cc(ch, num, value); }
+midi::Event pc(uint8_t ch, uint8_t program) {
+  return {static_cast<uint8_t>(midi::kProgramChange | ch), program, 0};
+}
+
+bool samePatch(const synth::Patch& a, const synth::Patch& b) {
+  return a.engine == b.engine && a.gain == b.gain && a.amp.attack == b.amp.attack &&
+         a.amp.release == b.amp.release && a.cutoffHz == b.cutoffHz &&
+         a.resonance == b.resonance && a.filterEnv.attack == b.filterEnv.attack &&
+         a.detuneCents == b.detuneCents && a.subLevel == b.subLevel &&
+         a.glideSeconds == b.glideSeconds && a.fmIndex == b.fmIndex &&
+         a.fmIndexDecay == b.fmIndexDecay;
+}
+
+bool sameFx(const synth::FxSettings& a, const synth::FxSettings& b) {
+  return a.ensembleMix == b.ensembleMix && a.delayMix == b.delayMix &&
+         a.delaySeconds == b.delaySeconds && a.delayFeedback == b.delayFeedback &&
+         a.reverbMix == b.reverbMix && a.reverbDecay == b.reverbDecay;
+}
+
+struct Rig {
+  FakeSystem system;
+  FakeSynth backend;
+  GuitarSynth guitar{backend};
+  App app{system};
+  PerformScreen perform{guitar};
+  SoundScreen sound{guitar};
+  GuitarSetupScreen setup{guitar};
+  LearnScreen learn{guitar};
+  MonitorScreen monitor{guitar};
+  KeysScreen keys{guitar};
+  uint32_t now = 1000;
+
+  Rig() {
+    app.addPage(&perform);
+    app.addPage(&sound);
+    app.addPage(&setup);
+    app.addPage(&learn);
+    app.addPage(&monitor);
+    app.addPage(&keys);
+    guitar.begin();
+    app.tick(now);
+  }
+  void keys_(const char* script) {
+    for (const RawKey& k : parseKeys(script)) {
+      app.handleKey(k);
+      now += 50;
+      app.tick(now);
+    }
+  }
+  void key(char c, bool pressed) {
+    RawKey k;
+    k.key = c;
+    k.pressed = pressed;
+    app.handleKey(k);
+  }
+};
+
+}  // namespace
+
+// ---- Macros ----
+
+TEST(macros_unedited_preset_is_exact) {
+  for (int i = 0; i < synth::kFactoryPresets; ++i) {
+    const synth::Preset& base = synth::factoryPreset(i);
+    synth::Preset out;
+    synth::applyMacros(base, synth::presetMacros(base), out);
+    bool same = sameFx(base.fx, out.fx);
+    for (int v = 0; v < synth::kVoices; ++v) same &= samePatch(base.patches[v], out.patches[v]);
+    CHECK(same);
+  }
+}
+
+TEST(macros_brightness_moves_cutoff_by_octaves) {
+  const synth::Preset& base = synth::factoryPreset(0);  // Tidal Strings, a Pad
+  synth::Macros m = synth::presetMacros(base);
+  m[Macro::Brightness] = 100;
+  synth::Preset out;
+  synth::applyMacros(base, m, out);
+  CHECK(std::fabs(out.patches[0].cutoffHz - base.patches[0].cutoffHz * 4.0f) < 0.5f);
+  m[Macro::Brightness] = 0;
+  synth::applyMacros(base, m, out);
+  CHECK(std::fabs(out.patches[0].cutoffHz - base.patches[0].cutoffHz / 4.0f) < 0.5f);
+}
+
+TEST(macros_effect_change_leaves_other_effects_exact) {
+  const synth::Preset& base = synth::factoryPreset(0);
+  synth::Macros m = synth::presetMacros(base);
+  m[Macro::DelayTime] = 0;
+  synth::Preset out;
+  synth::applyMacros(base, m, out);
+  CHECK(std::fabs(out.fx.delaySeconds - 0.05f) < 1e-4f);
+  CHECK(out.fx.delayMix == base.fx.delayMix);
+  CHECK(out.fx.reverbDecay == base.fx.reverbDecay);
+}
+
+TEST(macros_resonance_and_glide_only_where_they_apply) {
+  const synth::Preset& fm = synth::factoryPreset(5);     // Tine EP
+  const synth::Preset& mono = synth::factoryPreset(10);  // Glide Lead
+  CHECK(!synth::macroApplies(Macro::Resonance, fm));
+  CHECK(!synth::macroApplies(Macro::Glide, fm));
+  CHECK(synth::macroApplies(Macro::Resonance, mono));
+  CHECK(synth::macroApplies(Macro::Glide, mono));
+}
+
+TEST(macros_format) {
+  char text[16];
+  synth::formatMacro(Macro::Brightness, 50, text, sizeof(text));
+  CHECK(std::strcmp(text, "0") == 0);
+  synth::formatMacro(Macro::Brightness, 62, text, sizeof(text));
+  CHECK(std::strcmp(text, "+12") == 0);
+  synth::formatMacro(Macro::DelayMix, 35, text, sizeof(text));
+  CHECK(std::strcmp(text, "35%") == 0);
+  synth::formatMacro(Macro::DelayTime, 100, text, sizeof(text));
+  CHECK(std::strcmp(text, "740 ms") == 0);
+}
+
+TEST(synth_update_preset_keeps_notes_sounding) {
+  static synth::Synth s;
+  s.prepare(32000.0f);
+  s.setPreset(synth::factoryPreset(0));
+  s.noteOnString(0, 0, 52, 100);
+  float block[synth::kBlockSize];
+  for (int i = 0; i < 20; ++i) s.renderBlock(block);
+  CHECK_EQ(s.activeVoices(), 1);
+  synth::Macros m = synth::presetMacros(synth::factoryPreset(0));
+  m[Macro::Brightness] = 90;
+  static synth::Preset changed;
+  synth::applyMacros(synth::factoryPreset(0), m, changed);
+  s.updatePreset(changed);
+  for (int i = 0; i < 20; ++i) s.renderBlock(block);
+  CHECK_EQ(s.activeVoices(), 1);
+  CHECK(s.voice(0).gateOn());
+}
+
+// ---- Controller ----
+
+TEST(guitar_begin_loads_sound_and_guitar) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.begin();
+  CHECK_EQ(backend.loads, 1);
+  CHECK(backend.lastFresh);
+  CHECK_EQ(backend.configures, 1);
+  CHECK(!g.edited());
+}
+
+TEST(guitar_step_wraps_through_user_presets) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.selectFactory(15);
+  g.setMacro(Macro::Brightness, 70);
+  CHECK_EQ(g.saveUser(3, "Dark"), 3);
+  g.selectFactory(15);
+  g.step(1);
+  CHECK(g.sound().user);
+  CHECK_EQ(g.sound().slot, 3);
+  CHECK_EQ(g.macro(Macro::Brightness), 70);
+  g.step(1);
+  CHECK(!g.sound().user);
+  CHECK_EQ(g.sound().base, 0);
+  g.step(-1);
+  CHECK(g.sound().user);
+}
+
+TEST(guitar_macro_edit_is_not_fresh) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.selectFactory(2);
+  g.setMacro(Macro::ReverbMix, 80);
+  CHECK(!backend.lastFresh);
+  CHECK_EQ(backend.lastMacros[Macro::ReverbMix], 80);
+  CHECK(g.edited());
+  g.revert();
+  CHECK(!g.edited());
+  g.setMacro(Macro::ReverbMix, 900);
+  CHECK_EQ(g.macro(Macro::ReverbMix), 100);
+}
+
+TEST(guitar_save_as_new_until_full) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  for (int i = 0; i < kUserPresets; ++i) CHECK_EQ(g.saveUser(-1, "x"), i);
+  CHECK_EQ(g.saveUser(-1, "x"), -1);
+  CHECK_EQ(g.userCount(), kUserPresets);
+}
+
+TEST(guitar_delete_current_user_preset_keeps_sound) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.selectFactory(4);
+  g.setMacro(Macro::Attack, 20);
+  const int slot = g.saveUser(-1, "Soft");
+  g.deleteUser(slot);
+  CHECK(!g.sound().user);
+  CHECK_EQ(g.sound().base, 4);
+  CHECK_EQ(g.macro(Macro::Attack), 20);
+  CHECK(g.edited());
+}
+
+TEST(guitar_program_change) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.onMidi(pc(0, 7), MidiSource::Usb);
+  CHECK_EQ(g.sound().base, 7);
+  g.saveUser(2, "Mine");
+  g.onMidi(pc(0, 3), MidiSource::Usb);
+  g.onMidi(pc(0, 16 + 2), MidiSource::Usb);
+  CHECK(g.sound().user);
+  CHECK_EQ(g.sound().slot, 2);
+  g.onMidi(pc(0, 16 + 9), MidiSource::Usb);  // empty slot: no change
+  CHECK_EQ(g.sound().slot, 2);
+  g.setProgramChange(false);
+  g.onMidi(pc(0, 1), MidiSource::Usb);
+  CHECK(g.sound().user);
+}
+
+TEST(guitar_learn_binds_next_cc) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.armLearn(Macro::DelayMix);
+  g.onMidi(cc(2, 21, 0), MidiSource::Usb);
+  CHECK(!g.learning());
+  const LearnBinding* b = g.bindingFor(Macro::DelayMix);
+  CHECK(b != nullptr);
+  CHECK_EQ(b->cc, 21);
+  CHECK_EQ(b->channel, 2);
+  g.onMidi(cc(2, 21, 127), MidiSource::Usb);
+  CHECK_EQ(g.macro(Macro::DelayMix), 100);
+  g.onMidi(cc(2, 21, 64), MidiSource::Usb);
+  CHECK_EQ(g.macro(Macro::DelayMix), 50);
+  g.onMidi(cc(3, 21, 0), MidiSource::Usb);  // other channel
+  CHECK_EQ(g.macro(Macro::DelayMix), 50);
+}
+
+TEST(guitar_learn_moves_a_control_to_the_new_macro) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.armLearn(Macro::DelayMix);
+  g.onMidi(cc(0, 21, 0), MidiSource::Usb);
+  g.armLearn(Macro::ReverbMix);
+  g.onMidi(cc(0, 21, 0), MidiSource::Usb);
+  CHECK(g.bindingFor(Macro::DelayMix) == nullptr);
+  CHECK(g.bindingFor(Macro::ReverbMix) != nullptr);
+  g.clearBinding(Macro::ReverbMix);
+  CHECK(g.bindingFor(Macro::ReverbMix) == nullptr);
+}
+
+TEST(guitar_log_keeps_newest) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  for (int i = 0; i < kMidiLogSize + 5; ++i) {
+    g.onMidi(midi::Event::noteOn(0, static_cast<uint8_t>(i), 100), MidiSource::Din);
+  }
+  g.onMidi(midi::Event::realtime(midi::kClock), MidiSource::Usb);  // not logged
+  CHECK_EQ(g.logCount(), kMidiLogSize);
+  CHECK_EQ(g.logTotal(), kMidiLogSize + 5);
+  CHECK_EQ(g.logEntry(0).event.d1, kMidiLogSize + 4);
+  CHECK_EQ(g.logEntry(1).event.d1, kMidiLogSize + 3);
+}
+
+TEST(guitar_blobs_round_trip) {
+  FakeSynth backend;
+  GuitarSynth a(backend);
+  a.selectFactory(9);
+  a.setMacro(Macro::Character, 77);
+  a.saveUser(5, "Bass Mud");
+  a.setMacro(Macro::Release, 12);
+  synth::GuitarConfig c;
+  c.mode = synth::PickupMode::Mono;
+  c.baseChannel = 3;
+  c.reverseStrings = true;
+  c.bendRangeSemis = 24.0f;
+  c.velocityGate = 8;
+  c.holdoffMs = 12;
+  a.setGuitar(c);
+  a.armLearn(Macro::Brightness);
+  a.onMidi(cc(0, 74, 1), MidiSource::Usb);
+  a.setProgramChange(false);
+
+  uint8_t sound[GuitarSynth::kSoundBlobSize];
+  uint8_t users[GuitarSynth::kUserBlobSize];
+  uint8_t guitar[GuitarSynth::kGuitarBlobSize];
+  uint8_t learn[GuitarSynth::kLearnBlobSize];
+  CHECK_EQ(a.encodeSound(sound, sizeof(sound)), GuitarSynth::kSoundBlobSize);
+  CHECK_EQ(a.encodeUserPresets(users, sizeof(users)), GuitarSynth::kUserBlobSize);
+  CHECK_EQ(a.encodeGuitar(guitar, sizeof(guitar)), GuitarSynth::kGuitarBlobSize);
+  CHECK_EQ(a.encodeLearn(learn, sizeof(learn)), GuitarSynth::kLearnBlobSize);
+
+  GuitarSynth b(backend);
+  CHECK(b.decodeUserPresets(users, sizeof(users)));  // before the sound, which may use a slot
+  CHECK(b.decodeSound(sound, sizeof(sound)));
+  CHECK(b.decodeGuitar(guitar, sizeof(guitar)));
+  CHECK(b.decodeLearn(learn, sizeof(learn)));
+  CHECK(b.sound().user);
+  CHECK_EQ(b.sound().slot, 5);
+  CHECK_EQ(b.sound().base, 9);
+  CHECK(std::strcmp(b.soundName(), "Bass Mud") == 0);
+  CHECK_EQ(b.macro(Macro::Release), 12);
+  CHECK(b.edited());
+  CHECK(b.guitar().mode == synth::PickupMode::Mono);
+  CHECK_EQ(b.guitar().baseChannel, 3);
+  CHECK(b.guitar().reverseStrings);
+  CHECK_EQ(static_cast<int>(b.guitar().bendRangeSemis), 24);
+  CHECK_EQ(b.guitar().holdoffMs, 12);
+  CHECK(!b.programChange());
+  CHECK(b.bindingFor(Macro::Brightness) != nullptr);
+}
+
+TEST(guitar_bad_blobs_are_refused) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  const uint8_t junk[80] = {'X', 1};
+  CHECK(!g.decodeSound(junk, sizeof(junk)));
+  CHECK(!g.decodeUserPresets(junk, sizeof(junk)));
+  CHECK(!g.decodeGuitar(junk, sizeof(junk)));
+  CHECK(!g.decodeLearn(junk, sizeof(junk)));
+  CHECK_EQ(g.sound().base, 0);
+}
+
+TEST(guitar_dirty_flags) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  CHECK_EQ(g.takeDirty(), 0);
+  g.setMacro(Macro::Brightness, 60);
+  CHECK_EQ(g.takeDirty(), GuitarSynth::kDirtySound);
+  CHECK_EQ(g.takeDirty(), 0);
+  g.saveUser(-1, "a");
+  CHECK(g.takeDirty() & GuitarSynth::kDirtyUserPresets);
+}
+
+TEST(guitar_note_names) {
+  char text[6];
+  noteName(60, text, sizeof(text));
+  CHECK(std::strcmp(text, "C4") == 0);
+  noteName(42, text, sizeof(text));
+  CHECK(std::strcmp(text, "F#2") == 0);
+  noteName(0, text, sizeof(text));
+  CHECK(std::strcmp(text, "C-1") == 0);
+}
+
+// ---- Screens ----
+
+TEST(guitar_perform_arrows_change_preset) {
+  Rig r;
+  r.keys_("right right");
+  CHECK_EQ(r.guitar.sound().base, 2);
+  r.keys_("left dec");
+  CHECK_EQ(r.guitar.sound().base, 0);
+}
+
+TEST(guitar_perform_enter_opens_list) {
+  Rig r;
+  r.keys_("enter down down enter");
+  CHECK_EQ(r.guitar.sound().base, 2);
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(guitar_sound_page_edits_macro) {
+  Rig r;
+  r.keys_("tab inc inc binc");
+  CHECK_EQ(r.guitar.macro(Macro::Brightness), 62);
+}
+
+TEST(guitar_sound_page_save_as_new_names_preset) {
+  Rig r;
+  // Down past the macros (Glide is n/a on Tidal Strings) to Save as new.
+  r.keys_("tab down down down down down down down down down down down");
+  r.keys_("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  // Clear the suggested name, then type one.
+  for (int i = 0; i < 16; ++i) r.key(kKeyDelete, true);
+  RawKey shiftM;
+  shiftM.key = 'm';
+  shiftM.shift = true;
+  r.app.handleKey(shiftM);
+  r.key('u', true);
+  r.key('d', true);
+  r.key(kKeyEnter, true);
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK(r.guitar.sound().user);
+  CHECK(std::strcmp(r.guitar.soundName(), "Mud") == 0);
+}
+
+TEST(guitar_setup_page_changes_config) {
+  Rig r;
+  r.keys_("tab tab enter");  // pickup mode Auto -> Mono
+  CHECK(r.backend.guitar.mode == synth::PickupMode::Mono);
+  r.keys_("down inc");  // first channel, skipping the info row
+  CHECK_EQ(r.backend.guitar.baseChannel, 1);
+}
+
+TEST(guitar_learn_page_arms_and_clears) {
+  Rig r;
+  r.keys_("fn+4 down enter");
+  CHECK(r.guitar.learning());
+  CHECK(r.guitar.learnTarget() == Macro::Brightness);
+  r.guitar.onMidi(cc(0, 74, 10), MidiSource::Usb);
+  CHECK(r.guitar.bindingFor(Macro::Brightness) != nullptr);
+  r.key(kKeyDelete, true);
+  CHECK(r.guitar.bindingFor(Macro::Brightness) == nullptr);
+  r.keys_("enter tab");  // leaving the page cancels learning
+  CHECK(!r.guitar.learning());
+}
+
+TEST(guitar_keys_page_plays_and_releases) {
+  Rig r;
+  r.keys_("fn+6");
+  r.key('a', true);
+  r.key('w', true);
+  CHECK_EQ(r.backend.notes.size(), 2u);
+  CHECK_EQ(r.backend.notes[0].note, 60);
+  CHECK_EQ(r.backend.notes[1].note, 61);
+  r.key('=', true);  // octave up while held
+  r.key('a', false);
+  CHECK_EQ(r.backend.notes.back().note, 60);
+  CHECK(!r.backend.notes.back().on);
+  r.key('a', true);
+  CHECK_EQ(r.backend.notes.back().note, 72);
+  // Leaving the page lets go of everything still held.
+  r.keys_("tab");
+  int on = 0;
+  for (const FakeSynth::Note& n : r.backend.notes) on += n.on ? 1 : -1;
+  CHECK_EQ(on, 0);
+}
+
+TEST(guitar_keys_page_arrows_need_fn) {
+  Rig r;
+  r.keys_("fn+6");
+  r.key(';', true);  // a note, not Up
+  CHECK_EQ(r.backend.notes.size(), 1u);
+  CHECK_EQ(r.backend.notes[0].note, 76);
+}

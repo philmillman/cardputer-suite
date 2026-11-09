@@ -132,6 +132,22 @@ void Voice::trigger(const Patch& patch, uint8_t channel, uint8_t note, uint8_t v
   indexCoef_ = coefFor(patch.fmIndexDecay, sampleRate_);
 }
 
+void Voice::updatePatch(const Patch& patch) {
+  if (!active() || patch.engine != patch_.engine) return;
+  // A new oscillator's phase was never set up, so the count waits for the next note too.
+  const uint8_t oscs = patch_.oscCount;
+  const Adsr amp = patch_.amp;
+  const Adsr filterEnv = patch_.filterEnv;
+  patch_ = patch;
+  patch_.oscCount = oscs;
+  patch_.amp = amp;
+  patch_.filterEnv = filterEnv;
+  detuneRatio_[1] = std::pow(2.0f, patch.detuneCents / 1200.0f);
+  detuneRatio_[2] = std::pow(2.0f, -patch.detuneCents / 1200.0f);
+  glideCoef_ = patch.glideSeconds > 0.0f ? coefFor(patch.glideSeconds, blockRate_) : 1.0f;
+  indexCoef_ = coefFor(patch.fmIndexDecay, sampleRate_);
+}
+
 void Voice::release() {
   gate_ = false;
   sustained_ = false;

@@ -51,6 +51,27 @@ class ConfirmDialog : public Screen {
   bool yes_ = false;
 };
 
+// Types a short name. Every plain key types, Shift gives capitals, Del rubs out, Enter
+// confirms and ` cancels.
+class TextEntryDialog : public Screen {
+ public:
+  static constexpr int kMaxLength = 16;
+
+  const char* title() const override { return "Name"; }
+  bool overlay() const override { return true; }
+  bool playView() const override { return true; }  // so , . / ; type instead of moving
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+
+  void open(const char* prompt, const char* initial, Screen* owner, int id);
+
+ private:
+  char prompt_[32] = "";
+  char text_[kMaxLength + 1] = "";
+  Screen* owner_ = nullptr;
+  int id_ = 0;
+};
+
 // Picks the mode for the next start. Changing it restarts the board.
 class ModeMenuScreen : public Screen {
  public:

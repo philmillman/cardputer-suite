@@ -28,6 +28,11 @@ void Synth::setPreset(const Preset& preset) {
   effects_.set(preset.fx);
 }
 
+void Synth::updatePreset(const Preset& preset) {
+  setPreset(preset);
+  for (int i = 0; i < kVoices; ++i) voices_[i].updatePatch(patchForString(i));
+}
+
 const Patch& Synth::patchForString(int string) const {
   return perString_ ? patches_[string] : patches_[0];
 }
