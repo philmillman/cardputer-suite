@@ -10,11 +10,14 @@
 #include <string>
 #include <vector>
 
+#include "fake_synth.h"
 #include "fake_system.h"
 #include "key_script.h"
 #include "png_writer.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
+#include "ui/guitar_screens.h"
+#include "ui/guitar_synth.h"
 #include "ui/screens.h"
 #include "ui/theme.h"
 
@@ -27,11 +30,19 @@ struct Scenario {
   std::function<void(FakeSystem&)> setUp;
   bool splash = false;
   std::function<void(ui::SplashScreen&)> setUpSplash;
+  std::function<void(FakeSynth&, ui::GuitarSynth&)> setUpSynth;
 };
 
 // The pages each mode has so far. Mirrors firmware/main/app.
 struct ModePages {
-  ui::PlaceholderScreen synth{"Perform", "Guitar Synth", "Perform view arrives in phase 2"};
+  FakeSynth backend;
+  ui::GuitarSynth guitar{backend};
+  ui::PerformScreen perform{guitar};
+  ui::SoundScreen sound{guitar};
+  ui::GuitarSetupScreen setup{guitar};
+  ui::LearnScreen learn{guitar};
+  ui::MonitorScreen monitor{guitar};
+  ui::KeysScreen keys{guitar};
   ui::PlaceholderScreen seq{"Patterns", "Sequencer", "Pattern view arrives in phase 3"};
   ui::PlaceholderScreen lfo{"Slots", "LFO", "LFO slots arrive in phase 4"};
   ui::SystemScreen system;
@@ -40,7 +51,14 @@ struct ModePages {
     switch (mode) {
       case ui::Mode::Sequencer: app.addPage(&seq); break;
       case ui::Mode::Lfo: app.addPage(&lfo); break;
-      default: app.addPage(&synth); break;
+      default:
+        app.addPage(&perform);
+        app.addPage(&sound);
+        app.addPage(&setup);
+        app.addPage(&learn);
+        app.addPage(&monitor);
+        app.addPage(&keys);
+        break;
     }
     app.addPage(&system);
   }
@@ -95,25 +113,73 @@ std::vector<Scenario> scenarios() {
     s.setHint("Hold ` for modes and USB device");
   });
 
-  add("synth_perform", Mode::GuitarSynth, "");
+  auto addSynth = [&](const char* name, const char* keys,
+                      std::function<void(FakeSynth&, ui::GuitarSynth&)> setUp) {
+    add(name, Mode::GuitarSynth, keys);
+    list.back().setUpSynth = std::move(setUp);
+  };
+  auto strum = [](FakeSynth& b, ui::GuitarSynth&) { b.strum(); };
+
+  addSynth("synth_perform", "", strum);
+  addSynth("synth_perform_idle", "", nullptr);
+  addSynth("synth_perform_user_edited", "", [](FakeSynth& b, ui::GuitarSynth& g) {
+    b.strum();
+    g.selectFactory(10);
+    g.setMacro(synth::Macro::Glide, 40);
+    g.saveUser(2, "Mud Lead");
+    g.setMacro(synth::Macro::Brightness, 70);
+  });
+  addSynth("synth_preset_list", "enter down down down", nullptr);
+  addSynth("synth_sound", "tab inc inc inc", nullptr);
+  addSynth("synth_sound_bottom", "tab down down down down down down down down down down down",
+           nullptr);
+  addSynth("synth_sound_user", "tab down down down down down down down down down down down down",
+           [](FakeSynth&, ui::GuitarSynth& g) {
+             g.selectFactory(11);
+             g.saveUser(0, "Acid Mud");
+             g.setMacro(synth::Macro::Resonance, 80);
+           });
+  addSynth("synth_save_as", "tab down down down down down down down down down down down enter",
+           nullptr);
+  addSynth("synth_guitar", "tab tab", strum);
+  addSynth("synth_learn", "fn+4 down down down enter", [](FakeSynth&, ui::GuitarSynth& g) {
+    g.armLearn(synth::Macro::DelayMix);
+    g.onMidi(midi::Event::cc(0, 21, 3), ui::MidiSource::Usb);
+    g.armLearn(synth::Macro::ReverbMix);
+    g.onMidi(midi::Event::cc(4, 22, 3), ui::MidiSource::Din);
+  });
+  addSynth("synth_monitor", "fn+5", [](FakeSynth& b, ui::GuitarSynth& g) {
+    b.strum();
+    const uint8_t notes[] = {40, 47, 52, 56, 59, 64};
+    for (int i = 0; i < 6; ++i) {
+      g.onMidi(midi::Event::noteOn(static_cast<uint8_t>(i), notes[i], 90 + i),
+               ui::MidiSource::Usb);
+    }
+    g.onMidi(midi::Event::bend(3, 2048), ui::MidiSource::Usb);
+    g.onMidi(midi::Event::cc(0, 74, 64), ui::MidiSource::Din);
+    g.onMidi({0xC0, 3, 0}, ui::MidiSource::Usb);
+    g.onMidi(midi::Event::noteOff(0, 40), ui::MidiSource::Usb);
+  });
+  addSynth("synth_monitor_empty", "fn+5", nullptr);
+  addSynth("synth_keys", "fn+6 a d g", nullptr);
   add("seq_patterns", Mode::Sequencer, "");
   add("lfo_slots", Mode::Lfo, "");
-  add("system", Mode::GuitarSynth, "tab");
-  add("system_volume", Mode::GuitarSynth, "tab down inc inc binc", nullptr);
-  add("system_host_minichord", Mode::GuitarSynth, "tab",
+  add("system", Mode::GuitarSynth, "fn+7");
+  add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
+  add("system_host_minichord", Mode::GuitarSynth, "fn+7",
       [](FakeSystem& f) { f.useHost(true, true); });
-  add("system_host_not_midi", Mode::GuitarSynth, "tab",
+  add("system_host_not_midi", Mode::GuitarSynth, "fn+7",
       [](FakeSystem& f) { f.useHost(true, false); });
   add("system_host_none", Mode::Lfo, "tab", [](FakeSystem& f) {
     f.useHost(false, false);
     f.s.audioRunning = false;
   });
-  add("system_scrolled", Mode::GuitarSynth, "tab down down down down down");
-  add("diagnostics", Mode::GuitarSynth, "tab down down down down enter");
+  add("system_scrolled", Mode::GuitarSynth, "fn+7 down down down down down");
+  add("diagnostics", Mode::GuitarSynth, "fn+7 down down down down enter");
   add("diagnostics_no_audio", Mode::Lfo, "tab down down down down enter",
       [](FakeSystem& f) { f.s.audioRunning = false; });
-  add("confirm_usb_role", Mode::GuitarSynth, "tab enter");
-  add("confirm_usb_role_yes", Mode::GuitarSynth, "tab enter right");
+  add("confirm_usb_role", Mode::GuitarSynth, "fn+7 enter");
+  add("confirm_usb_role_yes", Mode::GuitarSynth, "fn+7 enter right");
   add("mode_menu", Mode::Sequencer, "fn+`");
   add("mode_menu_confirm", Mode::GuitarSynth, "fn+` down enter");
   add("panic_toast", Mode::GuitarSynth, "fn+x");
@@ -140,6 +206,8 @@ int main(int argc, char** argv) {
     ui::App app(system);
     ModePages pages;
     pages.addTo(app, scenario.mode);
+    if (scenario.setUpSynth) scenario.setUpSynth(pages.backend, pages.guitar);
+    pages.guitar.begin();
     ui::SplashScreen splash;
     if (scenario.splash) {
       scenario.setUpSplash(splash);

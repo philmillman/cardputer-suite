@@ -9,13 +9,13 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
-**Status:** phase 1 of 4. The shell, System page and settings work. Each mode has a
-placeholder page until its own phase:
+**Status:** phase 2 of 4. The shell, System page, settings and Guitar Synth mode work.
+Sequencer and LFO modes have a placeholder page until their own phase:
 
 | Phase | What it adds |
 |---|---|
 | 1 | Shell, splash, mode menu, System and Diagnostics pages, settings in flash |
-| 2 | Guitar Synth: perform view, macros and FX, guitar setup, MIDI monitor, MIDI learn |
+| 2 | Guitar Synth: perform view, macros and effects, guitar setup, MIDI monitor, MIDI learn, keys |
 | 3 | Sequencer: pattern overview, step editor, live record, track settings, save and load |
 | 4 | LFO mode, with 16 slots and a scope, and synth profiles from SD |
 | Last | The branded startup screen |
@@ -46,6 +46,53 @@ a crash on the last run, is listed there, and the splash then stays up for 4 sec
 USB role is remembered across power-off, so this is the way back to a computer from host
 mode.
 
+## Guitar Synth pages
+
+| Page | What it does |
+|---|---|
+| 1 Perform | The preset, and a meter for each string with its note and bend. Left and right, or `-` and `=`, change preset. Enter opens the preset list |
+| 2 Sound | Macros and effects, and saving the result as a user preset |
+| 3 Guitar | Pickup mode, first channel, string order, bend range, velocity gate and hold-off |
+| 4 MIDI learn | Program change on or off, and a CC for each macro |
+| 5 Monitor | Incoming MIDI, newest first, and the last note on each channel |
+| 6 Keys | The keyboard plays the synth, from `a` as C. `-` and `=` change octave |
+| 7 System | See below |
+
+**Presets.** There are 16 factory presets, F01 to F16, and 16 user slots, U01 to U16.
+Changing preset with left and right goes through the factory presets and then the saved
+user ones. A `*` after the name means the sound has changed since it was saved.
+
+**Macros.** These adjust a factory preset without a full patch editor:
+
+| Macro | What it changes | Range |
+|---|---|---|
+| Brightness | Filter cutoff, or FM index | ±2 octaves |
+| Resonance | Filter resonance. Not on FM presets | |
+| Attack, Release | Amp and filter envelope times | /8 to x8, /4 to x4 |
+| Character | Detune on pads, index decay on FM, sub level on mono | |
+| Glide | Mono presets only | 0 to 400ms |
+| Ensemble, delay, reverb | The effect settings | |
+
+The first five show 0 for the preset as designed. Glide and the effects start at the
+preset's own values. Filter, detune, FM, glide and the effects change notes that are
+already sounding. Attack and release take effect from the next note.
+
+**Saving.** On Sound, **Save as new** asks for a name and takes the first free user slot.
+On a user preset, **Save** overwrites it and **Delete** removes it, and the sound carries on
+as an edit of its factory preset. **Revert** goes back to the saved sound.
+
+**Program change** 0 to 15 picks F01 to F16, and 16 to 31 picks U01 to U16. An empty user
+slot is ignored.
+
+**MIDI learn.** Select a macro, press Enter, then move a control. That CC on that channel
+now sets the macro, from 0 to 100%. Each control drives one macro, and each macro listens
+to one control. Del clears it. The CC still reaches the synth too, so a learned CC 1 also
+moves the vibrato.
+
+The monitor shows `U` for USB and `D` for DIN. The guitar settings take effect straight
+away, but changing them resets the hold-off queue and the bend range each channel has
+been sent.
+
 ## System page
 
 The last page in every mode.
@@ -63,14 +110,15 @@ The last page in every mode.
 | Flash mode | Restarts into the flasher |
 
 Volume, brightness, mode and USB role are saved to NVS 2 seconds after the last change.
+So is the Guitar Synth sound, so a learned pedal doesn't write flash on every move.
 
 ## Storage
 
 | Where | What |
 |---|---|
-| NVS | Settings |
-| `storage` partition, LittleFS at `/data` | User presets and projects, from phase 2 |
-| microSD at `/sd` | Synth profiles, and exports and backups, from phase 2 |
+| NVS | Settings, and the Guitar Synth sound, guitar setup and MIDI learn |
+| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, and projects from phase 3 |
+| microSD at `/sd` | Synth profiles, and exports and backups, from phase 3 |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.
@@ -104,10 +152,35 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 - `firmware/components/ui`: the canvas, the 5x7 font at three sizes, the palette, key
   mapping, the page router, widgets and the shared screens. Screens reach the board only
   through `ui::SystemModel`, which the firmware implements and the host fakes.
-- `firmware/main/app`: start-up, engines, storage and `BoardSystem`.
+- `ui::GuitarSynth` holds Guitar Synth mode's state: the preset and macros, user presets,
+  guitar setup, MIDI learn and the MIDI log. It reaches the audio engine only through
+  `ui::SynthBackend`, so the same code runs in the desktop tests.
+- `synth/macros.h` turns a factory preset and its macros into the preset that plays.
+  `Synth::updatePreset` takes an edit without cutting notes.
+- `firmware/main/app`: start-up, engines, storage and `BoardSystem`. The UI hands the
+  latest sound to the audio task through a slot guarded by a spinlock, so a fast run of
+  edits can't lose the last one. The audio task publishes the string meters every 16ms.
 - `platform::Display::pushIndexed` sends the frame in strips of 8 rows, and skips strips
   that haven't changed. The UI redraws every 50ms on core 0, below the sequencer's
   priority.
+
+## Phase 2 checks on the board
+
+- [ ] Perform: left and right change preset, and the string meters move while playing the
+      minichord or the Mac.
+- [ ] Sound: each macro changes a held chord, or the next note for attack and release,
+      with no clicks or dropouts. Underruns on Diagnostics stay at 0.
+- [ ] Save as new, type a name, then power off and on: the user preset is still there, and
+      the board comes back on the same sound.
+- [ ] Delete a user preset: the sound keeps playing.
+- [ ] Program change from the Mac picks presets. Turning it off on MIDI learn stops that.
+- [ ] MIDI learn: bind a knob to Brightness, then turn it. The value follows, and it
+      survives a power cycle.
+- [ ] Monitor: events from USB show with `U`, and a TriplePlay-style run fills one channel
+      per string.
+- [ ] Guitar: switching pickup mode to Poly and back still plays.
+- [ ] Keys: notes play, nothing sticks after leaving the page with keys held, and Fn+x
+      silences everything.
 
 ## Phase 1 checks on the board
 

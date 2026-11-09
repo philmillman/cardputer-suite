@@ -39,6 +39,8 @@ class App {
 
   // On yes, calls owner->onConfirm(id).
   void confirm(const char* question, Screen* owner, int id);
+  // On Enter, calls owner->onText(id, text).
+  void editText(const char* prompt, const char* initial, Screen* owner, int id);
   void openModeMenu();
   void toast(const char* text, uint32_t durationMs = 1500);
 
@@ -56,6 +58,8 @@ class App {
   };
 
   void drawHeader(Canvas& canvas, Screen* titled);
+  void noticeTopChange();
+  void handleKeyInner(const RawKey& key);
   void refreshStatus();
 
   SystemModel& system_;
@@ -68,6 +72,8 @@ class App {
   Screen* splash_ = nullptr;
 
   ConfirmDialog dialog_;
+  TextEntryDialog textEntry_;
+  Screen* shown_ = nullptr;
   ModeMenuScreen modeMenu_;
   Self self_;
 

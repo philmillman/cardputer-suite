@@ -3,6 +3,7 @@
 
 #include "midi/event.h"
 #include "platform/audio_out.h"
+#include "ui/guitar_synth.h"
 #include "ui/settings.h"
 
 namespace app {
@@ -30,6 +31,11 @@ void onDinMidi(const midi::Event& event, void* context);
 bool usbSend(const midi::Event& event);
 
 void engineStart(ui::Mode mode);
+// The audio engine as the Guitar Synth screens see it. Call from the UI task only.
+ui::SynthBackend& synthBackend();
+// MIDI from USB and DIN, for the Guitar Synth log, program change and learn. Realtime
+// messages aren't passed on.
+bool popUiMidi(midi::Event& event, ui::MidiSource& source);
 void enginePanic();
 EngineStats engineStats();
 

@@ -42,6 +42,20 @@ void App::confirm(const char* question, Screen* owner, int id) {
   push(&dialog_);
 }
 
+void App::editText(const char* prompt, const char* initial, Screen* owner, int id) {
+  textEntry_.open(prompt, initial, owner, id);
+  push(&textEntry_);
+}
+
+void App::noticeTopChange() {
+  Screen* now = top();
+  if (now == shown_) return;
+  Screen* before = shown_;
+  shown_ = now;
+  // A dialog over a play view doesn't hide it for long, but the notes still need letting go.
+  if (before) before->onHide(*this);
+}
+
 void App::openModeMenu() {
   if (top() == &modeMenu_) return;
   modeMenu_.reset(system_.mode());
@@ -58,6 +72,11 @@ void App::Self::onConfirm(int id, App& app) {
 }
 
 void App::handleKey(const RawKey& raw) {
+  handleKeyInner(raw);
+  noticeTopChange();
+}
+
+void App::handleKeyInner(const RawKey& raw) {
   if (splash_) return;
   Screen* screen = top();
   if (!screen) return;
@@ -104,6 +123,7 @@ void App::refreshStatus() {
 
 void App::tick(uint32_t nowMs) {
   nowMs_ = nowMs;
+  noticeTopChange();
   if (!statusRead_ || nowMs_ - lastStatusMs_ >= kStatusIntervalMs) refreshStatus();
   if (splash_) {
     splash_->tick(nowMs, *this);

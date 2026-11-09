@@ -13,6 +13,9 @@ class Synth {
  public:
   void prepare(float sampleRate);
   void setPreset(const Preset& preset);
+  // The same preset with changed settings: notes keep sounding and take the change, and
+  // the effects keep their tails.
+  void updatePreset(const Preset& preset);
 
   // string 0-5 uses that string's dedicated voice and replaces whatever it was
   // playing, the way a real string does.

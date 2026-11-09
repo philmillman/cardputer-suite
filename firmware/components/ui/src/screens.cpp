@@ -128,6 +128,60 @@ void ConfirmDialog::draw(Canvas& canvas, const Rect& body, App& app) {
   canvas.text(yes, "Yes", yes_ ? kBlack : kText, Font::Small, Align::Center);
 }
 
+// ---- Text entry ----
+
+void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id) {
+  copyText(prompt_, sizeof(prompt_), prompt);
+  copyText(text_, sizeof(text_), initial);
+  owner_ = owner;
+  id_ = id;
+}
+
+bool TextEntryDialog::onKey(const KeyAction& key, App& app) {
+  const size_t length = std::strlen(text_);
+  switch (key.action) {
+    case Action::Back:
+      if (key.ch == kKeyDelete) {
+        if (length > 0) text_[length - 1] = '\0';
+      } else {
+        app.pop();
+      }
+      return true;
+    case Action::Enter:
+      app.pop();
+      if (owner_) owner_->onText(id_, text_, app);
+      return true;
+    default:
+      break;
+  }
+  // On a play view only Char reports releases, and only presses type.
+  if (!key.pressed || length >= static_cast<size_t>(kMaxLength)) return true;
+  char c = 0;
+  if (key.action == Action::Char) c = key.ch;
+  if (key.action == Action::Inc) c = '=';
+  if (key.action == Action::Dec) c = '-';
+  if (c >= 'a' && c <= 'z' && key.shift) c = static_cast<char>(c - 'a' + 'A');
+  if (c >= 0x20 && c <= 0x7E) {
+    text_[length] = c;
+    text_[length + 1] = '\0';
+  }
+  return true;
+}
+
+void TextEntryDialog::draw(Canvas& canvas, const Rect& body, App& app) {
+  const Rect box{kMargin + 10, body.y + 18, body.w - 2 * (kMargin + 10), 70};
+  canvas.fillRect(box.x + 3, box.y + 3, box.w, box.h, kBlack);
+  drawPanel(canvas, box, prompt_, kAccent);
+  const Rect field{box.x + 8, box.y + 22, box.w - 16, 18};
+  canvas.fillRect(field, kBg);
+  canvas.rect(field, kLine);
+  const int w = canvas.text(field.x + 5, field.y + 5, text_, kWhite);
+  // A blinking cursor.
+  if ((app.now() / 400) % 2 == 0) canvas.fillRect(field.x + 6 + w, field.y + 4, 2, 10, kAccent);
+  canvas.text({box.x, box.bottom() - 16, box.w, 10}, "Enter saves   ` cancels", kTextDim,
+              Font::Small, Align::Center);
+}
+
 // ---- Mode menu ----
 
 bool ModeMenuScreen::onKey(const KeyAction& key, App& app) {

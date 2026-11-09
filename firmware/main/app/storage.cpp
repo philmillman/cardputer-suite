@@ -51,6 +51,60 @@ esp_err_t saveSettings(const ui::Settings& settings) {
   return err;
 }
 
+int loadBlob(const char* key, uint8_t* out, int capacity) {
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READONLY, &handle) != ESP_OK) return -1;
+  size_t size = static_cast<size_t>(capacity);
+  const esp_err_t err = nvs_get_blob(handle, key, out, &size);
+  nvs_close(handle);
+  return err == ESP_OK ? static_cast<int>(size) : -1;
+}
+
+esp_err_t saveBlob(const char* key, const uint8_t* data, int size) {
+  nvs_handle_t handle;
+  esp_err_t err = nvs_open(kNamespace, NVS_READWRITE, &handle);
+  if (err != ESP_OK) return err;
+  err = nvs_set_blob(handle, key, data, static_cast<size_t>(size));
+  if (err == ESP_OK) err = nvs_commit(handle);
+  nvs_close(handle);
+  return err;
+}
+
+int loadFile(const char* name, uint8_t* out, int capacity) {
+  if (gDataError != ESP_OK) return -1;
+  char path[64];
+  std::snprintf(path, sizeof(path), "%s/%s", kDataMountPoint, name);
+  FILE* f = std::fopen(path, "rb");
+  if (!f) {
+    // A save cut off between its two steps leaves only the new file.
+    char temp[68];
+    std::snprintf(temp, sizeof(temp), "%s.new", path);
+    f = std::fopen(temp, "rb");
+  }
+  if (!f) return -1;
+  const size_t n = std::fread(out, 1, static_cast<size_t>(capacity), f);
+  std::fclose(f);
+  return static_cast<int>(n);
+}
+
+esp_err_t saveFile(const char* name, const uint8_t* data, int size) {
+  if (gDataError != ESP_OK) return gDataError;
+  char path[64];
+  char temp[68];
+  std::snprintf(path, sizeof(path), "%s/%s", kDataMountPoint, name);
+  std::snprintf(temp, sizeof(temp), "%s.new", path);
+  FILE* f = std::fopen(temp, "wb");
+  if (!f) return ESP_FAIL;
+  const bool ok = std::fwrite(data, 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
+  std::fclose(f);
+  if (!ok) return ESP_FAIL;
+  // LittleFS renames over an existing file in one step. If this VFS won't, fall back to
+  // removing it first, which loadFile covers.
+  if (std::rename(temp, path) == 0) return ESP_OK;
+  std::remove(path);
+  return std::rename(temp, path) == 0 ? ESP_OK : ESP_FAIL;
+}
+
 esp_err_t dataBegin() {
   esp_vfs_littlefs_conf_t conf = {};
   conf.base_path = kDataMountPoint;

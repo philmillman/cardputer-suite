@@ -20,6 +20,8 @@
 #include "synth/dsp_tables.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
+#include "ui/guitar_screens.h"
+#include "ui/guitar_synth.h"
 #include "ui/screens.h"
 #include "ui/theme.h"
 
@@ -38,7 +40,13 @@ app::BoardSystem gSystem(gSettings, gDisplay);
 ui::App gApp(gSystem);
 ui::SplashScreen gSplash;
 
-ui::PlaceholderScreen gSynthPage{"Perform", "Guitar Synth", "Perform view arrives in phase 2"};
+ui::GuitarSynth gGuitar(app::synthBackend());
+ui::PerformScreen gPerformPage(gGuitar);
+ui::SoundScreen gSoundPage(gGuitar);
+ui::GuitarSetupScreen gGuitarPage(gGuitar);
+ui::LearnScreen gLearnPage(gGuitar);
+ui::MonitorScreen gMonitorPage(gGuitar);
+ui::KeysScreen gKeysPage(gGuitar);
 ui::PlaceholderScreen gSeqPage{"Patterns", "Sequencer", "Pattern view arrives in phase 3"};
 ui::PlaceholderScreen gLfoPage{"Slots", "LFO", "LFO slots arrive in phase 4"};
 ui::SystemScreen gSystemPage;
@@ -103,9 +111,65 @@ void addPages(ui::Mode mode) {
   switch (mode) {
     case ui::Mode::Sequencer: gApp.addPage(&gSeqPage); break;
     case ui::Mode::Lfo: gApp.addPage(&gLfoPage); break;
-    default: gApp.addPage(&gSynthPage); break;
+    default:
+      gApp.addPage(&gPerformPage);
+      gApp.addPage(&gSoundPage);
+      gApp.addPage(&gGuitarPage);
+      gApp.addPage(&gLearnPage);
+      gApp.addPage(&gMonitorPage);
+      gApp.addPage(&gKeysPage);
+      break;
   }
   gApp.addPage(&gSystemPage);
+}
+
+// ---- Guitar Synth state ----
+
+constexpr const char* kUserPresetsFile = "user_presets.bin";
+constexpr const char* kSoundKey = "sound";
+constexpr const char* kGuitarKey = "guitar";
+constexpr const char* kLearnKey = "learn";
+// The sound changes with every macro step and every learned CC, so it waits for a pause.
+constexpr uint32_t kSoundSaveDelayMs = 2000;
+uint32_t gSoundChangedAt = 0;
+bool gSoundDirty = false;
+
+void loadGuitarState() {
+  static uint8_t buffer[ui::GuitarSynth::kUserBlobSize];
+  int n = app::loadFile(kUserPresetsFile, buffer, sizeof(buffer));
+  if (n > 0) gGuitar.decodeUserPresets(buffer, n);
+  // After the user presets, since the sound may be one of them.
+  if ((n = app::loadBlob(kSoundKey, buffer, sizeof(buffer))) > 0) gGuitar.decodeSound(buffer, n);
+  if ((n = app::loadBlob(kGuitarKey, buffer, sizeof(buffer))) > 0) gGuitar.decodeGuitar(buffer, n);
+  if ((n = app::loadBlob(kLearnKey, buffer, sizeof(buffer))) > 0) gGuitar.decodeLearn(buffer, n);
+  gGuitar.takeDirty();
+}
+
+void saveGuitarState(uint32_t now) {
+  static uint8_t buffer[ui::GuitarSynth::kUserBlobSize];
+  const uint8_t dirty = gGuitar.takeDirty();
+  if (dirty & ui::GuitarSynth::kDirtyUserPresets) {
+    const int n = gGuitar.encodeUserPresets(buffer, sizeof(buffer));
+    const esp_err_t err = app::saveFile(kUserPresetsFile, buffer, n);
+    if (err != ESP_OK) {
+      ESP_LOGE(kTag, "saving user presets: %s", esp_err_to_name(err));
+      gApp.toast("Couldn't save presets");
+    }
+  }
+  if (dirty & ui::GuitarSynth::kDirtyGuitar) {
+    app::saveBlob(kGuitarKey, buffer, gGuitar.encodeGuitar(buffer, sizeof(buffer)));
+  }
+  if (dirty & ui::GuitarSynth::kDirtyLearn) {
+    app::saveBlob(kLearnKey, buffer, gGuitar.encodeLearn(buffer, sizeof(buffer)));
+  }
+  if (dirty & ui::GuitarSynth::kDirtySound) {
+    gSoundDirty = true;
+    gSoundChangedAt = now;
+  }
+  if (gSoundDirty && now - gSoundChangedAt >= kSoundSaveDelayMs) {
+    gSoundDirty = false;
+    app::saveBlob(kSoundKey, buffer, gGuitar.encodeSound(buffer, sizeof(buffer)));
+  }
 }
 
 }  // namespace
@@ -181,7 +245,10 @@ extern "C" void app_main(void) {
   gSystem.applySettings();
 
   setStage("engines");
+  const bool guitarMode = gSettings.mode == ui::Mode::GuitarSynth;
+  if (guitarMode) loadGuitarState();
   app::engineStart(gSettings.mode);
+  if (guitarMode) gGuitar.begin();
   addPages(gSettings.mode);
 
   // Errors stay readable for a while; a clean start only waits out the minimum.
@@ -207,6 +274,12 @@ extern "C" void app_main(void) {
       gApp.handleKey(key);
     }
     const uint32_t now = nowMs();
+    if (guitarMode) {
+      midi::Event e;
+      ui::MidiSource source;
+      while (app::popUiMidi(e, source)) gGuitar.onMidi(e, source);
+      saveGuitarState(now);
+    }
     gSystem.saveIfDue(now);
     if (now - lastDraw >= kFrameMs) {
       lastDraw = now;

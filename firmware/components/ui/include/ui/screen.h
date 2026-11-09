@@ -37,6 +37,14 @@ class Screen {
     (void)id;
     (void)app;
   }
+  // Called when a text entry this screen opened is confirmed.
+  virtual void onText(int id, const char* text, App& app) {
+    (void)id;
+    (void)text;
+    (void)app;
+  }
+  // Called when the screen stops being the one on top, e.g. to release held notes.
+  virtual void onHide(App& app) { (void)app; }
 };
 
 }  // namespace ui

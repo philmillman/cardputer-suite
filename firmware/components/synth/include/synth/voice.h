@@ -77,6 +77,10 @@ class Voice {
                float bendSemis, bool legato, uint32_t age);
   void release();
   void silence();
+  // Takes a changed patch while the note sounds: filter, detune, FM, glide, sub, vibrato
+  // and gain move straight away. Envelope times, and a change of engine, wait for the
+  // next note.
+  void updatePatch(const Patch& patch);
   void setBend(float semis) { bendTarget_ = semis; }
   void setMod(float wheel, float brightnessOctaves) {
     modWheel_ = wheel;
@@ -93,6 +97,7 @@ class Voice {
   uint8_t channel() const { return channel_; }
   uint8_t note() const { return note_; }
   uint32_t age() const { return age_; }
+  float level() const { return amp_.level(); }
   // Sounding pitch in semitones, including glide and bend but not vibrato.
   float pitchSemis() const { return pitch_ + bend_; }
 
