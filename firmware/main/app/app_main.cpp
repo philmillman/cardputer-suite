@@ -1,0 +1,217 @@
+// The app: boots into the mode used last, with the shared System page in every mode.
+#include <cstdio>
+#include <cstring>
+
+#include "board_system.h"
+#include "engine.h"
+#include "esp_attr.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "platform/din_midi.h"
+#include "platform/display.h"
+#include "platform/keyboard.h"
+#include "platform/sd_card.h"
+#include "platform/usb_midi.h"
+#include "platform/usb_midi_host.h"
+#include "storage.h"
+#include "synth/dsp_tables.h"
+#include "ui/app.h"
+#include "ui/canvas.h"
+#include "ui/screens.h"
+#include "ui/theme.h"
+
+namespace {
+
+constexpr const char* kTag = "app";
+// The splash stays up at least this long, which is also how long the escape key has.
+constexpr uint32_t kSplashMinMs = 1200;
+constexpr uint32_t kFrameMs = 50;
+
+platform::Display gDisplay;
+ui::Canvas gCanvas;
+uint16_t gPalette[256];
+ui::Settings gSettings;
+app::BoardSystem gSystem(gSettings, gDisplay);
+ui::App gApp(gSystem);
+ui::SplashScreen gSplash;
+
+ui::PlaceholderScreen gSynthPage{"Perform", "Guitar Synth", "Perform view arrives in phase 2"};
+ui::PlaceholderScreen gSeqPage{"Patterns", "Sequencer", "Pattern view arrives in phase 3"};
+ui::PlaceholderScreen gLfoPage{"Slots", "LFO", "LFO slots arrive in phase 4"};
+ui::SystemScreen gSystemPage;
+
+// Kept across a reset, so after a crash the next start can say how far it got.
+constexpr uint32_t kStageMagic = 0x5354414Eu;
+RTC_NOINIT_ATTR uint32_t gStageMagic;
+RTC_NOINIT_ATTR char gStage[16];
+
+void setStage(const char* stage) {
+  std::strncpy(gStage, stage, sizeof(gStage) - 1);
+  gStage[sizeof(gStage) - 1] = '\0';
+  gStageMagic = kStageMagic;
+}
+
+const char* resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
+
+uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+void render() {
+  gApp.tick(nowMs());
+  gApp.draw(gCanvas);
+  gDisplay.pushIndexed(gCanvas.pixels(), gPalette);
+}
+
+// A failed driver goes on the splash instead of stopping, so the rest still works.
+void report(const char* name, esp_err_t err) {
+  if (err == ESP_OK) return;
+  ESP_LOGE(kTag, "%s failed: %s", name, esp_err_to_name(err));
+  char line[40];
+  std::snprintf(line, sizeof(line), "%s failed: %s", name, esp_err_to_name(err));
+  gSplash.addMessage(line, ui::kBad);
+  render();
+}
+
+// Holding ` while the splash shows forces USB device mode and opens the mode menu, so a
+// board saved in host mode can always get back to a computer.
+bool watchForEscape(platform::Keyboard& keyboard, uint32_t untilMs) {
+  bool escape = false;
+  platform::KeyEvent event;
+  while (nowMs() < untilMs) {
+    while (keyboard.poll(event)) {
+      if (event.key == '`' && event.pressed) escape = true;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  return escape;
+}
+
+void addPages(ui::Mode mode) {
+  switch (mode) {
+    case ui::Mode::Sequencer: gApp.addPage(&gSeqPage); break;
+    case ui::Mode::Lfo: gApp.addPage(&gLfoPage); break;
+    default: gApp.addPage(&gSynthPage); break;
+  }
+  gApp.addPage(&gSystemPage);
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+  const uint32_t bootMs = nowMs();
+  synth::initDspTables();
+  for (int i = 0; i < 256; ++i) {
+    const uint16_t c = ui::paletteRgb565(static_cast<uint8_t>(i));
+    gPalette[i] = static_cast<uint16_t>((c >> 8) | (c << 8));  // the panel takes big-endian
+  }
+
+  gDisplay.init();
+  gDisplay.fillScreen(TFT_BLACK);
+
+  const esp_err_t nvsErr = app::settingsBegin();
+  gSettings = app::loadSettings();
+  gDisplay.setBrightness(static_cast<uint8_t>(gSettings.brightness * 255 / 100));
+
+  char line[48];
+  std::snprintf(line, sizeof(line), "Starting %s", ui::modeName(gSettings.mode));
+  gSplash.setStatus(line);
+  gSplash.setHint("Hold ` for modes and USB device");
+  gApp.showSplash(&gSplash);
+  render();
+
+  const esp_reset_reason_t reason = esp_reset_reason();
+  if (reason != ESP_RST_POWERON && reason != ESP_RST_SW) {
+    const bool known = gStageMagic == kStageMagic;
+    gStage[sizeof(gStage) - 1] = '\0';
+    ESP_LOGE(kTag, "Restarted by %s, last stage %s", resetReasonName(reason),
+             known ? gStage : "unknown");
+    std::snprintf(line, sizeof(line), "Restarted by %s, last stage: %s", resetReasonName(reason),
+                  known ? gStage : "unknown");
+    gSplash.addMessage(line, ui::kBad);
+    render();
+  }
+  report("Settings", nvsErr);
+
+  setStage("keyboard");
+  platform::Keyboard keyboard;
+  report("Keyboard", keyboard.begin());
+
+  const bool escape = watchForEscape(keyboard, bootMs + kSplashMinMs);
+  if (escape && gSettings.usbRole != ui::UsbRole::Device) {
+    gSettings.usbRole = ui::UsbRole::Device;
+    app::saveSettings(gSettings);
+  }
+  if (escape) {
+    gSplash.addMessage("USB device mode, opening modes", ui::kInfo);
+    render();
+  }
+
+  const bool host = gSettings.usbRole == ui::UsbRole::Host;
+  app::engineSetUsbHost(host);
+  if (host) {
+    setStage("usb host");
+    report("USB host", platform::usbMidiHostBegin(app::onUsbMidi, nullptr));
+  } else {
+    setStage("usb");
+    report("USB", platform::usbMidiBegin(app::onUsbMidi, nullptr));
+  }
+  if (app::modeUsesAudio(gSettings.mode)) {
+    setStage("audio");
+    report("Audio", app::audio().begin());
+  }
+  setStage("din");
+  report("DIN", platform::dinMidiBegin(app::onDinMidi, nullptr));
+  setStage("data");
+  report("Flash storage", app::dataBegin());
+  setStage("sd");
+  gSystem.setSdStatus(platform::sdMount() == ESP_OK ? "mounted" : "no card");
+  gSystem.applySettings();
+
+  setStage("engines");
+  app::engineStart(gSettings.mode);
+  addPages(gSettings.mode);
+
+  // Errors stay readable for a while; a clean start only waits out the minimum.
+  const uint32_t splashMs = gSplash.messageCount() > (escape ? 1 : 0) ? 4000 : kSplashMinMs;
+  while (nowMs() - bootMs < splashMs) {
+    render();
+    vTaskDelay(pdMS_TO_TICKS(kFrameMs));
+  }
+  gApp.dismissSplash();
+  if (escape) gApp.openModeMenu();
+
+  setStage("running");
+  uint32_t lastDraw = 0;
+  platform::KeyEvent event;
+  for (;;) {
+    while (keyboard.poll(event)) {
+      if (event.pressed) gSystem.setLastKey(event.row, event.col);
+      ui::RawKey key;
+      key.key = event.key;
+      key.pressed = event.pressed;
+      key.fn = event.fnHeld;
+      key.shift = event.shiftHeld;
+      gApp.handleKey(key);
+    }
+    const uint32_t now = nowMs();
+    gSystem.saveIfDue(now);
+    if (now - lastDraw >= kFrameMs) {
+      lastDraw = now;
+      render();
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}

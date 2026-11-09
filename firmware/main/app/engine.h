@@ -1,0 +1,36 @@
+#pragma once
+#include <cstdint>
+
+#include "midi/event.h"
+#include "platform/audio_out.h"
+#include "ui/settings.h"
+
+namespace app {
+
+// The audio and sequencer tasks for the running mode, and the MIDI coming in from USB and
+// DIN. Only the running mode's engines are started.
+struct EngineStats {
+  bool audioRunning = false;
+  int cpuAverage = 0;  // percent of an audio block's time
+  int cpuPeak = 0;
+  int voices = 0;
+  uint32_t usbEvents = 0;
+  uint32_t dinEvents = 0;
+  int stackAudio = -1;
+  int stackSequencer = -1;
+};
+
+platform::AudioOut& audio();
+bool modeUsesAudio(ui::Mode mode);
+
+// Call before starting USB, so sends go to the right driver.
+void engineSetUsbHost(bool host);
+void onUsbMidi(const midi::Event& event, void* context);
+void onDinMidi(const midi::Event& event, void* context);
+bool usbSend(const midi::Event& event);
+
+void engineStart(ui::Mode mode);
+void enginePanic();
+EngineStats engineStats();
+
+}  // namespace app

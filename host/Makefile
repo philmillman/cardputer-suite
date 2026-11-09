@@ -4,26 +4,33 @@
 CXX ?= clang++
 ROOT := ..
 COMP := $(ROOT)/firmware/components
-INCLUDES := -I$(COMP)/midi/include -I$(COMP)/synth/include -I$(COMP)/seq/include -Itests
+INCLUDES := -I$(COMP)/midi/include -I$(COMP)/synth/include -I$(COMP)/seq/include \
+            -I$(COMP)/ui/include -Itests
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wdouble-promotion -Werror=double-promotion $(INCLUDES)
-LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp)
+LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp \
+                     $(COMP)/ui/src/*.cpp)
+LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h)
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench clean
-all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench
+.PHONY: all test render bench ui clean
+all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
-$(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(wildcard $(COMP)/*/include/*/*.h) tests/test.h
+$(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(LIB_SRC) $(TEST_SRC) -o $@
 
-$(BUILD)/render_wav: $(LIB_SRC) tools/render_wav.cpp $(wildcard $(COMP)/*/include/*/*.h)
+$(BUILD)/render_wav: $(LIB_SRC) tools/render_wav.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/render_wav.cpp -o $@
 
-$(BUILD)/bench: $(LIB_SRC) tools/bench.cpp $(wildcard $(COMP)/*/include/*/*.h)
+$(BUILD)/bench: $(LIB_SRC) tools/bench.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/bench.cpp -o $@
+
+$(BUILD)/ui_render: $(LIB_SRC) tools/ui_render.cpp $(LIB_HDR)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/ui_render.cpp -o $@
 
 test: $(BUILD)/run_tests
 	./$(BUILD)/run_tests
@@ -49,3 +56,8 @@ render: $(BUILD)/render_wav
 
 bench: $(BUILD)/bench
 	./$(BUILD)/bench
+
+# Renders every UI scenario in tools/ui_render.cpp to host/out/ui, at twice the size.
+ui: $(BUILD)/ui_render
+	@mkdir -p out/ui
+	@./$(BUILD)/ui_render out/ui 2
