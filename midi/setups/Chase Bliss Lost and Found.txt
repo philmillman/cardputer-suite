@@ -1,0 +1,16 @@
+# Ready-made LFO setups for Chase Bliss Lost and Found. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+channel = 2   # the pedal's default
+
+setup = Wandering times
+lfo: cc = Left time, shape = smooth, period = 8 bars, low = 20, high = 100
+lfo: cc = Right time, shape = smooth, period = 8 bars, low = 20, high = 100, phase = 50
+
+setup = Modify swirl
+lfo: cc = Left modify, shape = sine, period = 2 bars, low = 20, high = 110
+lfo: cc = Right modify, shape = sine, period = 2 bars, low = 20, high = 110, phase = 50
+
+setup = Blend sweep
+lfo: cc = Blend, shape = triangle, period = 4 bars
+lfo: cc = Mix, shape = sine, period = 8 bars, low = 40, high = 100

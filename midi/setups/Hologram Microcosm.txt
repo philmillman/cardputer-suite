@@ -1,0 +1,17 @@
+# Ready-made LFO setups for Hologram Microcosm. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Slow filter swell
+lfo: cc = Cutoff, shape = sine, period = 4 bars, low = 20, high = 100
+lfo: cc = Resonance, shape = triangle, period = 8 bars, low = 10, high = 60
+
+setup = Drifting time
+lfo: cc = Time, shape = smooth, period = 8 bars, low = 30, high = 90
+lfo: cc = Mix, shape = triangle, period = 4 bars, low = 50, high = 100, phase = 25
+
+setup = Space breathing
+lfo: cc = Space, shape = sine, period = 2 bars, low = 40, high = 110
+lfo: cc = Repeats, shape = triangle, period = 4 bars, low = 30, high = 90
+
+setup = Swell on each note
+env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release = 1 bar, low = 0, high = 110

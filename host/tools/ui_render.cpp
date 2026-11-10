@@ -17,17 +17,29 @@
 #include "png_writer.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
+#include "ui/device_store.h"
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
 #include "ui/lfo_mode.h"
 #include "ui/lfo_screens.h"
 #include "ui/profiles.h"
 #include "ui/screens.h"
+#include "ui/setups.h"
 #include "ui/seq_mode.h"
 #include "ui/seq_screens.h"
 #include "ui/theme.h"
 
 namespace {
+
+// The repo's device charts, from host/.
+ui::FolderDeviceStore gDevices;
+
+int deviceIndex(const char* name) {
+  for (int i = 0; i < gDevices.deviceCount(); ++i) {
+    if (std::strcmp(gDevices.deviceName(i), name) == 0) return i;
+  }
+  return -1;
+}
 
 struct Scenario {
   const char* name;
@@ -64,8 +76,9 @@ struct ModePages {
   FakeSeq lfoBackend;
   seq::Sequencer lfoSequencer{lfoProject, lfoBackend};
   ui::LfoMode lfoMode{lfoProject, lfoSequencer, lfoBackend};
-  ui::LfoSlotsScreen lfoSlots{lfoMode};
-  ui::LfoEditScreen lfoEdit{lfoMode};
+  ui::LfoPickerScreen lfoPicker{lfoMode};
+  ui::LfoSlotsScreen lfoSlots{lfoMode, lfoPicker};
+  ui::LfoEditScreen lfoEdit{lfoMode, lfoPicker};
   ui::LfoScopeScreen lfoScope{lfoMode};
   ui::LfoClockScreen lfoClock{lfoMode};
   ui::SystemScreen system;
@@ -304,6 +317,51 @@ std::vector<Scenario> scenarios() {
       l.sample();
     }
   };
+  // Slots on device charts from ../midi, as the board would load them from /sd/midi.
+  auto devices = [rig](ui::LfoMode& l) {
+    rig(l);
+    auto load = [&](const char* device, int setup, int slot) {
+      const int index = deviceIndex(device);
+      const int profile = ui::profiles().profileForDevice(index);
+      ui::DeviceMap* map = new ui::DeviceMap;
+      ui::SetupFile* file = new ui::SetupFile;
+      if (gDevices.readDevice(index, *map) && gDevices.readSetups(index, *map, *file)) {
+        ui::applySetup(file->setups[setup], file->channel, l, slot, profile);
+      }
+      delete map;
+      delete file;
+    };
+    load("Hologram Microcosm", 0, 0);
+    load("Chase Bliss Onward", 1, 2);
+    load("Fred's Lab Tooro", 0, 4);
+    l.mod(6).source = seq::ModSource::Lfo;
+    l.setProfile(6, ui::profiles().profileForDevice(deviceIndex("Chase Bliss Bad Mood")));
+    l.setCc(6, 56);  // factory reset: blocked
+    for (int i = 0; i < 120; ++i) {
+      for (int t = 0; t < 8; ++t) l.sequencer().advanceMicros(5209);
+      l.sample();
+    }
+  };
+  auto onDevice = [](const char* device, uint8_t cc) {
+    return [device, cc](ui::LfoMode& l) {
+      l.mod(0).source = seq::ModSource::Lfo;
+      l.setProfile(0, ui::profiles().profileForDevice(deviceIndex(device)));
+      l.setCc(0, cc);
+      for (int i = 0; i < 40; ++i) {
+        for (int t = 0; t < 8; ++t) l.sequencer().advanceMicros(5209);
+        l.sample();
+      }
+    };
+  };
+  addLfo("lfo_slots_devices", "", devices);
+  addLfo("lfo_edit_device", "fn+2", onDevice("Hologram Microcosm", 20));
+  addLfo("lfo_device_picker", "fn+2 down down enter", onDevice("Hologram Microcosm", 9));
+  addLfo("lfo_cc_picker", "fn+2 down down down down enter", onDevice("Hologram Microcosm", 9));
+  addLfo("lfo_cc_picker_deluge", "fn+2 down down down down enter",
+         onDevice("Synthstrom Deluge", 74));
+  addLfo("lfo_load_setup", "l", onDevice("Hologram Microcosm", 9));
+  addLfo("lfo_load_setup_devices", "l", nullptr);
+  addLfo("lfo_load_setup_confirm", "l enter", onDevice("Hologram Microcosm", 9));
   addLfo("lfo_slots", "", rig);
   addLfo("lfo_slots_empty", "", nullptr);
   addLfo("lfo_slots_page2", "right", rig);
@@ -366,6 +424,11 @@ int main(int argc, char** argv) {
   ui::Profile profile;
   ui::parseProfile(kProfile, static_cast<int>(sizeof(kProfile) - 1), profile);
   ui::profiles().add(profile);
+  // And the device charts, after it.
+  gDevices.scan("../midi");
+  for (int i = 0; i < gDevices.deviceCount(); ++i) {
+    ui::profiles().addDevice(gDevices.deviceName(i), i);
+  }
 
   int failures = 0;
   for (const Scenario& scenario : scenarios()) {
@@ -380,6 +443,7 @@ int main(int argc, char** argv) {
     pages.guitar.begin();
     pages.seqMode.begin();
     if (scenario.setUpSeq) scenario.setUpSeq(pages.seqMode);
+    pages.lfoMode.setDeviceStore(&gDevices);
     pages.lfoMode.begin();
     if (scenario.setUpLfo) scenario.setUpLfo(pages.lfoMode);
     ui::SplashScreen splash;

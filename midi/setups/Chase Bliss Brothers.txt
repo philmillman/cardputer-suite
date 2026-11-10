@@ -1,0 +1,14 @@
+# Ready-made LFO setups for Chase Bliss Brothers. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+channel = 2   # the pedal's default
+
+setup = Gain swell
+lfo: cc = Gain A, shape = sine, period = 2 bars, low = 20, high = 110
+
+setup = Tone wobble
+lfo: cc = Tone A, shape = triangle, period = 1/2, low = 30, high = 100
+lfo: cc = Tone B, shape = triangle, period = 1/2, low = 30, high = 100, phase = 50
+
+setup = Stack crossfade
+lfo: cc = Mix / stack, shape = sine, period = 4 bars

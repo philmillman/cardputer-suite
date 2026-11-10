@@ -22,3 +22,8 @@ CONFIG_USB_HOST_HUBS_SUPPORTED=y
 # default of 256 is too small for composite devices: a minichord (Teensy with audio, MIDI
 # and serial) is about 370 bytes. It costs this much RAM per connected device.
 CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=1024
+
+# Long file names on the SD card, so device presets can be named after the gear. The name
+# buffer comes from the heap only while a file is opened or listed.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255

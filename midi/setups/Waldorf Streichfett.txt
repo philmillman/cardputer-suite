@@ -1,0 +1,13 @@
+# Ready-made LFO setups for Waldorf Streichfett. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Ensemble swirl
+lfo: cc = STR Ensemble, shape = sine, period = 8 bars, low = 30, high = 110
+lfo: cc = FX Animate Amount, shape = triangle, period = 4 bars, low = 20, high = 100
+
+setup = Registration morph
+lfo: cc = STR Registration, shape = smooth, period = 16 bars
+
+setup = Solo tremolo drift
+lfo: cc = Solo Tremolo, shape = sine, period = 4 bars, low = 0, high = 90
+lfo: cc = Balance, shape = triangle, period = 8 bars, low = 30, high = 100

@@ -1,0 +1,31 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage
+Chase Bliss,Brothers '82,Knobs,Gain 2,,14,,0,127,,,,,,,0-based,Source: github.com/rodmhgl/brothers-82-editor SPEC.md; no official chart,
+Chase Bliss,Brothers '82,Knobs,Volume 2,,15,,0,127,,,,,,,0-based,,
+Chase Bliss,Brothers '82,Knobs,Gain 1,,16,,0,127,,,,,,,0-based,,
+Chase Bliss,Brothers '82,Knobs,Tone 2,,17,,0,127,,,,,,,0-based,,
+Chase Bliss,Brothers '82,Knobs,Volume 1,,18,,0,127,,,,,,,0-based,,
+Chase Bliss,Brothers '82,Knobs,Tone 1,,19,,0,127,,,,,,,0-based,,
+Chase Bliss,Brothers '82,Toggles,Amp type,,21,,0,127,,,,,,,0-based,Channel 2,0-1: 800; 2: Plexi; 3-127: Solo
+Chase Bliss,Brothers '82,Toggles,Effect order,,22,,0,127,,,,,,,0-based,,0-1: 2 into 1; 2: Parallel; 3-127: 1 into 2
+Chase Bliss,Brothers '82,Toggles,OD type,,23,,0,127,,,,,,,0-based,Channel 1,0-1: 808; 2: Super; 3-127: RJM
+Chase Bliss,Brothers '82,Hidden options,Gate threshold,,27,,0,127,,,,,,,0-based,Needs the Noise gate dip,
+Chase Bliss,Brothers '82,Hidden options,Gate release,,29,,0,127,,,,,,,0-based,Needs the Noise gate dip,
+Chase Bliss,Brothers '82,Foot switches,Channel 1 bypass,,102,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,Foot switches,Channel 2 bypass,,103,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,Other,Expression,,100,,0,127,,,,,,,0-based,Does nothing unless an expression dip is on,
+Chase Bliss,Brothers '82,Other,Preset save,,111,,1,122,,,,,,,0-based,,1~122: Save to preset slot
+Chase Bliss,Brothers '82,"Dip switches, left bank",Volume 1,,61,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Volume 2,,62,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Gain 1,,63,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Gain 2,,64,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Tone 1,,65,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Tone 2,,66,,0,127,,,,,,,0-based,Expression target,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, left bank",Sweep,,67,,0,127,,,,,,,0-based,,0: Bottom; 1-127: Top
+Chase Bliss,Brothers '82,"Dip switches, left bank",Polarity,,68,,0,127,,,,,,,0-based,,0: Forward; 1-127: Reverse
+Chase Bliss,Brothers '82,"Dip switches, right bank",Noise gate,,71,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Clean 1,,72,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Motobyp 1,,73,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Motobyp 2,,74,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Contour 2,,75,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Presence 2,,76,,0,127,,,,,,,0-based,,0: Off; 1-127: On
+Chase Bliss,Brothers '82,"Dip switches, right bank",Master,,77,,0,127,,,,,,,0-based,,0: Off; 1-127: On

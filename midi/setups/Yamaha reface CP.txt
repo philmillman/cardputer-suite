@@ -1,0 +1,13 @@
+# Ready-made LFO setups for Yamaha reface CP. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Tremolo drift
+lfo: cc = Tremolo/wah rate, shape = smooth, period = 8 bars, low = 20, high = 90
+lfo: cc = Tremolo/wah depth, shape = sine, period = 4 bars, low = 40, high = 110
+
+setup = Chorus swirl
+lfo: cc = Chorus/phaser speed, shape = triangle, period = 8 bars, low = 10, high = 80
+lfo: cc = Chorus/phaser depth, shape = sine, period = 4 bars, low = 40, high = 110
+
+setup = Drive on each note
+env: cc = Drive, trigger = note, attack = 1/8, decay = 1/2, sustain = 30, release = 1/2, low = 0, high = 90

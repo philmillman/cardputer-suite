@@ -1,0 +1,14 @@
+# Ready-made LFO setups for Chase Bliss Brothers 82. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+channel = 2   # the pedal's default
+
+setup = Gain swell
+lfo: cc = Gain 1, shape = sine, period = 2 bars, low = 20, high = 110
+lfo: cc = Gain 2, shape = sine, period = 2 bars, low = 20, high = 110, phase = 50
+
+setup = Tone wah on each note
+env: cc = Tone 1, trigger = note, attack = 0, decay = 1/4, sustain = 20, release = 1/8, low = 20, high = 120
+
+setup = Volume tremolo
+lfo: cc = Volume 1, shape = square, period = 1/8, low = 40, high = 100

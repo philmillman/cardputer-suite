@@ -1,0 +1,18 @@
+# Ready-made LFO setups for Chase Bliss Onward. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+channel = 2   # the pedal's default
+
+setup = Size breathing
+lfo: cc = Size, shape = sine, period = 4 bars, low = 20, high = 110
+
+setup = Glitchy errors
+lfo: cc = Error, shape = s&h, period = 1/8, low = 0, high = 100
+lfo: cc = Texture, shape = triangle, period = 2 bars, low = 30, high = 90
+
+setup = Filter drift
+lfo: cc = Filter, shape = sine, period = 4 bars, low = 30, high = 110
+lfo: cc = Octave, shape = smooth, period = 8 bars, low = 0, high = 90
+
+setup = Sustain on each note
+env: cc = Sustain, trigger = note, attack = 0, decay = 1/4, sustain = 50, release = 1/2

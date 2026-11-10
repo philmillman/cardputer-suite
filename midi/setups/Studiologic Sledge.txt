@@ -1,0 +1,12 @@
+# Ready-made LFO setups for Studiologic Sledge. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Filter sweep
+lfo: cc = Filter cutoff, shape = sine, period = 4 bars, low = 20, high = 110
+lfo: cc = Filter resonance, shape = triangle, period = 8 bars, low = 10, high = 70
+
+setup = Pulse width wobble
+lfo: cc = OSC 1 wave/PW, shape = sine, period = 2 bars, low = 20, high = 100
+
+setup = Drive swell
+lfo: cc = Filter drive, shape = triangle, period = 4 bars, low = 0, high = 90

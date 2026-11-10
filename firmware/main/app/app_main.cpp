@@ -21,6 +21,7 @@
 #include "synth/dsp_tables.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
+#include "ui/device_store.h"
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
 #include "ui/lfo_screens.h"
@@ -59,8 +60,11 @@ ui::PatternsScreen gPatternsPage(app::seqMode());
 ui::StepsScreen gStepsPage(app::seqMode());
 ui::TrackScreen gTrackPage(app::seqMode());
 ui::ProjectScreen gProjectPage(app::seqMode());
-ui::LfoSlotsScreen gLfoSlotsPage(app::lfoMode());
-ui::LfoEditScreen gLfoEditPage(app::lfoMode());
+ui::LfoPickerScreen gLfoPicker(app::lfoMode());
+// Device charts and setups from /midi on the SD card, for LFO mode.
+ui::FolderDeviceStore gDevices;
+ui::LfoSlotsScreen gLfoSlotsPage(app::lfoMode(), gLfoPicker);
+ui::LfoEditScreen gLfoEditPage(app::lfoMode(), gLfoPicker);
 ui::LfoScopeScreen gLfoScopePage(app::lfoMode());
 ui::LfoClockScreen gLfoClockPage(app::lfoMode());
 ui::SystemScreen gSystemPage;
@@ -340,6 +344,24 @@ extern "C" void app_main(void) {
       std::snprintf(message, sizeof(message), "Profile %s", error);
       gSplash.addMessage(message);
       render();
+    }
+    // Only LFO mode uses the device charts so far. They come after the text profiles, so
+    // a sequencer project's profile numbers never see them.
+    if (gSettings.mode == ui::Mode::Lfo) {
+      setStage("devices");
+      const int devices = gDevices.scan("/sd/midi");
+      for (int i = 0; i < devices; ++i) {
+        if (!ui::profiles().addDevice(gDevices.deviceName(i), i)) break;
+      }
+      const int problems = gDevices.check(error, sizeof(error));
+      ESP_LOGI(kTag, "found %d device charts, %d with problems", devices, problems);
+      if (problems) {
+        char message[64];
+        std::snprintf(message, sizeof(message), "MIDI %s", error);
+        gSplash.addMessage(message);
+        render();
+      }
+      app::lfoMode().setDeviceStore(&gDevices);
     }
   }
   gSystem.applySettings();

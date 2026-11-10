@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include <vector>
 
 #include "seq/project_io.h"
+#include "ui/device_store.h"
 #include "ui/profiles.h"
 
 namespace ui {
@@ -15,7 +17,7 @@ constexpr int kWholeNote = seq::kPpqn * 4;
 constexpr int kLfoPeriods[] = {24, 32, 48, 64, 96, 192, 384, 768, 1536, 3072, 6144};
 constexpr int kEnvTimes[] = {0, 6, 12, 24, 48, 96, 192, 384, 768, 1536};
 constexpr uint8_t kNoValue = 0xFF;
-constexpr uint8_t kVersion = 1;
+constexpr uint8_t kVersion = 2;  // 1 saved profile indexes, 2 saves name hashes
 
 template <int N>
 int stepThrough(const int (&values)[N], int ticks, int direction) {
@@ -94,6 +96,7 @@ void LfoMode::begin() {
     if (!loaded) defaults();
   }
   apply();
+  refreshSlots();
   // LFOs only move while the transport runs, so the internal clock starts straight away.
   if (!project_.externalClock) togglePlay();
   dirty_ = false;
@@ -108,13 +111,63 @@ void LfoMode::apply() {
 
 void LfoMode::setSlot(int slot) { slot_ = std::clamp(slot, 0, kLfoSlots - 1); }
 
-void LfoMode::setProfile(int slot, int profile) {
+void LfoMode::setProfile(int slot, int profile, bool takeChannel) {
+  {
+    Lock lock(*this);
+    settings_.slotProfile[slot] = static_cast<uint8_t>(profile);
+    const int channel = profiles().at(profile).channel;
+    if (takeChannel && channel >= 0) mod(slot).channel = static_cast<int8_t>(channel);
+    settingsDirty_ = true;
+    dirty_ = true;
+  }
+  refreshSlot(slot);
+}
+
+void LfoMode::setCc(int slot, uint8_t cc) {
+  {
+    Lock lock(*this);
+    mod(slot).cc = cc;
+    dirty_ = true;
+  }
+  refreshSlot(slot);
+}
+
+const DeviceMap* LfoMode::deviceMap(int profile) {
+  const int device = profiles().device(profile);
+  if (device < 0 || !store_) return nullptr;
+  if (device == mapDevice_ && map_) return map_.get();
+  if (!map_) map_.reset(new (std::nothrow) DeviceMap);
+  if (!map_) return nullptr;
+  mapDevice_ = device;
+  if (!store_->readDevice(device, *map_)) map_->clear();
+  return map_->count() > 0 ? map_.get() : nullptr;
+}
+
+const DeviceCc* LfoMode::deviceCc(int slot) {
+  const DeviceMap* map = deviceMap(profile(slot));
+  return map ? map->find(mod(slot).cc) : nullptr;
+}
+
+void LfoMode::refreshSlot(int slot) {
+  const int p = profile(slot);
+  const DeviceMap* map = deviceMap(p);
+  const uint8_t cc = mod(slot).cc;
+  bool block = false;
+  if (map) {
+    block = map->blocks(cc);
+    if (const DeviceCc* entry = map->find(cc)) profiles().rememberCcName(p, cc, map->name(*entry));
+  } else if (profiles().device(p) >= 0) {
+    // A device whose chart can't be read now: nothing is known to be safe, so block it
+    // rather than risk an Action.
+    block = true;
+  }
   Lock lock(*this);
-  settings_.slotProfile[slot] = static_cast<uint8_t>(profile);
-  const int channel = profiles().at(profile).channel;
-  if (channel >= 0) mod(slot).channel = static_cast<int8_t>(channel);
-  settingsDirty_ = true;
-  dirty_ = true;
+  blocked_[slot] = block;
+}
+
+void LfoMode::refreshSlots() {
+  // deviceMap() keeps the last chart, so runs of slots on one device read it once.
+  for (int s = 0; s < kLfoSlots; ++s) refreshSlot(s);
 }
 
 void LfoMode::resetSlots() {
@@ -130,6 +183,7 @@ void LfoMode::resetSlots() {
     if (wasPlaying) sequencer_.start();
   }
   for (uint8_t& p : settings_.slotProfile) p = 0;
+  for (bool& b : blocked_) b = false;
   std::memset(history_, kNoValue, sizeof(history_));
   settingsDirty_ = true;
   dirty_ = true;
@@ -188,6 +242,14 @@ void LfoMode::setFastOutput(bool on) {
 }
 
 bool LfoMode::shouldSend(const midi::Event& e) const {
+  if (e.type() == midi::kControlChange) {
+    for (int s = 0; s < kLfoSlots; ++s) {
+      if (!blocked_[s]) continue;
+      const seq::CcMod& m = mod(s);
+      if (m.cc == e.d1 && (m.channel < 0 ? 0 : m.channel) == e.channel()) return false;
+    }
+    return true;
+  }
   if (!e.isRealtime()) return true;
   // Following an external clock, sending it back would loop.
   return settings_.sendClock && !project_.externalClock;
@@ -259,18 +321,33 @@ int LfoMode::encodeSettings(uint8_t* out, int size) const {
   out[2] = settings_.inputChannel;
   out[3] = settings_.sendClock ? 1 : 0;
   out[4] = settings_.fastOutput ? 1 : 0;
-  std::memcpy(out + 5, settings_.slotProfile, kLfoSlots);
+  for (int i = 0; i < kLfoSlots; ++i) {
+    const uint16_t hash = profiles().nameHash(settings_.slotProfile[i]);
+    out[5 + 2 * i] = static_cast<uint8_t>(hash & 0xFF);
+    out[6 + 2 * i] = static_cast<uint8_t>(hash >> 8);
+  }
   return kSettingsBlobSize;
 }
 
 bool LfoMode::decodeSettings(const uint8_t* data, int size) {
-  if (size < kSettingsBlobSize || data[0] != 'F' || data[1] != kVersion) return false;
+  if (size < 5 || data[0] != 'F') return false;
+  const int version = data[1];
+  if (version == 1 && size < 5 + kLfoSlots) return false;
+  if (version == 2 && size < kSettingsBlobSize) return false;
+  if (version != 1 && version != 2) return false;
   LfoSettings s;
   s.inputChannel = (data[2] < 16) ? data[2] : 0xFF;
   s.sendClock = data[3] != 0;
   s.fastOutput = data[4] != 0;
-  // Profiles past the end fall back to 0 in the library, so any index is safe to keep.
-  std::memcpy(s.slotProfile, data + 5, kLfoSlots);
+  for (int i = 0; i < kLfoSlots; ++i) {
+    if (version == 1) {
+      // Indexes: one past the end falls back to 0 in the library, so any is safe to keep.
+      s.slotProfile[i] = data[5 + i];
+    } else {
+      const auto hash = static_cast<uint16_t>(data[5 + 2 * i] | (data[6 + 2 * i] << 8));
+      s.slotProfile[i] = static_cast<uint8_t>(profiles().findHash(hash));
+    }
+  }
   settings_ = s;
   return true;
 }

@@ -9,7 +9,8 @@ Custom firmware for the M5Stack Cardputer-ADV, with three modes used one at a ti
 - **Sequencer:** 8-track polyphonic MIDI sequencer with arps, MIDI effects, step entry and
   live recording, playing the internal synth or external gear through synth profiles.
 - **LFO:** 16 LFOs and envelopes sent to CCs on external gear, free-running or synced to
-  MIDI clock, with a scope.
+  MIDI clock, with a scope. It reads CC charts and ready-made setups for 17 devices from
+  the SD card, and never sends a CC that would save, erase or reset the device.
 
 | Guitar Synth | Sequencer | LFO |
 |---|---|---|
@@ -40,6 +41,8 @@ the animation as a GIF and the sound as a WAV.
   when it's on USB with the side switch off.
 
 **Still to check:**
+- The device presets on real gear. So far only the desktop tests check them, and Pluto
+  may not respond to CCs at all.
 - DIN MIDI, USB-to-audio latency, the H4MIDI hub route, and how much power host mode
   supplies. See [docs/bringup.md](docs/bringup.md).
 - A real TriplePlay. So far the Guitar Synth has only been played from other MIDI
@@ -113,6 +116,7 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `firmware/main/bringup.cpp` | The bring-up test page |
 | `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
+| `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
 | `docs/ui.md` | The app's keys, pages, splash, battery and storage, and the board checks |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |

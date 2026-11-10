@@ -1,0 +1,12 @@
+manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage
+Woovebox,Woovebox,Filter,Cutoff,,74,,0,127,,,,,,,0-based,"Source: woovebox.com MIDI in and remote control guides, firmware 2.0; temporary, not saved",
+Woovebox,Woovebox,Filter,Filter automation,,75,,0,127,,,,,,,0-based,,0-63: Automation applied; 64-127: Automation negated
+Woovebox,Woovebox,Remote control,Sustain and remote mode,,64,,0,127,,,,,,,0-based,Also turns remote control mode on,0-127: Sustain and remote mode
+Woovebox,Woovebox,Remote control,Remote mode latch,,80,,0,127,,,,,,,0-based,,0-127: Remote mode latch
+Woovebox,Woovebox,Remote control,Play button press,,81,,0,127,,,,,,,0-based,,0-127: Press
+Woovebox,Woovebox,Remote control,Write button press,,82,,0,127,,,,,,,0-based,,0-127: Press
+Woovebox,Woovebox,Remote control,Value knob press,,83,,0,127,,,,,,,0-based,,0-127: Press
+Woovebox,Woovebox,Remote control,Value knob right,,84,,0,127,,,,,,,0-based,,0-127: Step
+Woovebox,Woovebox,Remote control,Value knob left,,85,,0,127,,,,,,,0-based,,0-127: Step
+Woovebox,Woovebox,Remote control,Value increment,,96,,0,127,,,,,,,0-based,Every message is one step,0-127: Step
+Woovebox,Woovebox,Remote control,Value decrement,,97,,0,127,,,,,,,0-based,Every message is one step,0-127: Step

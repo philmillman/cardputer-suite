@@ -1,0 +1,13 @@
+# Ready-made LFO setups for Arturia MicroFreak. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Timbre drift
+lfo: cc = Timbre, shape = sine, period = 4 bars, low = 20, high = 100
+lfo: cc = Shape, shape = triangle, period = 8 bars, low = 20, high = 100, phase = 50
+
+setup = Filter sweep
+lfo: cc = Cutoff, shape = sine, period = 2 bars, low = 20, high = 110
+lfo: cc = Resonance, shape = triangle, period = 4 bars, low = 10, high = 80
+
+setup = Wave scan
+lfo: cc = Wave, shape = smooth, period = 4 bars
