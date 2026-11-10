@@ -97,7 +97,12 @@ void drawList(Canvas& canvas, const Rect& area, const ListRow* rows, int count, 
       canvas.fillRect(rowsArea.x, y, rowsArea.w, kListRowHeight - 1, kPanelHi);
       canvas.fillRect(rowsArea.x, y, 2, kListRowHeight - 1, kAccent);
     }
-    const Rect label{rowsArea.x + 6, y, labelWidth - 6, kListRowHeight - 1};
+    // A short value leaves the label more room, so long names aren't cut for nothing.
+    int extra = row.opens ? 10 : 0;
+    if (row.bar >= 0.0f) extra += 50;
+    const int valueWidth = row.value[0] ? Canvas::textWidth(row.value, Font::Small) + 8 : 0;
+    const int roomy = std::max(labelWidth, rowsArea.w - 4 - extra - valueWidth);
+    const Rect label{rowsArea.x + 6, y, roomy - 6, kListRowHeight - 1};
     canvas.text(label, row.label, row.info ? kTextDim : (isSelected ? kWhite : kText),
                 Font::Small, Align::Left);
 

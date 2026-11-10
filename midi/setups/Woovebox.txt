@@ -1,0 +1,9 @@
+# Ready-made LFO setups for Woovebox. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+# Woovebox only takes cutoff from outside; its other CCs press buttons and are blocked.
+setup = Filter sweep
+lfo: cc = Cutoff, shape = sine, period = 4 bars, low = 20, high = 120
+
+setup = Filter pluck on each note
+env: cc = Cutoff, trigger = note, attack = 0, decay = 1/4, sustain = 20, release = 1/8, low = 20, high = 120

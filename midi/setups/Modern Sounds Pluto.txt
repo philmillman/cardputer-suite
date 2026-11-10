@@ -1,0 +1,12 @@
+# Ready-made LFO setups for Modern Sounds Pluto. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+# Pluto's manual lists these as the CCs it sends; whether it responds to them hasn't been
+# checked yet.
+setup = Spread drift
+lfo: cc = Spread, shape = sine, period = 8 bars
+lfo: cc = Width, shape = triangle, period = 4 bars, low = 20, high = 110
+
+setup = Intensity swell
+lfo: cc = Intensity, shape = sine, period = 4 bars, low = 20, high = 110
+lfo: cc = Time, shape = smooth, period = 8 bars, low = 20, high = 100

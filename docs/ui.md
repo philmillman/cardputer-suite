@@ -212,12 +212,13 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 | Page | What it does |
 |---|---|
 | 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
-| 2 Edit | The selected slot: source, synth profile, channel, CC, low and high, then the LFO or envelope settings |
+| 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO or envelope settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
 | 4 Clock | Tempo, clock source, sending clock, CC rate, which notes fire envelopes, and resetting every slot |
 | 5 System | See below |
 
-Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots.
+Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. `l` on
+Slots loads a ready-made setup; see [Device presets](#device-presets).
 
 **LFOs** run while the transport runs. On the internal clock it starts by itself, so the
 LFOs move as soon as the mode starts. **Periods** go from 1/16 to 16 bars, and envelope
@@ -238,6 +239,89 @@ second at 120 BPM, which a DIN cable handles comfortably. With all 16 moving, ea
 updates about 24 times a second. **Fast** doubles that, for USB only. Only changed values
 count, so slow LFOs barely use any.
 
+## Device presets
+
+LFO mode knows the CCs of the gear it drives from charts on the SD card, in `/midi`. This
+repo's `midi/` folder is ready to copy there, with 17 devices from Bay Mud's videos:
+
+- **Pedals:** Hologram Microcosm; Chase Bliss Onward, Lost and Found, Brothers, Brothers
+  '82 and Bad Mood.
+- **Grooveboxes:** Synthstrom Deluge, Novation Circuit Rhythm, Woovebox.
+- **Synths:** Fred's Lab Töörö, Arturia MicroFreak, Yamaha reface CP, Waldorf
+  Streichfett, Dreadbox Nymphes, Studiologic Sledge, Korg volca keys, Modern Sounds Pluto.
+
+| Folder | What it holds |
+|---|---|
+| `/midi/devices/<name>.csv` | A device's CC chart, in the [pencilresearch/midi](https://github.com/pencilresearch/midi) format. Any chart from there can be copied in unchanged, up to 32 |
+| `/midi/setups/<name>.txt` | Ready-made setups for the device with the same name, optional |
+
+**Picking.** The Edit page's **Device** row lists the text profiles and then every chart;
+Enter opens the list. On a chart, Enter on **CC** lists its CCs by section, the way the
+chart groups them, and picking one sets Low and High to its full range. `-` and `=` on the
+CC row step through the chart's CCs. A CC with a few modes is tagged `step` and one with
+two is tagged `sw`, and their Now, Low and High rows show the value's name, like
+`96 Ambient`.
+
+**Blocked CCs.** Some CCs do something once, or change a setting the device saves, so
+sweeping them would do damage: Bad Mood's CC 56 resets it to factory settings on any
+value. A CC is one of these when:
+- its chart gives one meaning for every value (`0-127: Erase`);
+- its name has save, erase, undo, copy, retrigger, overdub, stop, record, reset, factory,
+  write, exit, menu, press, tap tempo or bank select as words;
+- its notes say "Saved globally";
+- or it's 120–127, the channel mode messages.
+
+These never appear in the CC list and `-`/`=` skip them. A slot that ends up on one anyway,
+from a typed number or a profile change, shows **blocked** and sends nothing on that CC and
+channel. A slot on a chart that can't be read is blocked too.
+
+**Setups.** `l` on Slots lists the selected slot's device's setups; with no device on the
+slot, it lists the devices first. A setup fills one to four slots from the selected one on,
+stopping at slot 16, and sets them to the device. Slots in use are only replaced after a
+yes. A setups file looks like this:
+
+```
+channel = 2        # optional: the channel these slots send on
+
+setup = Slow filter swell
+lfo: cc = Cutoff, shape = sine, period = 4 bars, low = 20, high = 100
+lfo: cc = Resonance, shape = triangle, period = 8 bars, low = 10, high = 60
+
+setup = Swell on each note
+env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release = 1 bar
+```
+
+- `cc` is a name from the chart, in any case, or a number. A name the chart repeats, like
+  the Deluge's many Attacks, needs the number.
+- LFO keys are `shape` (sine, triangle, ramp, saw, square, s&h, smooth), `period`, `phase`
+  (percent) and `restart` (yes or no).
+- Envelope keys are `trigger` (note, legato, bar), `oneshot`, `attack`, `decay`, `sustain`
+  (percent) and `release`.
+- Both take `low`, `high` and `channel`. Low and high default to the CC's range on the
+  chart.
+- Lengths are written as the Edit page shows them (`1/16`, `1/8T`, `2 bars`) and snap to
+  the nearest one it offers.
+
+Up to 8 setups per file. A line that can't be used, including one aimed at a blocked CC,
+is skipped, and the splash names the file and line.
+
+**Notes on the gear.**
+- The Chase Bliss pedals listen on channel 2 by default, and their setups use it. They take
+  MIDI on a TRS jack; the original Brothers needs a Chase Bliss Midibox.
+- Brothers '82 has no official chart. Its chart is Brothers AM's, renamed to match a
+  community chart that was checked on a pedal.
+- Woovebox only takes cutoff (CC 74) from outside; its other CCs press its buttons.
+- Pluto's manual lists the CCs it sends. Whether it responds to them is unchecked.
+- On the Deluge, CCs reach whichever track MIDI Follow is following. On the Circuit
+  Rhythm, they reach the track whose channel the slot sends on.
+
+**Slots remember their device by name**, as a hash in LFO mode's settings, so adding or
+removing a chart or profile doesn't move a slot to another device. Only LFO mode loads the
+charts so far; the sequencer's tracks still use the text profiles alone.
+
+The charts are CC BY-SA 4.0, credited in `midi/LICENSE.txt`.
+`host/tools/fetch_devices.py` downloads the pencilresearch ones again, at a pinned commit.
+
 ## Synth profiles
 
 A profile names a synth's CCs, so the Track and LFO pages show `74 Cutoff` instead of
@@ -247,7 +331,7 @@ format. A file with a mistake still loads, and the splash says which file and li
 
 Profiles 0 and 1 are built in: **MIDI out**, and the internal **Synth**, which names CC 1
 Vibrato, 64 Sustain and 74 Brightness. Files load after those, in name order, up to 16
-profiles in all. Tracks and slots save the profile's number, so adding a file that sorts
+text profiles in all, and in LFO mode the device charts come after them. Tracks and slots save the profile's number, so adding a file that sorts
 before an existing one shifts the ones after it. A number with no profile falls back to
 MIDI out.
 
@@ -280,7 +364,7 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 |---|---|
 | NVS | Settings, the Guitar Synth sound, guitar setup and MIDI learn, and LFO mode's clock and input settings |
 | `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
-| microSD at `/sd` | Synth profiles in `/profiles` |
+| microSD at `/sd` | Synth profiles in `/profiles`, and device charts and setups in `/midi` |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.
@@ -336,6 +420,27 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 - `platform::Display::pushIndexed` sends the frame in strips of 8 rows, and skips strips
   that haven't changed. The UI redraws every 50ms on core 0, below the sequencer's
   priority.
+
+## Device preset checks on the board
+
+Copy `midi/` to the SD card as `/midi`, and start in LFO mode. The card's file names
+need long-name support, which this build adds; an older build only sees 8.3 names.
+
+- [ ] The splash shows no "MIDI" error, and the Edit page's Device list has all 17
+  devices after MIDI out, Synth and any text profiles.
+- [ ] On a Microcosm slot, Enter on CC lists sections with headers, and Erase, Save, Copy
+  and Tap tempo aren't there. Picking Cutoff sets Low 0 and High 127.
+- [ ] `-` and `=` on the CC row of a Bad Mood slot jump from 55 to 61, never landing on 56.
+- [ ] Type a blocked CC through a text profile, then switch the slot to Bad Mood: the slot
+  shows "blocked", and a MIDI monitor sees nothing on that CC.
+- [ ] `l` on Slots, on a Microcosm slot, lists 4 setups. Loading "Slow filter swell" fills
+  two slots, and a MIDI monitor shows CC 8 and 15 moving. Loading over them asks first.
+- [ ] With the Microcosm itself: the filter swell is audible.
+- [ ] Pluto: check whether it responds to CC 103 (Spread) at all.
+- [ ] Woovebox: CC 74 moves its cutoff over its TRS port, set to In.
+- [ ] Restart: each slot keeps its device. Then add a profile that sorts first in
+  `/profiles`, restart, and the slots still show the same devices.
+- [ ] Free heap on the Diagnostics page stays steady while opening the CC list a few times.
 
 ## Splash and battery checks on the board
 

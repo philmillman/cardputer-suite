@@ -1,0 +1,18 @@
+# Ready-made LFO setups for Synthstrom Deluge. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+# The Deluge chart repeats names (each envelope has an Attack), so these use numbers.
+# They reach whichever track MIDI Follow is following.
+setup = Filter sweep
+lfo: cc = 74, shape = sine, period = 4 bars, low = 20, high = 110
+lfo: cc = 71, shape = triangle, period = 8 bars, low = 10, high = 70
+
+setup = Crunchy wobble
+lfo: cc = 62, shape = s&h, period = 1/8, low = 0, high = 70
+lfo: cc = 19, shape = triangle, period = 2 bars, low = 0, high = 60
+
+setup = Auto-pan
+lfo: cc = 10, shape = sine, period = 1 bar, low = 20, high = 107
+
+setup = Filter pluck on each note
+env: cc = 74, trigger = note, attack = 0, decay = 1/4, sustain = 20, release = 1/8, low = 20, high = 120

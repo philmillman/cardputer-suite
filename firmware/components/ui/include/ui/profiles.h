@@ -15,9 +15,13 @@ namespace ui {
 //   44 = Resonance
 //
 // `port` is `midi` (USB and DIN, the default) or `synth` (the Cardputer's own synth).
-constexpr int kMaxProfiles = 16;  // the two built-ins included
+//
+// Device charts from /midi/devices are profiles too, added after the text ones, so they
+// don't move the indexes of the profiles above them.
+constexpr int kMaxProfiles = 48;      // the two built-ins and devices included
+constexpr int kMaxTextProfiles = 16;  // the two built-ins included
 constexpr int kBuiltInProfiles = 2;
-constexpr int kProfileNameLength = 18;
+constexpr int kProfileNameLength = 31;
 constexpr int kProfileCcNames = 24;
 constexpr int kCcNameLength = 12;
 
@@ -39,6 +43,16 @@ struct Profile {
 // 1) and is skipped, so one typo doesn't lose the rest of the file.
 bool parseProfile(const char* text, int length, Profile& out, int* errorLine = nullptr);
 
+// What the library keeps for each profile. Text profiles' CC names live in a separate
+// table; a device's are read from its chart when needed and remembered here.
+struct ProfileEntry {
+  char name[kProfileNameLength + 1] = "";
+  int8_t channel = -1;
+  ProfilePort port = ProfilePort::Midi;
+  int8_t device = -1;  // the DeviceStore index, for a device chart
+  int8_t table = -1;   // the CC name table, for a text profile
+};
+
 // The built-in profiles, then any from SD. Track::profile and LFO slots store an index into
 // this, so files are loaded in name order to keep the indexes steady.
 class ProfileLibrary {
@@ -48,15 +62,44 @@ class ProfileLibrary {
   void clearLoaded();
   // False when the library is full.
   bool add(const Profile& profile);
+  // A device chart, by its DeviceStore index. False when the library is full.
+  bool addDevice(const char* name, int device);
   int count() const { return count_; }
   // Out of range gives profile 0, so a project saved with more profiles still works.
-  const Profile& at(int index) const;
-  const char* ccName(int profile, uint8_t cc) const { return at(profile).nameFor(cc); }
+  const ProfileEntry& at(int index) const;
+  // nullptr when the profile doesn't name it (or hasn't been told the name yet).
+  const char* ccName(int profile, uint8_t cc) const;
   bool internal(int profile) const { return at(profile).port == ProfilePort::Synth; }
+  // The device index behind a profile, or -1.
+  int device(int profile) const { return at(profile).device; }
+  // The profile showing a device, or -1.
+  int profileForDevice(int device) const;
+  // Remembers a CC name from a device's chart, for ccName(). Keeps the most recent few.
+  void rememberCcName(int profile, uint8_t cc, const char* name);
+  // A 16-bit hash of a profile's name, so a saved slot can find it again after files are
+  // added or removed. Profile 0 hashes to 0.
+  uint16_t nameHash(int profile) const;
+  // The profile with that hash, or 0.
+  int findHash(uint16_t hash) const;
 
  private:
-  Profile profiles_[kMaxProfiles];
+  struct CcTable {
+    uint8_t count = 0;
+    uint8_t cc[kProfileCcNames] = {};
+    char name[kProfileCcNames][kCcNameLength + 1] = {};
+  };
+  struct Remembered {
+    int8_t profile = -1;
+    uint8_t cc = 0;
+    char name[20] = "";
+  };
+  static constexpr int kRemembered = 16;
+  ProfileEntry entries_[kMaxProfiles];
+  CcTable tables_[kMaxTextProfiles];
+  Remembered remembered_[kRemembered];
   int count_ = 0;
+  int tableCount_ = 0;
+  int rememberNext_ = 0;
 };
 
 // The library the app uses.

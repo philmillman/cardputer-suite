@@ -108,6 +108,9 @@ bool parseProfile(const char* text, int length, Profile& out, int* errorLine) {
 
 void ProfileLibrary::clearLoaded() {
   count_ = 0;
+  tableCount_ = 0;
+  rememberNext_ = 0;
+  for (Remembered& r : remembered_) r = Remembered{};
   Profile midi;
   std::snprintf(midi.name, sizeof(midi.name), "MIDI out");
   add(midi);
@@ -120,13 +123,87 @@ void ProfileLibrary::clearLoaded() {
 }
 
 bool ProfileLibrary::add(const Profile& profile) {
-  if (count_ == kMaxProfiles) return false;
-  profiles_[count_++] = profile;
+  if (count_ == kMaxProfiles || tableCount_ == kMaxTextProfiles) return false;
+  ProfileEntry& e = entries_[count_++];
+  e = ProfileEntry{};
+  std::snprintf(e.name, sizeof(e.name), "%s", profile.name);
+  e.channel = profile.channel;
+  e.port = profile.port;
+  e.table = static_cast<int8_t>(tableCount_);
+  CcTable& t = tables_[tableCount_++];
+  t.count = profile.ccCount;
+  std::memcpy(t.cc, profile.cc, sizeof(t.cc));
+  std::memcpy(t.name, profile.ccName, sizeof(t.name));
   return true;
 }
 
-const Profile& ProfileLibrary::at(int index) const {
-  return (index >= 0 && index < count_) ? profiles_[index] : profiles_[0];
+bool ProfileLibrary::addDevice(const char* name, int device) {
+  if (count_ == kMaxProfiles || device < 0 || device > 127) return false;
+  ProfileEntry& e = entries_[count_++];
+  e = ProfileEntry{};
+  std::snprintf(e.name, sizeof(e.name), "%s", name);
+  e.device = static_cast<int8_t>(device);
+  return true;
+}
+
+const ProfileEntry& ProfileLibrary::at(int index) const {
+  return (index >= 0 && index < count_) ? entries_[index] : entries_[0];
+}
+
+const char* ProfileLibrary::ccName(int profile, uint8_t cc) const {
+  const ProfileEntry& e = at(profile);
+  if (e.table >= 0) {
+    const CcTable& t = tables_[e.table];
+    for (int i = 0; i < t.count; ++i) {
+      if (t.cc[i] == cc) return t.name[i];
+    }
+    return nullptr;
+  }
+  for (const Remembered& r : remembered_) {
+    if (r.profile == profile && r.cc == cc) return r.name;
+  }
+  return nullptr;
+}
+
+int ProfileLibrary::profileForDevice(int device) const {
+  for (int i = 0; i < count_; ++i) {
+    if (entries_[i].device == device && device >= 0) return i;
+  }
+  return -1;
+}
+
+void ProfileLibrary::rememberCcName(int profile, uint8_t cc, const char* name) {
+  for (Remembered& r : remembered_) {
+    if (r.profile == profile && r.cc == cc) {
+      std::snprintf(r.name, sizeof(r.name), "%s", name);
+      return;
+    }
+  }
+  Remembered& r = remembered_[rememberNext_];
+  rememberNext_ = (rememberNext_ + 1) % kRemembered;
+  r.profile = static_cast<int8_t>(profile);
+  r.cc = cc;
+  std::snprintf(r.name, sizeof(r.name), "%s", name);
+}
+
+uint16_t ProfileLibrary::nameHash(int profile) const {
+  if (profile <= 0 || profile >= count_) return 0;
+  // FNV-1a, folded to 16 bits, never 0.
+  uint32_t h = 2166136261u;
+  for (const char* p = entries_[profile].name; *p; ++p) {
+    h ^= static_cast<uint8_t>(*p);
+    h *= 16777619u;
+  }
+  const auto folded = static_cast<uint16_t>((h >> 16) ^ (h & 0xFFFF));
+  return folded == 0 ? 1 : folded;
+}
+
+int ProfileLibrary::findHash(uint16_t hash) const {
+  if (hash == 0) return 0;
+  for (int i = 1; i < count_; ++i) {
+    if (nameHash(i) == hash) return i;
+  }
+  return 0;
 }
 
 ProfileLibrary& profiles() {

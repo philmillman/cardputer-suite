@@ -1,12 +1,16 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 
 #include "midi/event.h"
 #include "seq/project.h"
 #include "seq/sequencer.h"
+#include "ui/device_map.h"
 #include "ui/seq_mode.h"
 
 namespace ui {
+
+class DeviceStore;
 
 // LFO mode: 16 slots, each sending an LFO or an envelope to one CC on external gear. It
 // reuses the sequencer's modulators on a project with no steps: slot n is mods[n % 4] of
@@ -20,6 +24,9 @@ struct LfoSettings {
   bool fastOutput = false;      // twice the CC rate, for USB without DIN
   uint8_t slotProfile[kLfoSlots] = {};  // the profile whose CC names a slot shows
 };
+
+// Slots on a device profile check each CC against the device's chart: one that's an Action
+// there (save, erase, factory reset...) is blocked, and never sent.
 
 class LfoMode {
  public:
@@ -41,6 +48,10 @@ class LfoMode {
   seq::Project& project() { return project_; }
   seq::Sequencer& sequencer() { return sequencer_; }
 
+  // Where device charts come from. Without one, device profiles have no names or blocks.
+  void setDeviceStore(DeviceStore* store) { store_ = store; }
+  DeviceStore* deviceStore() { return store_; }
+
   // Loads the working copy, or sets up empty slots, and starts the internal clock.
   void begin();
 
@@ -52,8 +63,21 @@ class LfoMode {
   // The CC value the slot last sent, or -1.
   int value(int slot) const;
   int profile(int slot) const { return settings_.slotProfile[slot]; }
-  // Also moves the slot to the profile's channel, if it has one.
-  void setProfile(int slot, int profile);
+  // Also moves the slot to the profile's channel, if it has one and `takeChannel`.
+  void setProfile(int slot, int profile, bool takeChannel = true);
+  // Sets the slot's CC, and checks it against the slot's device.
+  void setCc(int slot, uint8_t cc);
+  // The chart behind a profile, read from the store and kept until another is needed, or
+  // nullptr for a profile that isn't a device or a chart that can't be read.
+  const DeviceMap* deviceMap(int profile);
+  // The chart entry for the slot's CC, or nullptr.
+  const DeviceCc* deviceCc(int slot);
+  // True when the slot's CC is an Action on its device, so nothing is sent.
+  bool blocked(int slot) const { return blocked_[slot]; }
+  // Checks a slot's CC against its device again, and learns its name. Call after changing
+  // a slot's CC or profile directly.
+  void refreshSlot(int slot);
+  void refreshSlots();
   void resetSlots();
   void edited() { dirty_ = true; }
 
@@ -84,7 +108,8 @@ class LfoMode {
   bool takeDirty();
   bool takeSettingsDirty();
   bool saveWorking();
-  static constexpr int kSettingsBlobSize = 5 + kLfoSlots;
+  // Each slot's profile is saved as a hash of its name, so adding a file doesn't move it.
+  static constexpr int kSettingsBlobSize = 5 + 2 * kLfoSlots;
   int encodeSettings(uint8_t* out, int size) const;
   bool decodeSettings(const uint8_t* data, int size);
 
@@ -95,6 +120,10 @@ class LfoMode {
   seq::Project& project_;
   seq::Sequencer& sequencer_;
   SeqBackend& backend_;
+  DeviceStore* store_ = nullptr;
+  std::unique_ptr<DeviceMap> map_;
+  int mapDevice_ = -1;
+  bool blocked_[kLfoSlots] = {};
   LfoSettings settings_;
   int slot_ = 0;
   bool dirty_ = false;

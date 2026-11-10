@@ -1,0 +1,20 @@
+The device charts in devices/ are licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Thirteen of them come from the pencilresearch/midi database, by Pencil Research and its
+contributors: https://github.com/pencilresearch/midi, commit
+215c64e8d3b33e0b248f62f75531b409a002ea2f (2026-11-08). They're unchanged apart from their
+file names, which put the manufacturer and device in one plain-ASCII name.
+
+Four are written for this project in the same format, and share its licence:
+  Chase Bliss Bad Mood.csv     from the Chase Bliss Bad Mood MIDI manual
+  Chase Bliss Brothers 82.csv  adapted from pencilresearch/midi's Brothers AM.csv, with
+                               names from github.com/rodmhgl/brothers-82-editor, which was
+                               checked on a pedal; Chase Bliss publishes no chart for it
+  Woovebox.csv                 from woovebox.com's MIDI in and remote control guides
+  Modern Sounds Pluto.csv      from the Pluto manual, firmware 1.5.3; these are the CCs
+                               Pluto sends, and receiving them is unconfirmed
+Each one names its source in its notes column.
+
+The setups in setups/ are written for this project.

@@ -1,0 +1,18 @@
+# Ready-made LFO setups for Chase Bliss Bad Mood. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+channel = 2   # the pedal's default
+
+setup = Wet drift
+lfo: cc = Time, shape = smooth, period = 8 bars, low = 20, high = 100
+lfo: cc = Wet modify, shape = triangle, period = 4 bars, low = 30, high = 100
+
+setup = Looper wobble
+lfo: cc = Looper modify, shape = sine, period = 2 bars, low = 40, high = 90
+
+setup = Mix swell
+lfo: cc = Mix, shape = sine, period = 4 bars, low = 30, high = 110
+lfo: cc = Length, shape = triangle, period = 8 bars, low = 20, high = 110
+
+setup = Wet on each note
+env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 30, release = 1 bar

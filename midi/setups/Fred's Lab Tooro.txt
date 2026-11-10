@@ -1,0 +1,16 @@
+# Ready-made LFO setups for Fred's Lab Tooro. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+setup = Wavetable scan
+lfo: cc = Osc 1 Table, shape = sine, period = 4 bars
+lfo: cc = Osc 2 Table, shape = triangle, period = 8 bars, phase = 50
+
+setup = Filter breathing
+lfo: cc = Filter Cutoff, shape = sine, period = 2 bars, low = 30, high = 110
+lfo: cc = Filter Resonance, shape = triangle, period = 8 bars, low = 10, high = 70
+
+setup = FM shimmer
+lfo: cc = Osc 1 FM Amount, shape = smooth, period = 2 bars, low = 0, high = 80
+
+setup = Filter pluck on each note
+env: cc = Filter Cutoff, trigger = note, attack = 0, decay = 1/4, sustain = 20, release = 1/8, low = 20, high = 120

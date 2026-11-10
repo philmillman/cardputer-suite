@@ -42,8 +42,9 @@ struct LfoRig {
   LfoMode lfo{project, sequencer, fake};
   FakeSystem system;
   App app{system};
-  LfoSlotsScreen slots{lfo};
-  LfoEditScreen edit{lfo};
+  LfoPickerScreen picker{lfo};
+  LfoSlotsScreen slots{lfo, picker};
+  LfoEditScreen edit{lfo, picker};
   LfoScopeScreen scope{lfo};
   LfoClockScreen clock{lfo};
   uint32_t now = 1000;
@@ -121,8 +122,11 @@ TEST(profile_library_built_ins) {
   CHECK(!lib.internal(kOutputMidi));
   CHECK(std::strcmp(lib.ccName(kOutputSynth, 74), "Brightness") == 0);
   CHECK(std::strcmp(lib.at(40).name, "MIDI out") == 0);  // out of range
-  for (int i = lib.count(); i < kMaxProfiles; ++i) CHECK(lib.add(Profile{}));
+  // Text profiles have their own limit, and devices fill the rest.
+  for (int i = lib.count(); i < kMaxTextProfiles; ++i) CHECK(lib.add(Profile{}));
   CHECK(!lib.add(Profile{}));
+  for (int i = lib.count(); i < kMaxProfiles; ++i) CHECK(lib.addDevice("Box", i));
+  CHECK(!lib.addDevice("Box", 99));
 }
 
 TEST(profile_format_cc) {

@@ -1,0 +1,14 @@
+# Ready-made LFO setups for Novation Circuit Rhythm. In LFO mode, press l on the Slots page to load one
+# from the selected slot on. The format is described in docs/ui.md.
+
+# Circuit Rhythm takes these on the track's own channel, so set each slot's channel to
+# the track you want.
+setup = Filter sweep
+lfo: cc = 27, shape = sine, period = 4 bars, low = 30, high = 127
+lfo: cc = 28, shape = triangle, period = 8 bars, low = 0, high = 60
+
+setup = Detuned drift
+lfo: cc = 21, shape = smooth, period = 2 bars, low = 54, high = 74
+
+setup = Distortion swell
+lfo: cc = 25, shape = triangle, period = 2 bars, low = 0, high = 80
