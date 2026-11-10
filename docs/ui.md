@@ -39,7 +39,8 @@ press `y`.
 ## Header
 
 Every page has the same header: the mode on the left, then the page's title, a dot per page,
-the USB state, and the battery at the right edge. The battery icon has three states:
+`BT` when Bluetooth MIDI is on (grey while waiting, green when connected), the USB state, and
+the battery at the right edge. The battery icon has three states:
 
 | Icon | State | System page's Battery row |
 |---|---|---|
@@ -360,6 +361,7 @@ The last page in every mode.
 | USB role | Device or host. Changing it restarts the board |
 | Connection, USB device | What's on the other end of USB |
 | USB traffic | MIDI in, and in host mode packets out and errors |
+| Bluetooth MIDI | Off, waiting, or connected. Turning it on or off restarts the board |
 | Volume | Output level, 0dB at the default. 1dB steps, or 6dB with Shift |
 | Brightness | 5 to 100% |
 | SD card | Enter runs the write and read test |
@@ -373,6 +375,29 @@ The last page in every mode.
 Volume, brightness, the startup sound, the key wait, mode and USB role are saved to NVS 2
 seconds after the last change.
 So is the Guitar Synth sound, so a learned pedal doesn't write flash on every move.
+
+## Bluetooth MIDI
+
+Off by default, since the radio costs battery and RAM. Turn it on from the Bluetooth MIDI row
+on the System page; the board restarts with it. It then advertises as **Cardputer Mud**, in
+every mode, alongside USB and DIN:
+
+- MIDI in from Bluetooth goes where USB MIDI goes: the guitar synth, or the Sequencer's
+  selected track, with external clock. The Guitar Synth monitor marks it `B`.
+- Everything the Sequencer and LFO modes send out of USB and DIN, clock included, goes out
+  over Bluetooth too, while something is connected.
+
+To connect from a Mac: Audio MIDI Setup, Window > Show MIDI Studio, the Bluetooth button,
+then Connect next to Cardputer Mud. From an iPad or iPhone, connect from the app's Bluetooth
+MIDI page (GarageBand, AUM and most others have one); it doesn't show in iOS Settings. It
+pairs without a code. Only one device at a time.
+
+Bluetooth adds a few milliseconds of latency, and clock over Bluetooth is less steady than
+over USB, so use USB or DIN for clock when something else has to stay tight.
+
+It's a peripheral only for now: the other end has to connect to the Cardputer. Connecting
+out to Bluetooth MIDI gear, such as the H4MIDI WC or a wireless keyboard, would need the
+central role and a device picker, and more RAM.
 
 ## Storage
 
@@ -491,6 +516,19 @@ first. Then pick LFO from the mode menu (Fn+`` ` ``).
 - [ ] Several fast LFOs over DIN: no stuck or late notes on other gear, at Normal rate.
 - [ ] Power off and on: the slots and settings are still there.
 - [ ] Sequencer Track page: picking the profile moves the track to its channel.
+
+## Bluetooth MIDI checks on the board
+
+- [ ] With Bluetooth off, Diagnostics' heap is about what it was before this build.
+- [ ] Turn it on: the board restarts, the splash shows Bluetooth OK, and `BT` shows grey.
+      Note the heap in Diagnostics.
+- [ ] Connect from the Mac's MIDI Studio: `BT` turns green, and the System row says
+      connected.
+- [ ] Notes from the Mac play the synth in Guitar Synth mode, with `B` in the monitor.
+- [ ] Sequencer: notes and clock reach the Mac (MIDI Monitor), and Mac notes play the
+      selected track. No underruns with six voices playing and Bluetooth connected.
+- [ ] Disconnect and reconnect from the Mac, then from an iPad.
+- [ ] Clock jitter over Bluetooth at 120 BPM, for docs/bringup.md.
 
 ## Per-track synth sound checks on the board
 

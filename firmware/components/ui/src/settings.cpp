@@ -48,6 +48,7 @@ int encodeSettings(const Settings& settings, uint8_t* out, int size) {
   // Stored as "muted", so blobs from before this setting existed, with a 0 here, play it.
   out[7] = settings.startupSound ? 0 : 1;
   out[8] = settings.waitForKey ? 1 : 0;
+  out[9] = settings.bluetooth ? 1 : 0;
   return kSettingsBlobSize;
 }
 
@@ -65,6 +66,7 @@ bool decodeSettings(const uint8_t* data, int size, Settings& out) {
   if (size > 6 && data[6] >= kMinBrightness && data[6] <= 100) out.brightness = data[6];
   if (size > 7) out.startupSound = data[7] == 0;
   if (size > 8) out.waitForKey = data[8] != 0;
+  if (size > 9) out.bluetooth = data[9] != 0;
   return true;
 }
 

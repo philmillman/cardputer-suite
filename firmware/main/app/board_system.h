@@ -31,6 +31,8 @@ class BoardSystem : public ui::SystemModel {
     changed();
   }
 
+  bool bluetooth() const override { return settings_.bluetooth; }
+  void requestBluetooth(bool on) override;
   void requestUsbRole(ui::UsbRole role) override;
   void requestMode(ui::Mode mode) override;
   void rebootToFlasher() override;
