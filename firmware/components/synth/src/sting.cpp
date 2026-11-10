@@ -11,34 +11,42 @@ constexpr float kPi = 3.14159265f;
 // The voice at one moment. Between frames, everything glides in a straight line.
 struct Frame {
   float t;      // seconds
-  float pitch;  // Hz
+  float pitch;  // the top note, Hz
+  float chord;  // 0 is E-flat major, 1 is C major
   float voice;  // loudness of the buzz, 0..1
   float f1, f2, f3;  // formants, Hz
   float b1, b2, b3;  // their bandwidths, Hz
 };
 
-// "Bay" on E4, scooping up into it, then "Mud" a fourth higher on A4, reached through the
-// hum of the M and held with vibrato.
+// The chords under the top note, in semitones below it. "Bay" is E-flat major with B-flat4
+// on top; "Mud" is C major with C5 on top. Between them, E-flat rises to E, G holds, B-flat
+// rises to C and the bass falls from E-flat to C.
+constexpr float kChordA[3] = {-3.0f, -7.0f, -19.0f};  // G4, E-flat4, E-flat3
+constexpr float kChordB[3] = {-5.0f, -8.0f, -24.0f};  // G4, E4, C3
+constexpr float kChordLevels[3] = {0.55f, 0.50f, 0.40f};
+
+// "Bay", scooping up into its chord, then "Mud", reached through the hum of the M and held
+// with vibrato.
 constexpr Frame kFrames[] = {
     // B: lips closed, a low hum behind them.
-    {0.000f, 300.0f, 0.00f, 200.0f, 900.0f, 2200.0f, 80.0f, 120.0f, 200.0f},
-    {0.040f, 305.0f, 0.18f, 200.0f, 900.0f, 2200.0f, 80.0f, 120.0f, 200.0f},
-    {0.062f, 310.0f, 0.20f, 220.0f, 1000.0f, 2250.0f, 80.0f, 120.0f, 200.0f},
+    {0.000f, 425.0f, 0.0f, 0.00f, 200.0f, 900.0f, 2200.0f, 80.0f, 120.0f, 200.0f},
+    {0.040f, 432.0f, 0.0f, 0.18f, 200.0f, 900.0f, 2200.0f, 80.0f, 120.0f, 200.0f},
+    {0.062f, 440.0f, 0.0f, 0.20f, 220.0f, 1000.0f, 2250.0f, 80.0f, 120.0f, 200.0f},
     // Lips open into "ay": e, sliding toward i.
-    {0.080f, 316.0f, 0.65f, 420.0f, 1550.0f, 2400.0f, 70.0f, 100.0f, 160.0f},
-    {0.110f, 329.6f, 1.00f, 540.0f, 1850.0f, 2500.0f, 60.0f, 90.0f, 150.0f},
-    {0.220f, 329.6f, 1.00f, 480.0f, 1980.0f, 2600.0f, 60.0f, 90.0f, 150.0f},
-    {0.300f, 329.6f, 0.90f, 400.0f, 2150.0f, 2750.0f, 60.0f, 100.0f, 160.0f},
-    // M: lips close again, and the hum carries the pitch up.
-    {0.330f, 335.0f, 0.55f, 300.0f, 1500.0f, 2400.0f, 70.0f, 200.0f, 300.0f},
-    {0.350f, 345.0f, 0.60f, 270.0f, 1000.0f, 2200.0f, 60.0f, 260.0f, 360.0f},
-    {0.420f, 432.0f, 0.65f, 270.0f, 1000.0f, 2200.0f, 60.0f, 260.0f, 360.0f},
+    {0.080f, 450.0f, 0.0f, 0.65f, 420.0f, 1550.0f, 2400.0f, 70.0f, 100.0f, 160.0f},
+    {0.110f, 466.2f, 0.0f, 1.00f, 540.0f, 1850.0f, 2500.0f, 60.0f, 90.0f, 150.0f},
+    {0.220f, 466.2f, 0.0f, 1.00f, 480.0f, 1980.0f, 2600.0f, 60.0f, 90.0f, 150.0f},
+    {0.300f, 466.2f, 0.0f, 0.90f, 400.0f, 2150.0f, 2750.0f, 60.0f, 100.0f, 160.0f},
+    // M: lips close again, and the hum carries the chord across.
+    {0.330f, 470.0f, 0.1f, 0.55f, 300.0f, 1500.0f, 2400.0f, 70.0f, 200.0f, 300.0f},
+    {0.350f, 478.0f, 0.2f, 0.60f, 270.0f, 1000.0f, 2200.0f, 60.0f, 260.0f, 360.0f},
+    {0.420f, 515.0f, 0.9f, 0.65f, 270.0f, 1000.0f, 2200.0f, 60.0f, 260.0f, 360.0f},
     // "u", as in mud, held.
-    {0.470f, 440.0f, 1.00f, 640.0f, 1190.0f, 2390.0f, 70.0f, 100.0f, 160.0f},
-    {0.900f, 440.0f, 0.88f, 640.0f, 1190.0f, 2390.0f, 70.0f, 100.0f, 160.0f},
+    {0.470f, 523.3f, 1.0f, 1.00f, 640.0f, 1190.0f, 2390.0f, 70.0f, 100.0f, 160.0f},
+    {0.900f, 523.3f, 1.0f, 0.88f, 640.0f, 1190.0f, 2390.0f, 70.0f, 100.0f, 160.0f},
     // D: the tongue moves up to the ridge behind the teeth, and the sound stops.
-    {0.960f, 440.0f, 0.55f, 420.0f, 1600.0f, 2600.0f, 70.0f, 110.0f, 170.0f},
-    {1.000f, 440.0f, 0.00f, 300.0f, 1700.0f, 2600.0f, 80.0f, 120.0f, 200.0f},
+    {0.960f, 523.3f, 1.0f, 0.55f, 420.0f, 1600.0f, 2600.0f, 70.0f, 110.0f, 170.0f},
+    {1.000f, 523.3f, 1.0f, 0.00f, 300.0f, 1700.0f, 2600.0f, 80.0f, 120.0f, 200.0f},
 };
 constexpr int kFrameCount = static_cast<int>(sizeof(kFrames) / sizeof(kFrames[0]));
 
@@ -51,9 +59,6 @@ constexpr Burst kBursts[] = {
     {1.000f, 0.014f, 0.06f, 3600.0f},
 };
 
-constexpr float kFifth = 1.5f;
-constexpr float kFifthLevel = 0.45f;
-constexpr float kSubLevel = 0.30f;   // the octave below
 constexpr float kBreath = 0.025f;
 constexpr float kVoiceGain = 0.075f;  // the formant chain has a lot of gain at its peaks
 constexpr float kReverbMix = 0.30f;
@@ -69,6 +74,7 @@ Frame frameAt(float t) {
       auto mix = [u](float x, float y) { return x + (y - x) * u; };
       return {t,
               mix(a.pitch, b.pitch),
+              mix(a.chord, b.chord),
               mix(a.voice, b.voice),
               mix(a.f1, b.f1),
               mix(a.f2, b.f2),
@@ -159,6 +165,10 @@ bool StartupSting::render(float* out) {
       formant_[0].set(f.f1, f.b1, sampleRate_);
       formant_[1].set(f.f2, f.b2, sampleRate_);
       formant_[2].set(f.f3, f.b3, sampleRate_);
+      for (int i = 0; i < 3; ++i) {
+        const float semitones = kChordA[i] + (kChordB[i] - kChordA[i]) * f.chord;
+        ratios_[i + 1] = std::exp2(semitones / 12.0f);
+      }
     }
 
     // Vibrato grows in on the held note.
@@ -167,12 +177,11 @@ bool StartupSting::render(float* out) {
     if (vibratoPhase_ >= 1.0f) vibratoPhase_ -= 1.0f;
     const float pitch = f.pitch * (1.0f + depth * std::sin(2.0f * kPi * vibratoPhase_));
 
-    // The buzz: the note, a fifth above and an octave below, all band-limited saws.
-    const float ratios[3] = {1.0f, kFifth, 0.5f};
-    const float levels[3] = {1.0f, kFifthLevel, kSubLevel};
+    // The buzz: the top note and the chord under it, all band-limited saws.
+    const float levels[4] = {1.0f, kChordLevels[0], kChordLevels[1], kChordLevels[2]};
     float buzz = 0.0f;
-    for (int i = 0; i < 3; ++i) {
-      const float dt = pitch * ratios[i] / sampleRate_;
+    for (int i = 0; i < 4; ++i) {
+      const float dt = pitch * ratios_[i] / sampleRate_;
       buzz += levels[i] * (2.0f * phase_[i] - 1.0f - polyBlep(phase_[i], dt));
       phase_[i] += dt;
       if (phase_[i] >= 1.0f) phase_[i] -= 1.0f;

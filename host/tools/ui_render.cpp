@@ -149,6 +149,15 @@ std::vector<Scenario> scenarios() {
     });
     list.back().splashMs = static_cast<uint32_t>(i * 50);
   }
+  addSplash("splash_waiting", [](ui::SplashScreen& s) {
+    s.setStatus("Guitar Synth");
+    s.setWaitForKey(true);
+  });
+  addSplash("splash_waiting_errors", [](ui::SplashScreen& s) {
+    s.setStatus("Guitar Synth");
+    s.addMessage("DIN failed: ESP_ERR_TIMEOUT");
+    s.setWaitForKey(true);
+  });
   addSplash("splash_errors", [](ui::SplashScreen& s) {
     s.setStatus("Starting Guitar Synth");
     s.addMessage("Restarted by crash, last stage: audio", ui::kBad);
@@ -306,6 +315,13 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_clock", "fn+4", rig);
   add("system", Mode::GuitarSynth, "fn+7");
   add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
+  // Scrolled down to the Battery row, charging and low.
+  add("system_battery_charging", Mode::GuitarSynth,
+      "fn+7 down down down down down down down down down down down", [](FakeSystem& f) {
+        f.s.batteryCharging = true;
+        f.s.batteryPercent = 12;
+        f.s.batteryMv = 3610;
+      });
   add("system_host_minichord", Mode::GuitarSynth, "fn+7",
       [](FakeSystem& f) { f.useHost(true, true); });
   add("system_host_not_midi", Mode::GuitarSynth, "fn+7",

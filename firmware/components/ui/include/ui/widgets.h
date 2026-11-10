@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "ui/battery.h"
 #include "ui/canvas.h"
 #include "ui/keys.h"
 #include "ui/theme.h"
@@ -27,6 +28,13 @@ void drawBar(Canvas& canvas, const Rect& r, float fraction, uint8_t fill, uint8_
 
 // A box with a title strip, for dialogs and grouped info.
 void drawPanel(Canvas& canvas, const Rect& r, const char* title, uint8_t titleColor);
+
+// Green, then amber below 40%, then red below 15%.
+uint8_t batteryColor(int percent);
+// A battery icon filled to `percent`, with the number to its left, ending at `right` and
+// centred on `centerY`. While charging, a lightning bolt inside it instead, and no number.
+// Returns the width it took.
+int drawBattery(Canvas& canvas, int right, int centerY, int percent, bool charging);
 
 // Moves a selection through a list, skipping info rows. Returns true if the key was used.
 bool moveSelection(const KeyAction& key, const ListRow* rows, int count, int& selected);

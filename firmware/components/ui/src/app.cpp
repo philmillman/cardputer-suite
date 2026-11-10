@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "ui/theme.h"
+#include "ui/widgets.h"
 
 namespace ui {
 namespace {
@@ -77,7 +78,17 @@ void App::handleKey(const RawKey& raw) {
 }
 
 void App::handleKeyInner(const RawKey& raw) {
-  if (splash_) return;
+  if (splash_) {
+    if (raw.pressed && splash_->waitingForKey()) {
+      dismissSplash();
+      swallowRelease_ = raw.key;
+    }
+    return;
+  }
+  if (!raw.pressed && swallowRelease_ && raw.key == swallowRelease_) {
+    swallowRelease_ = 0;
+    return;
+  }
   Screen* screen = top();
   if (!screen) return;
   const KeyAction key = mapKey(raw, screen->playView());
@@ -141,7 +152,13 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
   canvas.fillRect(kMargin, 2, pillW, kHeaderHeight - 5, kAccent);
   canvas.text({kMargin, 2, pillW, kHeaderHeight - 5}, mode, kBlack, Font::Small, Align::Center);
 
-  // USB state at the right edge.
+  // The battery at the right edge, then the USB state.
+  int right = Canvas::kWidth - kMargin;
+  if (status_.batteryPercent >= 0) {
+    right -= drawBattery(canvas, right, (kHeaderHeight - 1) / 2, status_.batteryPercent,
+                         status_.batteryCharging) +
+             6;
+  }
   const char* usb = "USB";
   uint8_t usbColor = kTextDim;
   if (status_.usbRole == UsbRole::Host) {
@@ -155,7 +172,6 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
     usbColor = kGood;
   }
   const int usbW = Canvas::textWidth(usb, Font::Small);
-  int right = Canvas::kWidth - kMargin;
   canvas.text({right - usbW, 0, usbW, kHeaderHeight - 1}, usb, usbColor, Font::Small,
               Align::Right);
   right -= usbW + 8;

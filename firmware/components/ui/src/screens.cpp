@@ -380,6 +380,28 @@ void SystemScreen::build(App& app, ListRow* rows) {
   copyText(sound.value, sizeof(sound.value), system.startupSound() ? "On" : "Off");
   sound.valueColor = system.startupSound() ? kText : kTextDim;
 
+  ListRow& wait = rows[kWaitForKey];
+  wait.label = "Press any key";
+  copyText(wait.value, sizeof(wait.value), system.waitForKey() ? "On" : "Off");
+  wait.valueColor = system.waitForKey() ? kText : kTextDim;
+
+  ListRow& battery = rows[kBattery];
+  battery.label = "Battery";
+  battery.info = true;
+  if (s.batteryPercent >= 0 && s.batteryCharging) {
+    // The charge current lifts the voltage, so no percentage while charging.
+    std::snprintf(battery.value, sizeof(battery.value), "charging  %d.%02dV",
+                  s.batteryMv / 1000, (s.batteryMv % 1000) / 10);
+    battery.valueColor = kWarn;
+  } else if (s.batteryPercent >= 0) {
+    std::snprintf(battery.value, sizeof(battery.value), "%d%%  %d.%02dV", s.batteryPercent,
+                  s.batteryMv / 1000, (s.batteryMv % 1000) / 10);
+    battery.valueColor = batteryColor(s.batteryPercent);
+  } else {
+    copyText(battery.value, sizeof(battery.value), "-");
+    battery.valueColor = kTextDim;
+  }
+
   ListRow& version = rows[kVersion];
   version.label = "Firmware";
   copyText(version.value, sizeof(version.value), kFirmwareVersion);
@@ -403,6 +425,9 @@ void SystemScreen::change(App& app, int direction, bool big) {
     }
     case kStartupSound:
       system.setStartupSound(!system.startupSound());
+      break;
+    case kWaitForKey:
+      system.setWaitForKey(!system.waitForKey());
       break;
     case kUsbRole: {
       const bool host = app.status().usbRole == UsbRole::Host;
@@ -440,6 +465,7 @@ bool SystemScreen::onKey(const KeyAction& key, App& app) {
       app.confirm("Restart into the flasher?", this, kConfirmFlasher);
       break;
     case kStartupSound:
+    case kWaitForKey:
       change(app, 1, false);
       break;
     default:

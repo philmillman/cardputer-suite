@@ -118,7 +118,13 @@ void drawLogo(Canvas& canvas, float cx, float cy, float scale) {
 
 void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   canvas.fillRect(body, kBlack);
-  const float t = static_cast<float>(app.now() - startMs_);
+  // Signed, since the screen is up before the animation starts.
+  const int32_t elapsed = static_cast<int32_t>(app.now() - startMs_);
+  if (elapsed < 0) {
+    drawMessages(canvas, body);
+    return;
+  }
+  const float t = static_cast<float>(elapsed);
   const float open = lidOpen(t);
 
   // The logo flies from inside the skull, arcing up and over to its place on the left.
@@ -153,17 +159,38 @@ void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   drawLid(canvas, open);
 
   // Start-up text underneath: errors if there are any, otherwise the status and hint.
+  // Once it's waiting, a prompt that pulses slowly, above any errors.
+  const bool pulse = waitForKey_ && (app.now() / 600) % 2 == 0;
+  const uint8_t promptColor = pulse ? kMintLight : kMint;
   if (count_ > 0) {
-    const int top = body.bottom() - count_ * 10 - 2;
-    canvas.fillRect(body.x, top - 2, body.w, body.bottom() - top + 2, kBlack);
-    for (int i = 0; i < count_; ++i) {
-      canvas.text({body.x + kMargin, top + i * 10, body.w - 2 * kMargin, 10}, messages_[i],
-                  colors_[i], Font::Small, Align::Center);
+    const int top = drawMessages(canvas, body);
+    if (waitForKey_) {
+      canvas.fillRect(body.x, top - 13, body.w, 11, kBlack);
+      canvas.text({body.x, top - 12, body.w, 10}, "Press any key", promptColor, Font::Small,
+                  Align::Center);
     }
+    return;
+  }
+  if (waitForKey_) {
+    canvas.text({body.x, kGround + 6, body.w, 10}, status_, kTextDim, Font::Small,
+                Align::Center);
+    canvas.text({body.x, kGround + 17, body.w, 10}, "Press any key", promptColor, Font::Small,
+                Align::Center);
     return;
   }
   canvas.text({body.x, kGround + 6, body.w, 10}, status_, kTextDim, Font::Small, Align::Center);
   canvas.text({body.x, kGround + 17, body.w, 10}, hint_, kLine, Font::Small, Align::Center);
+}
+
+int SplashScreen::drawMessages(Canvas& canvas, const Rect& body) {
+  const int top = body.bottom() - count_ * 10 - 2;
+  if (count_ == 0) return top;
+  canvas.fillRect(body.x, top - 2, body.w, body.bottom() - top + 2, kBlack);
+  for (int i = 0; i < count_; ++i) {
+    canvas.text({body.x + kMargin, top + i * 10, body.w - 2 * kMargin, 10}, messages_[i],
+                colors_[i], Font::Small, Align::Center);
+  }
+  return top;
 }
 
 }  // namespace ui

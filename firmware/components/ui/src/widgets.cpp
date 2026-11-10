@@ -1,8 +1,56 @@
 #include "ui/widgets.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace ui {
+
+uint8_t batteryColor(int percent) {
+  if (percent < 15) return kBad;
+  if (percent < 40) return kWarn;
+  return kGood;
+}
+
+int drawBattery(Canvas& canvas, int right, int centerY, int percent, bool charging) {
+  constexpr int kBodyW = 15;
+  constexpr int kBodyH = 8;
+  constexpr int kNubW = 2;
+  const int bodyX = right - kNubW - kBodyW;
+  const int bodyY = centerY - kBodyH / 2;
+  canvas.rect({bodyX, bodyY, kBodyW, kBodyH}, kTextDim);
+  canvas.fillRect(bodyX + kBodyW, bodyY + 2, kNubW, kBodyH - 4, kTextDim);
+
+  if (charging) {
+    // The charge current lifts the voltage, so the level would read nearly full. Show a
+    // lightning bolt inside the icon instead, and no number.
+    static constexpr const char* kBolt[] = {"...##..", "..##...", ".#####.",
+                                            "...##..", "..##...", ".##...."};
+    constexpr int kBoltW = 7;
+    constexpr int kBoltH = 6;
+    const int boltX = bodyX + (kBodyW - kBoltW) / 2;
+    const int boltY = bodyY + 1;
+    for (int y = 0; y < kBoltH; ++y) {
+      for (int x = 0; x < kBoltW; ++x) {
+        if (kBolt[y][x] == '#') canvas.pixel(boltX + x, boltY + y, kWarn);
+      }
+    }
+    return right - bodyX;
+  }
+
+  percent = std::min(100, std::max(0, percent));
+  // At least a sliver while there's any charge, so a low battery doesn't look empty.
+  const int inner = kBodyW - 4;
+  const int fill = percent > 0 ? std::max(1, (inner * percent + 50) / 100) : 0;
+  canvas.fillRect(bodyX + 2, bodyY + 2, fill, kBodyH - 4, batteryColor(percent));
+
+  char text[6];
+  std::snprintf(text, sizeof(text), "%d%%", percent);
+  const int textW = Canvas::textWidth(text, Font::Small);
+  const int textX = bodyX - 3 - textW;
+  canvas.text({textX, centerY - 4, textW, 9}, text, percent < 15 ? kBad : kText, Font::Small,
+              Align::Left);
+  return right - textX;
+}
 
 void drawBar(Canvas& canvas, const Rect& r, float fraction, uint8_t fill, uint8_t track) {
   fraction = std::min(1.0f, std::max(0.0f, fraction));
@@ -25,6 +73,11 @@ void drawList(Canvas& canvas, const Rect& area, const ListRow* rows, int count, 
   const int visible = std::max(1, area.h / kListRowHeight);
   if (selected < scroll) scroll = selected;
   if (selected >= scroll + visible) scroll = selected - visible + 1;
+  // Info rows after the last selectable one can't be reached by moving, so show them
+  // once the selection gets there.
+  bool onlyInfoAfter = true;
+  for (int i = selected + 1; i < count; ++i) onlyInfoAfter &= rows[i].info;
+  if (onlyInfoAfter) scroll = std::max(scroll, std::min(selected, count - visible));
   scroll = std::max(0, std::min(scroll, std::max(0, count - visible)));
 
   // Room on the right for the scroll mark when the list doesn't fit.

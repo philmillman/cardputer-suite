@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform/din_midi.h"
+#include "platform/battery.h"
 #include "platform/display.h"
 #include "platform/keyboard.h"
 #include "platform/sd_card.h"
@@ -31,10 +32,12 @@
 namespace {
 
 constexpr const char* kTag = "app";
-// The splash stays up at least this long: the animation and a moment on the final frame.
-// The escape key has the first part of it.
+// A moment of black screen before the animation and its sound start.
+constexpr uint32_t kStartPauseMs = 600;
+// The splash stays up at least this long after the pause: the animation and a moment on
+// the final frame. The escape key has the first part of it.
 constexpr uint32_t kSplashMinMs = ui::SplashScreen::kAnimationMs + 300;
-constexpr uint32_t kEscapeWindowMs = 1200;
+constexpr uint32_t kEscapeWindowMs = kStartPauseMs + 1200;
 constexpr uint32_t kFrameMs = 50;
 
 platform::Display gDisplay;
@@ -267,7 +270,8 @@ extern "C" void app_main(void) {
   std::snprintf(line, sizeof(line), "Starting %s", ui::modeName(gSettings.mode));
   gSplash.setStatus(line);
   gSplash.setHint("Hold ` for modes and USB device");
-  gSplash.setStart(bootMs);
+  const uint32_t splashStartMs = bootMs + kStartPauseMs;
+  gSplash.setStart(splashStartMs);
   gApp.showSplash(&gSplash);
   render();
 
@@ -291,7 +295,7 @@ extern "C" void app_main(void) {
   if (audioErr == ESP_OK) {
     app::audio().setVolumeRegister(gSettings.volume);
     // "Bay" as the logo pops out of the skull.
-    if (gSettings.startupSound) app::playStartupSound(bootMs + 450);
+    if (gSettings.startupSound) app::playStartupSound(splashStartMs + 450);
   }
 
   setStage("keyboard");
@@ -321,6 +325,8 @@ extern "C" void app_main(void) {
   report("DIN", platform::dinMidiBegin(app::onDinMidi, nullptr));
   setStage("data");
   report("Flash storage", app::dataBegin());
+  setStage("battery");
+  report("Battery", platform::batteryBegin());
   setStage("sd");
   const bool sd = platform::sdMount() == ESP_OK;
   gSystem.setSdStatus(sd ? "mounted" : "no card");
@@ -352,13 +358,23 @@ extern "C" void app_main(void) {
   }
   addPages(gSettings.mode);
 
-  // Errors stay readable for a while; a clean start only waits out the minimum.
-  const uint32_t splashMs = gSplash.messageCount() > (escape ? 1 : 0) ? 4000 : kSplashMinMs;
-  while (nowMs() - bootMs < splashMs) {
+  // Errors stay readable for a while; a clean start only waits out the minimum. Waiting
+  // for a key leaves them up as long as needed, so it only waits out the animation. The
+  // escape key already said where to go, so that doesn't wait.
+  const bool waitForKey = gSettings.waitForKey && !escape;
+  const bool errors = gSplash.messageCount() > (escape ? 1 : 0);
+  const uint32_t splashMs = errors && !waitForKey ? 4000 : kSplashMinMs;
+  while (static_cast<int32_t>(nowMs() - splashStartMs) < static_cast<int32_t>(splashMs)) {
     render();
     vTaskDelay(pdMS_TO_TICKS(30));
   }
-  gApp.dismissSplash();
+  if (waitForKey) {
+    // The main loop runs underneath, and the next key press dismisses the splash.
+    gSplash.setStatus(ui::modeName(gSettings.mode));
+    gSplash.setWaitForKey(true);
+  } else {
+    gApp.dismissSplash();
+  }
   if (escape) gApp.openModeMenu();
 
   setStage("running");

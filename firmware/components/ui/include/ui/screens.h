@@ -22,8 +22,12 @@ class SplashScreen : public Screen {
   const char* title() const override { return ""; }
   void draw(Canvas& canvas, const Rect& body, App& app) override;
 
-  // When the animation starts, in App::now() time.
+  // When the animation starts, in App::now() time. Before that the screen stays black.
   void setStart(uint32_t ms) { startMs_ = ms; }
+  // Shows "Press any key" in place of the status and hint; the next key press dismisses
+  // the splash.
+  void setWaitForKey(bool wait) { waitForKey_ = wait; }
+  bool waitingForKey() const { return waitForKey_; }
   void setStatus(const char* text);
   void setHint(const char* text);
   // Driver failures and the reason for the last restart. The oldest drops off when full.
@@ -31,12 +35,16 @@ class SplashScreen : public Screen {
   int messageCount() const { return count_; }
 
  private:
+  // Returns the top of the message block.
+  int drawMessages(Canvas& canvas, const Rect& body);
+
   char status_[40] = "";
   char hint_[40] = "";
   char messages_[kMaxMessages][40] = {};
   uint8_t colors_[kMaxMessages] = {};
   int count_ = 0;
   uint32_t startMs_ = 0;
+  bool waitForKey_ = false;
 };
 
 // Yes or no, over the screen that asked. No is selected first, so a stray Enter is safe.
@@ -140,6 +148,8 @@ class SystemScreen : public Screen {
     kDiagnostics,
     kFlasher,
     kStartupSound,
+    kWaitForKey,
+    kBattery,
     kVersion,
     kRowCount,
   };

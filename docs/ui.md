@@ -36,24 +36,52 @@ engines take up memory.
 Dialogs start on **No**, so a stray Enter does nothing. Left and right switch to Yes, or
 press `y`.
 
+## Header
+
+Every page has the same header: the mode on the left, then the page's title, a dot per page,
+the USB state, and the battery at the right edge. The battery shows its charge as a number
+and as the icon's fill: green, amber below 40% and red below 15%. While it's charging, a
+yellow lightning bolt fills the icon instead, with no number: the charge current lifts the
+voltage, so the level would read nearly full. It's read from GPIO10 through a 2:1 divider once a
+second, smoothed, and turned into a percentage with a LiPo discharge curve.
+
+The Cardputer-ADV has no charge-status line, so charging is worked out by
+`ui::BatteryMonitor`:
+- **A computer:** a host that has set the board up as a USB device means USB power, so the
+  bolt shows for as long as it's connected.
+- **A charger:** plugging one in lifts the battery's voltage by tens of millivolts at once,
+  and unplugging drops it back. A step of 35mV or more, on two readings in a row, turns
+  the bolt on or off.
+
+A wall charger already plugged in at power-on isn't noticed until it's unplugged and
+plugged back in, and the bolt stays on after the battery is full until it's unplugged.
+
 ## Starting up
 
 ![The startup animation](images/splash.gif)
 
-While the drivers start, the red skull's lid cracks open, and the Bay Mud logo rises out
-and lands beside it. Then the lid drops shut. That takes 1.4 seconds, and the splash stays
-up 0.3 seconds more. A driver that fails, or a crash on the last run, is listed along the
-bottom instead of the status, and the splash then stays up for 4 seconds.
+The screen stays black for 0.6 seconds first. Then, while the drivers start, the red
+skull's lid cracks open, and the Bay Mud logo rises out and lands beside it. Then the lid
+drops shut. That takes 1.4 seconds, and the splash stays up 0.3 seconds more.
 
-**The startup sound** is a synthesized voice singing "Bay Mud" to an original tune: "Bay"
-on E4 as the logo pops out of the skull, then "Mud" a fourth higher, held with vibrato as
-it lands. It's a formant synthesizer in `synth/sting.h`: a buzz at the note, a fifth above
-and an octave below, shaped by four resonators that glide like a vocal tract between B,
-"ay", M, "u" and D, with a short reverb. It plays at the current volume, and the System
+**Press any key** then shows under the logo, and the splash waits for a key. That key only
+dismisses the splash; it doesn't reach the page underneath. The engines are already
+running, so MIDI plays meanwhile. "Press any key" on the System page turns the wait
+off, and the splash then closes by itself.
+
+A driver that fails, or a crash on the last run, is listed along the bottom instead of the
+status. With the wait off, the splash then stays up for 4 seconds.
+
+**The startup sound** is a synthesized voice singing "Bay Mud" over two chords. "Bay" is on
+E-flat major as the logo pops out of the skull, and "Mud" on C major, held with vibrato as
+it lands. Between them, E-flat rises to E, G holds, B-flat rises to C on top, and the bass
+falls from E-flat to C. It's a formant synthesizer in `synth/sting.h`: a buzz made of the
+chord, shaped by four resonators that glide like a vocal tract between B, "ay", M, "u" and
+D, with a short reverb. It plays at the current volume, and the System
 page can turn it off. Render it with `make sting` in `host/`, to `host/out/sting.wav`;
 [images/startup-sound.wav](images/startup-sound.wav) is a copy.
 
-**Hold `` ` `` during the first 1.2 seconds** to start as a USB device and open the mode
+**Hold `` ` `` during the first 1.8 seconds** to start as a USB device and open the mode
 menu. The USB role is remembered across power-off, so this is the way back to a computer
 from host mode.
 
@@ -225,9 +253,11 @@ The last page in every mode.
 | Diagnostics | CPU, voices, underruns, heap, task stacks, last key and uptime |
 | Flash mode | Restarts into the flasher |
 | Startup sound | On or off |
+| Press any key | Whether the splash waits for a key |
+| Battery | Charge and voltage, or "charging" and the voltage |
 
-Volume, brightness, the startup sound, mode and USB role are saved to NVS 2 seconds after
-the last change.
+Volume, brightness, the startup sound, the key wait, mode and USB role are saved to NVS 2
+seconds after the last change.
 So is the Guitar Synth sound, so a learned pedal doesn't write flash on every move.
 
 ## Storage
@@ -292,6 +322,22 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 - `platform::Display::pushIndexed` sends the frame in strips of 8 rows, and skips strips
   that haven't changed. The UI redraws every 50ms on core 0, below the sequencer's
   priority.
+
+## Splash and battery checks on the board
+
+- [ ] After power-on the screen stays black for a moment before the skull opens.
+- [ ] The startup sound sings "Bay" on E-flat major and "Mud" on C major.
+- [ ] "Press any key" shows once the logo lands, and a key opens the saved mode's first
+  page without also acting on it.
+- [ ] With "Press any key" off on the System page, the next start closes the splash
+  by itself.
+- [ ] Holding `` ` `` at power-on still opens the mode menu, without waiting for a key.
+- [ ] The header shows the battery on every page, and the System page's Battery row shows
+  a voltage near 4.1V on a charged board.
+- [ ] Plug in a wall charger while running: within a few seconds the bolt replaces the
+  percentage. Unplug it: the percentage comes back. Watch the Battery row's voltage
+  meanwhile; if the step is under 35mV the threshold needs lowering.
+- [ ] Connected to a computer, the bolt shows.
 
 ## Phase 4 checks on the board
 

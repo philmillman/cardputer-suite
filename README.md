@@ -1,25 +1,51 @@
 # Bay Mud Cardputer firmware
 
+![The Bay Mud startup screen: the logo beside a red skull, and "Press any key"](docs/images/splash.png)
+
 Custom firmware for the M5Stack Cardputer-ADV, with three modes used one at a time:
 
 - **Guitar Synth:** six-voice synth played from a Fishman TriplePlay, one voice per string.
-- **Sequencer:** 8-track polyphonic MIDI sequencer with arps, MIDI effects, and LFOs and
-  envelopes that can be assigned to CCs.
-- **LFO:** LFOs and envelopes sent to CCs on external gear.
+  It has factory and user presets, macro knobs and effects, MIDI learn, and program change.
+- **Sequencer:** 8-track polyphonic MIDI sequencer with arps, MIDI effects, step entry and
+  live recording, playing the internal synth or external gear through synth profiles.
+- **LFO:** 16 LFOs and envelopes sent to CCs on external gear, free-running or synced to
+  MIDI clock, with a scope.
+
+| Guitar Synth | Sequencer | LFO |
+|---|---|---|
+| ![Perform page](docs/images/screen-synth-perform.png) | ![Patterns page](docs/images/screen-seq-patterns.png) | ![Slots page](docs/images/screen-lfo-slots.png) |
+
+The board starts in the mode used last. The mode menu (Fn+`` ` ``) switches modes, which
+restarts the board. Every mode ends with the same System page: USB role, volume,
+brightness, SD card, battery, the startup sound and the flasher.
+
+## Starting up
+
+After a moment of black screen, the red skull's lid cracks open, and the Bay Mud logo flies
+out and lands beside it, while a synthesized voice sings "Bay Mud" over E-flat major, then C
+major. Then the splash waits for any key; the System page can turn the wait and the sound
+off. Holding `` ` `` at power-on starts as a USB device and opens the mode menu, which is the
+way back to a computer from host mode. [docs/ui.md](docs/ui.md#starting-up) has the details,
+the animation as a GIF and the sound as a WAV.
 
 ## Status
 
-Milestone 1 of 7 is done: the MIDI, synth and sequencer code runs and is tested on a
-desktop.
+**Works on the board:**
+- All three modes, with presets, projects and LFO setups kept in flash, and synth profiles
+  read from the SD card.
+- The screen, keyboard, audio jack, microSD and USB MIDI in both roles. USB host mode works
+  with an H4MIDI and a minichord, and MIDI goes both ways through the H4MIDI.
+- Six voices on every preset, at a 58% peak CPU load.
+- The header shows the battery's charge on every page.
 
-Milestone 2 is mostly done: the bring-up firmware runs on a Cardputer-ADV. The screen,
-keyboard, audio jack and USB MIDI work, and six voices fit on every preset, with a 58% peak.
-USB host mode (Fn+h) works with an H4MIDI and a minichord, and MIDI works both ways through
-the H4MIDI. Still to test: microSD, DIN MIDI, USB-to-audio latency, the H4MIDI hub route,
-and how much power host mode supplies. Results are in `docs/bringup.md`.
-
-All three modes of the app work: Guitar Synth, Sequencer and LFO, with synth profiles from
-SD, and the startup animation. See `docs/ui.md`.
+**Still to check:**
+- DIN MIDI, USB-to-audio latency, the H4MIDI hub route, and how much power host mode
+  supplies. See [docs/bringup.md](docs/bringup.md).
+- A real TriplePlay. So far the Guitar Synth has only been played from other MIDI
+  controllers.
+- The charging indicator. The board has no charge-status line, so charging is inferred from
+  USB and from the step a charger puts on the battery voltage. The threshold for that step
+  is a guess until it's measured.
 
 ## Running it on a desktop
 
@@ -30,19 +56,26 @@ make test
 ```
 
 ```bash
+make ui
+```
+
+```bash
 make render
+```
+
+```bash
+make sting
 ```
 
 ```bash
 make bench
 ```
 
-```bash
-make ui
-```
-
-`make ui` saves every UI screen to `host/out/ui/` as a PNG. `make render` writes WAV files
-to `host/out/`, and `tools/analyze_wav.py` scans them for clicks and dropouts.
+`make test` runs the MIDI, synth, sequencer and UI tests. `make ui` saves every screen to
+`host/out/ui/` as a PNG, drawn by the same code as the device, including the splash
+animation a frame every 50ms. `make render` writes WAV files of the synth to `host/out/`,
+and `tools/analyze_wav.py` scans them for clicks and dropouts. `make sting` renders the
+startup sound to `host/out/sting.wav`.
 
 The TriplePlay simulator is `host/tools/tripleplay_sim.py`. Sending real MIDI with it
 needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
@@ -52,34 +85,37 @@ needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `firmware/`:
 
 ```bash
-pio run
+pio run -e app -t upload
 ```
 
-```bash
-pio run -e release
-```
+| Build | What it is |
+|---|---|
+| `app` | The default: the firmware, with USB MIDI plus a serial port for logs |
+| `app-release` | The firmware with USB MIDI only |
+| `bringup`, `diag`, `release` | The hardware test page from `docs/bringup.md` |
 
-`app` is the default build: the real firmware, with USB MIDI plus a serial port for logs.
-`app-release` is USB MIDI only. `bringup`, `diag` and `release` are the hardware test page
-from `docs/bringup.md`, which also has the flashing steps.
+To flash, press Fn+b on a running board, or switch it off and hold G0 while plugging in
+USB.
+[docs/bringup.md](docs/bringup.md#flashing) has the full steps. After adding a source file,
+run `pio run -e app -t clean` first, or the link can miss it.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `firmware/components/midi` | Parsers, USB-MIDI packets, the queue between cores |
-| `firmware/components/synth` | Voices, effects, presets, TriplePlay input handling |
-| `firmware/components/seq` | Sequencer, arps, MIDI effects, CC modulation, step storage |
-| `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD drivers |
-| `firmware/components/ui` | Screens, widgets, key handling and settings, with no hardware |
+| `firmware/components/synth` | Voices, effects, presets, macros, TriplePlay input, the startup sound |
+| `firmware/components/seq` | Sequencer, arps, MIDI effects, CC modulation, recording, project files |
+| `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD and battery drivers |
+| `firmware/components/ui` | Screens, widgets, splash art, key handling, settings and profiles, with no hardware |
 | `firmware/main/app` | The app: start-up, engines, storage |
 | `firmware/main/bringup.cpp` | The bring-up test page |
-| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator |
+| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
-| `docs/hardware.md` | Power, USB and memory findings from the schematics |
+| `docs/ui.md` | The app's keys, pages, splash, battery and storage, and the board checks |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
-| `docs/bringup.md` | What to test when the Cardputer arrives |
-| `docs/ui.md` | The app's keys, pages and storage, and the phase checks |
+| `docs/hardware.md` | Power, USB and memory findings from the schematics |
+| `docs/bringup.md` | Bring-up tests and their results |
 | `docs/addon-design.md` | Design for a cap with USB MIDI host and TRS MIDI |
 
 The `midi`, `synth`, `seq` and `ui` components don't touch hardware, so the same code runs on

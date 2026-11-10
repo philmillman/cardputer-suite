@@ -5,13 +5,12 @@
 
 namespace synth {
 
-// The startup sound: a synthesized voice singing "Bay Mud" to an original two-note tune,
-// with a short reverb tail.
+// The startup sound: a synthesized voice singing "Bay Mud" over two chords, E-flat major
+// then C major, with a short reverb tail.
 //
-// It's a formant synthesizer. A buzz at the sung pitch, plus a fifth above and an octave
-// below, goes through four resonators tuned like a vocal tract, and their frequencies
-// glide between the sounds of each syllable: B, the "ay" diphthong, M, the "u" of "mud",
-// and D. The plosives get a short burst of filtered noise.
+// It's a formant synthesizer. A buzz made of the chord, with the sung note on top, goes
+// through four resonators tuned like a vocal tract, and their frequencies glide between
+// the sounds of each syllable: B, the "ay" diphthong, M, the "u" of "mud", and D. The plosives get a short burst of filtered noise.
 //
 // About 21KB, nearly all of it reverb delay lines, so it's best created when needed and
 // freed after.
@@ -56,7 +55,8 @@ class StartupSting {
 
   float sampleRate_ = kDefaultSampleRate;
   uint32_t sample_ = 0;
-  float phase_[3] = {};
+  float phase_[4] = {};
+  float ratios_[4] = {1.0f, 1.0f, 1.0f, 1.0f};  // each chord note against the top one
   float vibratoPhase_ = 0.0f;
   float tilt_ = 0.0f;  // softens the buzz
   uint32_t rng_ = 0x2468ACEu;

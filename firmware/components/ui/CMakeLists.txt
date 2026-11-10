@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "src/app.cpp" "src/canvas.cpp" "src/guitar_screens.cpp" "src/guitar_synth.cpp"
+  SRCS "src/app.cpp" "src/battery.cpp" "src/canvas.cpp" "src/guitar_screens.cpp" "src/guitar_synth.cpp"
        "src/keys.cpp" "src/lfo_mode.cpp" "src/lfo_screens.cpp" "src/profiles.cpp"
        "src/screens.cpp" "src/seq_mode.cpp" "src/seq_screens.cpp" "src/settings.cpp" "src/splash.cpp"
        "src/theme.cpp" "src/widgets.cpp"

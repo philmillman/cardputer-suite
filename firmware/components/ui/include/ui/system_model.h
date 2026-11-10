@@ -37,6 +37,9 @@ struct SystemStatus {
 
   char sd[32] = "";       // e.g. "OK 29818MB" or "no card"
   char storage[32] = "";  // internal flash storage
+  int batteryMv = 0;         // 0 when it can't be read
+  int batteryPercent = -1;   // -1 when unknown
+  bool batteryCharging = false;
   char lastKey[12] = "-";
   uint32_t uptimeSeconds = 0;
 };
@@ -56,6 +59,8 @@ class SystemModel {
   virtual void setBrightness(uint8_t percent) = 0;
   virtual bool startupSound() const = 0;
   virtual void setStartupSound(bool on) = 0;
+  virtual bool waitForKey() const = 0;
+  virtual void setWaitForKey(bool on) = 0;
 
   // These save the choice and restart the board.
   virtual void requestUsbRole(UsbRole role) = 0;
