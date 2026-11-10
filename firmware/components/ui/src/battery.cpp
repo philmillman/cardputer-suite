@@ -31,10 +31,34 @@ void BatteryMonitor::update(int millivolts, bool usbPowered) {
     pending_ = 0;
     return;
   }
+  const bool high = millivolts > kSwitchedOffMv;
   if (smoothed_ == 0) {
+    // The first reading is believed straight away, so a board started with the switch off
+    // never shows a percentage.
+    smoothed_ = millivolts;
+    switchedOff_ = high;
+    return;
+  }
+
+  // In or out of the switched-off range, confirmed like a step.
+  if (high != switchedOff_) {
+    const int direction = high ? 1 : -1;
+    pending_ = (pending_ * direction > 0) ? pending_ + direction : direction;
+    if (std::abs(pending_) < kStepReadings) return;
+    pending_ = 0;
+    // Back to the battery's level while still powered: the switch went on, so it charges.
+    // (Unplugging with the switch off would have turned the board off.)
+    stepCharging_ = !high;
+    switchedOff_ = high;
     smoothed_ = millivolts;
     return;
   }
+  if (switchedOff_) {
+    pending_ = 0;
+    smoothed_ = millivolts;
+    return;
+  }
+
   const int delta = millivolts - smoothed_;
   if (std::abs(delta) < kStepMv) {
     pending_ = 0;
@@ -49,6 +73,13 @@ void BatteryMonitor::update(int millivolts, bool usbPowered) {
   pending_ = 0;
   stepCharging_ = direction > 0;
   smoothed_ = millivolts;
+}
+
+BatteryState BatteryMonitor::state() const {
+  if (smoothed_ <= 0) return BatteryState::Unknown;
+  if (switchedOff_) return BatteryState::SwitchedOff;
+  if (usbPowered_ || stepCharging_) return BatteryState::Charging;
+  return BatteryState::OnBattery;
 }
 
 }  // namespace ui

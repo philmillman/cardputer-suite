@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "ui/battery.h"
 #include "ui/settings.h"
 
 namespace ui {
@@ -39,7 +40,7 @@ struct SystemStatus {
   char storage[32] = "";  // internal flash storage
   int batteryMv = 0;         // 0 when it can't be read
   int batteryPercent = -1;   // -1 when unknown
-  bool batteryCharging = false;
+  BatteryState batteryState = BatteryState::Unknown;
   char lastKey[12] = "-";
   uint32_t uptimeSeconds = 0;
 };

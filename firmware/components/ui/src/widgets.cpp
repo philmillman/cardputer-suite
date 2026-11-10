@@ -11,7 +11,7 @@ uint8_t batteryColor(int percent) {
   return kGood;
 }
 
-int drawBattery(Canvas& canvas, int right, int centerY, int percent, bool charging) {
+int drawBattery(Canvas& canvas, int right, int centerY, int percent, BatteryState state) {
   constexpr int kBodyW = 15;
   constexpr int kBodyH = 8;
   constexpr int kNubW = 2;
@@ -20,18 +20,22 @@ int drawBattery(Canvas& canvas, int right, int centerY, int percent, bool chargi
   canvas.rect({bodyX, bodyY, kBodyW, kBodyH}, kTextDim);
   canvas.fillRect(bodyX + kBodyW, bodyY + 2, kNubW, kBodyH - 4, kTextDim);
 
-  if (charging) {
-    // The charge current lifts the voltage, so the level would read nearly full. Show a
-    // lightning bolt inside the icon instead, and no number.
-    static constexpr const char* kBolt[] = {"...##..", "..##...", ".#####.",
-                                            "...##..", "..##...", ".##...."};
-    constexpr int kBoltW = 7;
-    constexpr int kBoltH = 6;
-    const int boltX = bodyX + (kBodyW - kBoltW) / 2;
-    const int boltY = bodyY + 1;
-    for (int y = 0; y < kBoltH; ++y) {
-      for (int x = 0; x < kBoltW; ++x) {
-        if (kBolt[y][x] == '#') canvas.pixel(boltX + x, boltY + y, kWarn);
+  // Charging lifts the voltage, and switched off it isn't the battery's at all, so in
+  // those states a symbol fills the icon instead of the level, and there's no number.
+  static constexpr const char* kBolt[] = {"...##..", "..##...", ".#####.",
+                                          "...##..", "..##...", ".##...."};
+  static constexpr const char* kPlug[] = {"...##..", "...####", "#####..",
+                                          "#####..", "...####", "...##.."};
+  if (state == BatteryState::Charging || state == BatteryState::SwitchedOff) {
+    const bool charging = state == BatteryState::Charging;
+    const char* const* glyph = charging ? kBolt : kPlug;
+    constexpr int kGlyphW = 7;
+    constexpr int kGlyphH = 6;
+    const int glyphX = bodyX + (kBodyW - kGlyphW) / 2;
+    const int glyphY = bodyY + 1;
+    for (int y = 0; y < kGlyphH; ++y) {
+      for (int x = 0; x < kGlyphW; ++x) {
+        if (glyph[y][x] == '#') canvas.pixel(glyphX + x, glyphY + y, charging ? kWarn : kInfo);
       }
     }
     return right - bodyX;

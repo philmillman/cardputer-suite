@@ -31,10 +31,10 @@ void drawPanel(Canvas& canvas, const Rect& r, const char* title, uint8_t titleCo
 
 // Green, then amber below 40%, then red below 15%.
 uint8_t batteryColor(int percent);
-// A battery icon filled to `percent`, with the number to its left, ending at `right` and
-// centred on `centerY`. While charging, a lightning bolt inside it instead, and no number.
-// Returns the width it took.
-int drawBattery(Canvas& canvas, int right, int centerY, int percent, bool charging);
+// A battery icon ending at `right` and centred on `centerY`. On battery it's filled to
+// `percent`, with the number to its left. Charging, it holds a yellow lightning bolt, and
+// switched off a blue plug, with no number. Returns the width it took.
+int drawBattery(Canvas& canvas, int right, int centerY, int percent, BatteryState state);
 
 // Moves a selection through a list, skipping info rows. Returns true if the key was used.
 bool moveSelection(const KeyAction& key, const ListRow* rows, int count, int& selected);

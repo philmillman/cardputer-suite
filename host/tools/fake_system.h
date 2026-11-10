@@ -26,6 +26,7 @@ class FakeSystem : public ui::SystemModel {
     s.uptimeSeconds = 754;
     s.batteryMv = 3980;
     s.batteryPercent = 78;
+    s.batteryState = ui::BatteryState::OnBattery;
   }
 
   void useHost(bool attached, bool midi) {

@@ -36,16 +36,17 @@ the animation as a GIF and the sound as a WAV.
 - The screen, keyboard, audio jack, microSD and USB MIDI in both roles. USB host mode works
   with an H4MIDI and a minichord, and MIDI goes both ways through the H4MIDI.
 - Six voices on every preset, at a 58% peak CPU load.
-- The header shows the battery's charge on every page.
+- The header shows the battery on every page: its charge, a bolt while charging, or a plug
+  when it's on USB with the side switch off.
 
 **Still to check:**
 - DIN MIDI, USB-to-audio latency, the H4MIDI hub route, and how much power host mode
   supplies. See [docs/bringup.md](docs/bringup.md).
 - A real TriplePlay. So far the Guitar Synth has only been played from other MIDI
   controllers.
-- The charging indicator. The board has no charge-status line, so charging is inferred from
-  USB and from the step a charger puts on the battery voltage. The threshold for that step
-  is a guess until it's measured.
+- The battery states. The board has no charge-status line, so the header's charging bolt
+  and switched-off plug are inferred from the battery voltage and USB. The thresholds come
+  from the schematic and one charger, not measurements.
 
 ## Running it on a desktop
 

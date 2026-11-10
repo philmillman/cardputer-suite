@@ -154,9 +154,9 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
 
   // The battery at the right edge, then the USB state.
   int right = Canvas::kWidth - kMargin;
-  if (status_.batteryPercent >= 0) {
+  if (status_.batteryState != BatteryState::Unknown) {
     right -= drawBattery(canvas, right, (kHeaderHeight - 1) / 2, status_.batteryPercent,
-                         status_.batteryCharging) +
+                         status_.batteryState) +
              6;
   }
   const char* usb = "USB";
