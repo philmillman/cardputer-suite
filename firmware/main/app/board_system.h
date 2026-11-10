@@ -25,6 +25,11 @@ class BoardSystem : public ui::SystemModel {
     settings_.startupSound = on;
     changed();
   }
+  bool waitForKey() const override { return settings_.waitForKey; }
+  void setWaitForKey(bool on) override {
+    settings_.waitForKey = on;
+    changed();
+  }
 
   void requestUsbRole(ui::UsbRole role) override;
   void requestMode(ui::Mode mode) override;

@@ -8,11 +8,13 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "platform/battery.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
 #include "soc/rtc_cntl_reg.h"
 #include "storage.h"
+#include "ui/battery.h"
 
 namespace app {
 namespace {
@@ -20,6 +22,8 @@ namespace {
 constexpr uint32_t kSaveDelayMs = 2000;
 // Reading LittleFS usage walks the filesystem, so it isn't done on every redraw.
 constexpr int64_t kDataInfoIntervalUs = 5000000;
+// Once a second, for the charging step detection; the monitor smooths the number.
+constexpr int64_t kBatteryIntervalUs = 1000000;
 
 }  // namespace
 
@@ -64,6 +68,17 @@ void BoardSystem::status(ui::SystemStatus& out) const {
     dataAt = now;
   }
   std::snprintf(out.storage, sizeof(out.storage), "%s", data);
+  static ui::BatteryMonitor battery;
+  static int64_t batteryAt = -kBatteryIntervalUs;
+  if (now - batteryAt >= kBatteryIntervalUs) {
+    // Set up by a computer means it's on USB power. In host mode the board powers the
+    // other end instead.
+    battery.update(platform::batteryMillivolts(), out.usbMounted);
+    batteryAt = now;
+  }
+  out.batteryMv = battery.millivolts();
+  out.batteryPercent = battery.percent();
+  out.batteryCharging = battery.charging();
   std::snprintf(out.lastKey, sizeof(out.lastKey), "%s", lastKey_);
   out.uptimeSeconds = static_cast<uint32_t>(now / 1000000);
 }

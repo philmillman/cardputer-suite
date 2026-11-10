@@ -1,5 +1,6 @@
 #pragma once
 #include "driver/gpio.h"
+#include "hal/adc_types.h"
 
 // Cardputer-ADV pins, from M5Stack's schematic and factory firmware.
 namespace board {
@@ -29,5 +30,10 @@ constexpr gpio_num_t kSdCs = GPIO_NUM_12;
 // Grove, wired for an M5 Unit MIDI as in M5Liven.
 constexpr gpio_num_t kGroveTx = GPIO_NUM_2;
 constexpr gpio_num_t kGroveRx = GPIO_NUM_1;
+
+// The battery, through a 2:1 divider, as in M5Unified.
+constexpr gpio_num_t kBatteryAdc = GPIO_NUM_10;
+constexpr adc_channel_t kBatteryAdcChannel = ADC_CHANNEL_9;  // GPIO10 on ADC1
+constexpr int kBatteryDivider = 2;
 
 }  // namespace board

@@ -24,6 +24,8 @@ class FakeSystem : public ui::SystemModel {
     std::snprintf(s.storage, sizeof(s.storage), "12K of 1984K used");
     std::snprintf(s.lastKey, sizeof(s.lastKey), "2,5");
     s.uptimeSeconds = 754;
+    s.batteryMv = 3980;
+    s.batteryPercent = 78;
   }
 
   void useHost(bool attached, bool midi) {
@@ -48,6 +50,8 @@ class FakeSystem : public ui::SystemModel {
   void setBrightness(uint8_t percent) override { bright = percent; }
   bool startupSound() const override { return sound; }
   void setStartupSound(bool on) override { sound = on; }
+  bool waitForKey() const override { return waitKey; }
+  void setWaitForKey(bool on) override { waitKey = on; }
   void requestUsbRole(ui::UsbRole role) override {
     requestedRole = static_cast<int>(role);
   }
@@ -61,6 +65,7 @@ class FakeSystem : public ui::SystemModel {
   uint8_t vol = ui::kVolumeUnity;
   uint8_t bright = 50;
   bool sound = true;
+  bool waitKey = true;
   int requestedRole = -1;
   int requestedMode = -1;
   bool flasherRequested = false;

@@ -20,10 +20,11 @@ struct Settings {
   uint8_t volume = kVolumeUnity;
   uint8_t brightness = 50;  // percent
   bool startupSound = true;
+  bool waitForKey = true;  // the splash stays up until a key is pressed
 };
 
 constexpr int kMinBrightness = 5;
-constexpr int kSettingsBlobSize = 8;
+constexpr int kSettingsBlobSize = 9;
 
 // Returns the bytes written, or 0 if `size` is too small.
 int encodeSettings(const Settings& settings, uint8_t* out, int size);

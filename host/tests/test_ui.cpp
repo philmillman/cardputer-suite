@@ -7,6 +7,7 @@
 #include "synth/sting.h"
 #include "test.h"
 #include "ui/app.h"
+#include "ui/battery.h"
 #include "ui/canvas.h"
 #include "ui/keys.h"
 #include "ui/screens.h"
@@ -218,6 +219,168 @@ TEST(ui_app_splash_ignores_keys) {
   CHECK_EQ(r.app.page(), 1);
 }
 
+TEST(ui_app_splash_waiting_for_key_dismisses_on_any_key) {
+  Rig r;
+  SplashScreen splash;
+  r.app.showSplash(&splash);
+  r.keys("tab");
+  CHECK(r.app.splashShowing());
+  splash.setWaitForKey(true);
+  r.keys("q");
+  CHECK(!r.app.splashShowing());
+  // The key only dismissed the splash: no page change, and its release is swallowed.
+  CHECK_EQ(r.app.page(), 0);
+  RawKey release;
+  release.key = 'q';
+  release.pressed = false;
+  r.app.handleKey(release);
+  r.keys("tab");
+  CHECK_EQ(r.app.page(), 1);
+}
+
+TEST(ui_app_splash_waiting_ignores_releases) {
+  Rig r;
+  SplashScreen splash;
+  splash.setWaitForKey(true);
+  r.app.showSplash(&splash);
+  // A key still held from before, let go during the splash.
+  RawKey release;
+  release.key = '`';
+  release.pressed = false;
+  r.app.handleKey(release);
+  CHECK(r.app.splashShowing());
+}
+
+TEST(ui_app_header_shows_battery) {
+  Rig r;
+  static Canvas c;
+  r.system.s.batteryPercent = 9;
+  r.app.tick(r.now += 200);
+  r.app.draw(c);
+  // A low battery: red fill inside the icon at the right edge of the header.
+  bool red = false;
+  for (int x = 200; x < Canvas::kWidth; ++x) {
+    for (int y = 0; y < kHeaderHeight; ++y) red |= c.at(x, y) == kBad;
+  }
+  CHECK(red);
+  r.system.s.batteryPercent = -1;
+  r.app.tick(r.now += 200);
+  r.app.draw(c);
+  // Unknown: no icon, and USB takes the right edge.
+  red = false;
+  for (int x = 200; x < Canvas::kWidth; ++x) {
+    for (int y = 0; y < kHeaderHeight; ++y) red |= c.at(x, y) == kBad;
+  }
+  CHECK(!red);
+}
+
+TEST(ui_battery_percent) {
+  CHECK_EQ(batteryPercent(0), -1);
+  CHECK_EQ(batteryPercent(3000), 0);
+  CHECK_EQ(batteryPercent(3300), 0);
+  CHECK_EQ(batteryPercent(3750), 41);
+  CHECK_EQ(batteryPercent(4150), 100);
+  CHECK_EQ(batteryPercent(4400), 100);  // charging
+  // Never goes down as the voltage goes up.
+  int last = 0;
+  for (int mv = 3200; mv <= 4300; mv += 5) {
+    const int p = batteryPercent(mv);
+    CHECK(p >= last);
+    last = p;
+  }
+  CHECK(batteryColor(10) == kBad);
+  CHECK(batteryColor(30) == kWarn);
+  CHECK(batteryColor(80) == kGood);
+}
+
+TEST(ui_list_shows_trailing_info_rows) {
+  static Canvas c;
+  ListRow rows[12];
+  rows[10].info = true;
+  rows[11].info = true;
+  int scroll = 0;
+  // 6 rows fit; the last selectable row is 9, and the two info rows after it show too.
+  drawList(c, {0, 0, 200, 6 * kListRowHeight}, rows, 12, 9, scroll);
+  CHECK_EQ(scroll, 6);
+  drawList(c, {0, 0, 200, 6 * kListRowHeight}, rows, 12, 3, scroll);
+  CHECK_EQ(scroll, 3);
+}
+
+TEST(ui_battery_monitor_smooths) {
+  BatteryMonitor m;
+  CHECK_EQ(m.percent(), -1);
+  m.update(3800, false);
+  CHECK_EQ(m.millivolts(), 3800);
+  m.update(3820, false);  // noise moves it a quarter of the way
+  CHECK_EQ(m.millivolts(), 3805);
+  CHECK(!m.charging());
+  m.update(0, false);  // the reading failed
+  CHECK_EQ(m.percent(), -1);
+}
+
+TEST(ui_battery_monitor_charger_steps) {
+  BatteryMonitor m;
+  m.update(3800, false);
+  // One reading past the threshold could be noise: nothing changes yet.
+  m.update(3880, false);
+  CHECK(!m.charging());
+  CHECK_EQ(m.millivolts(), 3800);
+  m.update(3880, false);
+  CHECK(m.charging());
+  CHECK_EQ(m.millivolts(), 3880);
+  // Unplugged: the voltage drops back.
+  m.update(3805, false);
+  m.update(3805, false);
+  CHECK(!m.charging());
+  CHECK_EQ(m.percent(), batteryPercent(3805));
+}
+
+TEST(ui_app_header_charging_hides_percent) {
+  Rig r;
+  static Canvas c;
+  r.system.s.batteryPercent = 97;
+  r.app.tick(r.now += 200);
+  r.app.draw(c);
+  auto count = [&](uint8_t color, int x0, int x1) {
+    int n = 0;
+    for (int x = x0; x < x1; ++x) {
+      for (int y = 0; y < kHeaderHeight; ++y) n += c.at(x, y) == color;
+    }
+    return n;
+  };
+  CHECK(count(kText, 190, 219) > 0);  // "97%"
+  CHECK_EQ(count(kWarn, 219, Canvas::kWidth), 0);
+  r.system.s.batteryCharging = true;
+  r.app.tick(r.now += 200);
+  r.app.draw(c);
+  CHECK_EQ(count(kText, 190, 219), 0);       // no number
+  CHECK(count(kWarn, 219, Canvas::kWidth) > 0);  // the bolt, inside the icon
+  CHECK_EQ(count(kGood, 219, Canvas::kWidth), 0);  // and no fill
+}
+
+TEST(ui_battery_monitor_ignores_lone_spikes) {
+  BatteryMonitor m;
+  m.update(3800, false);
+  for (int i = 0; i < 10; ++i) {
+    m.update(i % 2 ? 3880 : 3720, false);  // alternating, never twice the same way
+    CHECK(!m.charging());
+  }
+  CHECK_EQ(m.millivolts(), 3800);
+}
+
+TEST(ui_battery_monitor_usb_power) {
+  BatteryMonitor m;
+  m.update(4000, true);
+  CHECK(m.charging());
+  m.update(4000, false);
+  CHECK(!m.charging());
+  // A drop while not charging isn't an unplug.
+  m.update(3900, false);
+  m.update(3900, false);
+  CHECK(!m.charging());
+  CHECK_EQ(m.millivolts(), 3900);
+}
+
 TEST(ui_app_confirm_defaults_to_no) {
   Rig r;
   r.keys("fn+b enter");
@@ -357,6 +520,29 @@ TEST(ui_system_startup_sound_toggles) {
   r.keys("inc");
   CHECK(r.system.sound);
   CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(ui_settings_wait_for_key) {
+  Settings in;
+  CHECK(in.waitForKey);
+  in.waitForKey = false;
+  uint8_t blob[kSettingsBlobSize];
+  encodeSettings(in, blob, sizeof(blob));
+  Settings out;
+  CHECK(decodeSettings(blob, sizeof(blob), out));
+  CHECK(!out.waitForKey);
+  // A blob from before the setting existed: on.
+  CHECK(decodeSettings(blob, 8, out));
+  CHECK(out.waitForKey);
+}
+
+TEST(ui_system_wait_for_key_toggles) {
+  Rig r;
+  r.keys("tab down down down down down down down enter");
+  CHECK(!r.system.waitKey);
+  CHECK(r.system.sound);
+  r.keys("dec");
+  CHECK(r.system.waitKey);
 }
 
 TEST(synth_sting_renders_and_ends) {

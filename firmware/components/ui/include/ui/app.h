@@ -32,8 +32,9 @@ class App {
   Screen* top();
   int stackDepth() const { return stackDepth_; }
 
-  // A splash takes the whole screen, and keys are ignored until it's dismissed.
-  void showSplash(Screen* splash) { splash_ = splash; }
+  // A splash takes the whole screen, and keys are ignored until it's dismissed, except
+  // that one waiting for a key is dismissed by the next press.
+  void showSplash(SplashScreen* splash) { splash_ = splash; }
   void dismissSplash() { splash_ = nullptr; }
   bool splashShowing() const { return splash_ != nullptr; }
 
@@ -69,7 +70,9 @@ class App {
   int page_ = 0;
   Screen* stack_[kMaxStack] = {};
   int stackDepth_ = 0;
-  Screen* splash_ = nullptr;
+  SplashScreen* splash_ = nullptr;
+  // The key that dismissed the splash, whose release mustn't reach the screen under it.
+  char swallowRelease_ = 0;
 
   ConfirmDialog dialog_;
   TextEntryDialog textEntry_;
