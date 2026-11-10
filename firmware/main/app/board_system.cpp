@@ -78,7 +78,7 @@ void BoardSystem::status(ui::SystemStatus& out) const {
   }
   out.batteryMv = battery.millivolts();
   out.batteryPercent = battery.percent();
-  out.batteryCharging = battery.charging();
+  out.batteryState = battery.state();
   std::snprintf(out.lastKey, sizeof(out.lastKey), "%s", lastKey_);
   out.uptimeSeconds = static_cast<uint32_t>(now / 1000000);
 }

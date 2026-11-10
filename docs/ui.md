@@ -39,22 +39,36 @@ press `y`.
 ## Header
 
 Every page has the same header: the mode on the left, then the page's title, a dot per page,
-the USB state, and the battery at the right edge. The battery shows its charge as a number
-and as the icon's fill: green, amber below 40% and red below 15%. While it's charging, a
-yellow lightning bolt fills the icon instead, with no number: the charge current lifts the
-voltage, so the level would read nearly full. It's read from GPIO10 through a 2:1 divider once a
-second, smoothed, and turned into a percentage with a LiPo discharge curve.
+the USB state, and the battery at the right edge. The battery icon has three states:
 
-The Cardputer-ADV has no charge-status line, so charging is worked out by
-`ui::BatteryMonitor`:
-- **A computer:** a host that has set the board up as a USB device means USB power, so the
-  bolt shows for as long as it's connected.
-- **A charger:** plugging one in lifts the battery's voltage by tens of millivolts at once,
-  and unplugging drops it back. A step of 35mV or more, on two readings in a row, turns
-  the bolt on or off.
+| Icon | State | System page's Battery row |
+|---|---|---|
+| Fill and a number: green, amber below 40%, red below 15% | On battery | Charge and voltage |
+| Yellow lightning bolt, no number | Charging: switch on, plugged in | "charging" and voltage |
+| Blue plug, no number | On USB with the side switch off: not charging | "switched off" and voltage |
 
-A wall charger already plugged in at power-on isn't noticed until it's unplugged and
-plugged back in, and the bolt stays on after the battery is full until it's unplugged.
+Only on battery does the voltage say how full it is. Charging, the charge current lifts it,
+so it would read nearly full. With the side switch off, the battery is disconnected, and
+USB powers the board through a diode, so the reading is USB's 5V less that diode. It also
+only charges with the switch on.
+
+The voltage is read from GPIO10 through a 2:1 divider once a second, smoothed, and turned
+into a percentage with a LiPo discharge curve. The board has no charge-status line, so
+`ui::BatteryMonitor` works the state out from the voltage:
+- **Switched off:** a reading over 4.3V. A LiPo cell never goes over about 4.2V, so only
+  USB power can read that high. The first reading after power-on counts straight away;
+  after that, two in a row.
+- **Charging, from a computer:** a host that has set the board up as a USB device means USB
+  power.
+- **Charging, from a charger:** plugging one in lifts the battery's voltage by tens of
+  millivolts at once, and unplugging drops it back. A step of 35mV or more, on two
+  readings in a row, turns charging on or off. Turning the switch on while plugged in drops
+  the reading from the USB level to the battery's, and that counts as charging too.
+
+A wall charger already plugged in at power-on, with the switch on, isn't noticed until it's
+unplugged and plugged back in. The bolt stays on after the battery is full, until it's
+unplugged. The 4.3V level is from the schematic, not measured; the Battery row shows the
+real voltage for checking it.
 
 ## Starting up
 
@@ -338,6 +352,8 @@ framebuffer holds palette indexes, and the display converts them as it sends.
   percentage. Unplug it: the percentage comes back. Watch the Battery row's voltage
   meanwhile; if the step is under 35mV the threshold needs lowering.
 - [ ] Connected to a computer, the bolt shows.
+- [ ] On USB with the side switch off, the plug shows, and the Battery row reads well over
+  4.3V. Switch it on while still plugged in: the bolt shows.
 
 ## Phase 4 checks on the board
 

@@ -255,6 +255,7 @@ TEST(ui_app_header_shows_battery) {
   Rig r;
   static Canvas c;
   r.system.s.batteryPercent = 9;
+  r.system.s.batteryState = BatteryState::OnBattery;
   r.app.tick(r.now += 200);
   r.app.draw(c);
   // A low battery: red fill inside the icon at the right edge of the header.
@@ -264,6 +265,7 @@ TEST(ui_app_header_shows_battery) {
   }
   CHECK(red);
   r.system.s.batteryPercent = -1;
+  r.system.s.batteryState = BatteryState::Unknown;
   r.app.tick(r.now += 200);
   r.app.draw(c);
   // Unknown: no icon, and USB takes the right edge.
@@ -350,12 +352,60 @@ TEST(ui_app_header_charging_hides_percent) {
   };
   CHECK(count(kText, 190, 219) > 0);  // "97%"
   CHECK_EQ(count(kWarn, 219, Canvas::kWidth), 0);
-  r.system.s.batteryCharging = true;
+  r.system.s.batteryState = BatteryState::Charging;
   r.app.tick(r.now += 200);
   r.app.draw(c);
   CHECK_EQ(count(kText, 190, 219), 0);       // no number
   CHECK(count(kWarn, 219, Canvas::kWidth) > 0);  // the bolt, inside the icon
   CHECK_EQ(count(kGood, 219, Canvas::kWidth), 0);  // and no fill
+  r.system.s.batteryState = BatteryState::SwitchedOff;
+  r.app.tick(r.now += 200);
+  r.app.draw(c);
+  CHECK_EQ(count(kText, 190, 219), 0);
+  CHECK(count(kInfo, 219, Canvas::kWidth) > 0);  // the plug
+  CHECK_EQ(count(kWarn, 219, Canvas::kWidth), 0);
+  CHECK_EQ(count(kGood, 219, Canvas::kWidth), 0);
+}
+
+TEST(ui_battery_monitor_switched_off) {
+  BatteryMonitor m;
+  // Started on USB with the switch off: USB's voltage through a diode, straight away.
+  m.update(4620, false);
+  CHECK(m.state() == BatteryState::SwitchedOff);
+  // Even a computer on USB doesn't make it charge with the battery disconnected.
+  m.update(4615, true);
+  CHECK(m.state() == BatteryState::SwitchedOff);
+  CHECK_EQ(m.millivolts(), 4615);
+  // Switched on while plugged in: down to the battery's level, and charging. One reading
+  // isn't enough.
+  m.update(3950, false);
+  CHECK(m.state() == BatteryState::SwitchedOff);
+  m.update(3950, false);
+  CHECK(m.state() == BatteryState::Charging);
+  CHECK_EQ(m.millivolts(), 3950);
+  // Unplugged: the charger's lift goes, and it's on the battery.
+  m.update(3880, false);
+  m.update(3880, false);
+  CHECK(m.state() == BatteryState::OnBattery);
+}
+
+TEST(ui_battery_monitor_switch_turned_off_on_usb) {
+  BatteryMonitor m;
+  m.update(4000, true);
+  CHECK(m.state() == BatteryState::Charging);
+  m.update(4600, true);
+  m.update(4600, true);
+  CHECK(m.state() == BatteryState::SwitchedOff);
+}
+
+TEST(ui_battery_monitor_full_cell_isnt_switched_off) {
+  BatteryMonitor m;
+  // A full cell at the end of charging stays under the switched-off level.
+  for (int mv = 4100; mv <= 4250; mv += 10) m.update(mv, true);
+  CHECK(m.state() == BatteryState::Charging);
+  BatteryMonitor fresh;
+  fresh.update(4190, false);
+  CHECK(fresh.state() == BatteryState::OnBattery);
 }
 
 TEST(ui_battery_monitor_ignores_lone_spikes) {

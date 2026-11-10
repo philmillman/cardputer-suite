@@ -318,9 +318,15 @@ std::vector<Scenario> scenarios() {
   // Scrolled down to the Battery row, charging and low.
   add("system_battery_charging", Mode::GuitarSynth,
       "fn+7 down down down down down down down down down down down", [](FakeSystem& f) {
-        f.s.batteryCharging = true;
+        f.s.batteryState = ui::BatteryState::Charging;
         f.s.batteryPercent = 12;
         f.s.batteryMv = 3610;
+      });
+  add("system_battery_switched_off", Mode::GuitarSynth,
+      "fn+7 down down down down down down down down down down down", [](FakeSystem& f) {
+        f.s.batteryState = ui::BatteryState::SwitchedOff;
+        f.s.batteryPercent = 100;
+        f.s.batteryMv = 4620;
       });
   add("system_host_minichord", Mode::GuitarSynth, "fn+7",
       [](FakeSystem& f) { f.useHost(true, true); });
