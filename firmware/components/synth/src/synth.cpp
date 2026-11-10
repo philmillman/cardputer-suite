@@ -30,7 +30,11 @@ void Synth::setPreset(const Preset& preset) {
 
 void Synth::updatePreset(const Preset& preset) {
   setPreset(preset);
-  for (int i = 0; i < kVoices; ++i) voices_[i].updatePatch(patchForString(i));
+  for (int i = 0; i < kVoices; ++i) {
+    // A voice playing a part keeps the part's patch.
+    if (voices_[i].active() && parts_[voices_[i].channel() & 15].used) continue;
+    voices_[i].updatePatch(patchForString(i));
+  }
 }
 
 const Patch& Synth::patchForString(int string) const {
@@ -67,7 +71,65 @@ int Synth::pickPolyVoice(uint8_t channel, uint8_t note, int preferredVoice) cons
   return oldestReleased >= 0 ? oldestReleased : oldestHeld;
 }
 
+int Synth::stealWithinChannel(uint8_t channel, int limit) const {
+  int count = 0;
+  int oldestReleased = -1;
+  int oldestHeld = -1;
+  for (int i = 0; i < kVoices; ++i) {
+    const Voice& v = voices_[i];
+    if (!v.active() || v.channel() != channel) continue;
+    ++count;
+    if (v.gateOn()) {
+      if (oldestHeld < 0 || v.age() < voices_[oldestHeld].age()) oldestHeld = i;
+    } else {
+      if (oldestReleased < 0 || v.age() < voices_[oldestReleased].age()) oldestReleased = i;
+    }
+  }
+  if (count < limit) return -1;
+  return oldestReleased >= 0 ? oldestReleased : oldestHeld;
+}
+
+void Synth::noteOnMonoPart(uint8_t channel, uint8_t note, uint8_t velocity,
+                           const Patch& patch) {
+  // The channel keeps to one voice: its newest, gliding when the last note is still held.
+  int index = -1;
+  for (int i = 0; i < kVoices; ++i) {
+    const Voice& v = voices_[i];
+    if (!v.active() || v.channel() != channel) continue;
+    if (index < 0 || v.age() > voices_[index].age()) index = i;
+  }
+  if (index < 0) index = pickPolyVoice(channel, note, 0);
+  Voice& v = voices_[index];
+  const bool legato = patch.glideSeconds > 0.0f && v.active() && v.gateOn() &&
+                      v.channel() == channel;
+  v.trigger(patch, channel, note, velocity, channelBend_[channel & 15], legato, ++noteCounter_);
+  // Anything else left on the channel, from before the part was Mono, stops.
+  for (Voice& other : voices_) {
+    if (&other != &v && other.active() && other.channel() == channel && other.gateOn()) {
+      other.release();
+    }
+  }
+}
+
 void Synth::noteOnPoly(uint8_t channel, uint8_t note, uint8_t velocity, int preferredVoice) {
+  const Part& part = parts_[channel & 15];
+  if (part.used) {
+    if (part.patch.engine == Engine::Mono) {
+      noteOnMonoPart(channel, note, velocity, part.patch);
+      return;
+    }
+    int index = -1;
+    // A repeated note takes over its own voice, as pickPolyVoice does.
+    for (int i = 0; i < kVoices && index < 0; ++i) {
+      const Voice& v = voices_[i];
+      if (v.active() && v.channel() == channel && v.note() == note) index = i;
+    }
+    if (index < 0) index = stealWithinChannel(channel, part.maxVoices);
+    if (index < 0) index = pickPolyVoice(channel, note, preferredVoice);
+    voices_[index].trigger(part.patch, channel, note, velocity, channelBend_[channel & 15],
+                           false, ++noteCounter_);
+    return;
+  }
   const Patch& patch = patches_[0];
   // A Mono patch stays monophonic when the pickup sends one channel.
   if (patch.engine == Engine::Mono) {
@@ -76,6 +138,23 @@ void Synth::noteOnPoly(uint8_t channel, uint8_t note, uint8_t velocity, int pref
   }
   Voice& v = voices_[pickPolyVoice(channel, note, preferredVoice)];
   v.trigger(patch, channel, note, velocity, channelBend_[channel & 15], false, ++noteCounter_);
+}
+
+void Synth::setPart(uint8_t channel, const Patch& patch, int maxVoices) {
+  Part& part = parts_[channel & 15];
+  part.used = true;
+  part.patch = patch;
+  part.maxVoices = static_cast<uint8_t>(maxVoices < 1 ? 1 : (maxVoices > kVoices ? kVoices
+                                                                                  : maxVoices));
+  for (Voice& v : voices_) {
+    if (v.active() && v.channel() == (channel & 15)) v.updatePatch(patch);
+  }
+}
+
+void Synth::clearPart(uint8_t channel) { parts_[channel & 15].used = false; }
+
+void Synth::clearParts() {
+  for (Part& part : parts_) part.used = false;
 }
 
 void Synth::noteOff(uint8_t channel, uint8_t note) {
