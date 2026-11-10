@@ -141,7 +141,6 @@ class SystemScreen : public Screen {
     kUsbRole,
     kUsbState,
     kUsbTraffic,
-    kBluetooth,
     kVolume,
     kBrightness,
     kSdCard,
@@ -154,7 +153,7 @@ class SystemScreen : public Screen {
     kVersion,
     kRowCount,
   };
-  enum Confirm { kConfirmRole = 1, kConfirmFlasher, kConfirmBluetooth };
+  enum Confirm { kConfirmRole = 1, kConfirmFlasher };
 
   void build(App& app, ListRow* rows);
   void change(App& app, int direction, bool big);

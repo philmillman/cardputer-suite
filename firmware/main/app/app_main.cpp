@@ -10,7 +10,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "platform/ble_midi.h"
 #include "platform/din_midi.h"
 #include "platform/battery.h"
 #include "platform/display.h"
@@ -328,10 +327,6 @@ extern "C" void app_main(void) {
   }
   setStage("din");
   report("DIN", platform::dinMidiBegin(app::onDinMidi, nullptr));
-  if (gSettings.bluetooth) {
-    setStage("bluetooth");
-    report("Bluetooth", platform::bleMidiBegin(app::onBleMidi, nullptr));
-  }
   setStage("data");
   report("Flash storage", app::dataBegin());
   setStage("battery");

@@ -278,23 +278,8 @@ int DiagnosticsScreen::build(App& app, ListRow* rows) {
   ListRow& stackKey = add("  audio/seq/ui");
   stackKey.info = true;
   ListRow& usb = add("MIDI in");
-  if (s.bluetoothOn) {
-    std::snprintf(usb.value, sizeof(usb.value), "U %lu D %lu B %lu",
-                  static_cast<unsigned long>(s.usbEvents), static_cast<unsigned long>(s.dinEvents),
-                  static_cast<unsigned long>(s.bleEvents));
-  } else {
-    std::snprintf(usb.value, sizeof(usb.value), "USB %lu  DIN %lu",
-                  static_cast<unsigned long>(s.usbEvents),
-                  static_cast<unsigned long>(s.dinEvents));
-  }
-  if (s.bluetoothOn) {
-    ListRow& ble = add("Bluetooth");
-    std::snprintf(ble.value, sizeof(ble.value), "%s in %lu out %lu",
-                  s.bleConnected ? "on" : (s.bleLinked ? "link" : "-"),
-                  static_cast<unsigned long>(s.blePacketsIn),
-                  static_cast<unsigned long>(s.blePacketsOut));
-    ble.valueColor = s.bleDropped ? kWarn : kText;
-  }
+  std::snprintf(usb.value, sizeof(usb.value), "USB %lu  DIN %lu",
+                static_cast<unsigned long>(s.usbEvents), static_cast<unsigned long>(s.dinEvents));
   ListRow& key = add("Last key");
   copyText(key.value, sizeof(key.value), s.lastKey);
   ListRow& up = add("Uptime");
@@ -361,24 +346,6 @@ void SystemScreen::build(App& app, ListRow* rows) {
   } else {
     std::snprintf(traffic.value, sizeof(traffic.value), "in %lu",
                   static_cast<unsigned long>(s.usbEvents));
-  }
-
-  ListRow& bt = rows[kBluetooth];
-  bt.label = "Bluetooth MIDI";
-  bt.opens = true;
-  if (!system.bluetooth()) {
-    copyText(bt.value, sizeof(bt.value), "Off");
-    bt.valueColor = kTextDim;
-  } else if (s.bleConnected) {
-    copyText(bt.value, sizeof(bt.value), "connected");
-    bt.valueColor = kGood;
-  } else if (s.bleLinked) {
-    // Connected, but not yet listening for MIDI.
-    copyText(bt.value, sizeof(bt.value), "linked");
-    bt.valueColor = kWarn;
-  } else {
-    copyText(bt.value, sizeof(bt.value), "waiting");
-    bt.valueColor = kInfo;
   }
 
   ListRow& volume = rows[kVolume];
@@ -475,11 +442,6 @@ void SystemScreen::change(App& app, int direction, bool big) {
     case kWaitForKey:
       system.setWaitForKey(!system.waitForKey());
       break;
-    case kBluetooth:
-      app.confirm(system.bluetooth() ? "Restart without Bluetooth?"
-                                     : "Restart with Bluetooth MIDI?",
-                  this, kConfirmBluetooth);
-      break;
     case kUsbRole: {
       const bool host = app.status().usbRole == UsbRole::Host;
       app.confirm(host ? "Restart as a USB device?" : "Restart as a USB host?", this,
@@ -503,7 +465,6 @@ bool SystemScreen::onKey(const KeyAction& key, App& app) {
   if (key.action != Action::Enter) return false;
   switch (selected_) {
     case kUsbRole:
-    case kBluetooth:
       change(app, 1, false);
       break;
     case kSdCard:
@@ -530,8 +491,6 @@ void SystemScreen::onConfirm(int id, App& app) {
   if (id == kConfirmRole) {
     const bool host = app.status().usbRole == UsbRole::Host;
     app.system().requestUsbRole(host ? UsbRole::Device : UsbRole::Host);
-  } else if (id == kConfirmBluetooth) {
-    app.system().requestBluetooth(!app.system().bluetooth());
   } else if (id == kConfirmFlasher) {
     app.system().rebootToFlasher();
   }

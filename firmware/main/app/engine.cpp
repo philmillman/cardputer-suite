@@ -11,7 +11,6 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
-#include "platform/ble_midi.h"
 #include "platform/din_midi.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
@@ -41,9 +40,6 @@ EventQueue gSeqToAudio;
 EventQueue gKeysToAudio;
 EventQueue gUsbToUi;
 EventQueue gDinToUi;
-EventQueue gBleToAudio;
-EventQueue gBleToSeq;
-EventQueue gBleToUi;
 
 // The UI's latest sound and guitar setup, handed to the audio task. Only the newest
 // matters, so a spinlock-guarded slot does instead of a queue that could drop the last one.
@@ -80,15 +76,8 @@ bool gLfoRunning = false;
 bool channelInternal(uint8_t channel);
 bool lfoShouldSend(const midi::Event& e);
 
-// Out to every external port: USB, DIN, and Bluetooth when it's on and connected.
-void sendExternal(const midi::Event& e) {
-  usbSend(e);
-  platform::dinMidiSend(e);
-  platform::bleMidiSend(e);
-}
-
 // The sequencer's output. Channels a track routes to the internal synth go there, and
-// everything else, clock included, goes out of USB, DIN and Bluetooth. It's only ever called with the
+// everything else, clock included, goes out of USB and DIN. It's only ever called with the
 // sequencer lock held, so the synth queue never has two writers at once.
 class RoutedSink : public midi::Sink {
  public:
@@ -96,14 +85,16 @@ class RoutedSink : public midi::Sink {
     if (gLfoRunning) {
       // LFO mode only drives external gear.
       if (!lfoShouldSend(e)) return;
-      sendExternal(e);
+      usbSend(e);
+      platform::dinMidiSend(e);
       return;
     }
     if (!e.isRealtime() && channelInternal(e.channel())) {
       gSeqToAudio.push(e);
       return;
     }
-    sendExternal(e);
+    usbSend(e);
+    platform::dinMidiSend(e);
   }
 };
 RoutedSink gSeqSink;
@@ -115,7 +106,6 @@ std::atomic<bool> gPanic{false};
 std::atomic<bool> gSeqPanic{false};
 std::atomic<uint32_t> gUsbEvents{0};
 std::atomic<uint32_t> gDinEvents{0};
-std::atomic<uint32_t> gBleEvents{0};
 std::atomic<uint32_t> gPeakCycles{0};
 std::atomic<uint32_t> gAverageCycles{0};
 std::atomic<int> gActiveVoices{0};
@@ -318,7 +308,6 @@ void audioTask(void*) {
     midi::Event e;
     while (gUsbToAudio.pop(e)) gInput.handle(e);
     while (gDinToAudio.pop(e)) gInput.handle(e);
-    while (gBleToAudio.pop(e)) gInput.handle(e);
     while (gKeysToAudio.pop(e)) gInput.handle(e);
     while (gSeqToAudio.pop(e)) gInput.handle(e);
     if (gPanic.exchange(false, std::memory_order_relaxed)) gSynth.panic();
@@ -373,7 +362,6 @@ void sequencerTask(void*) {
     midi::Event e;
     while (gUsbToSeq.pop(e)) seqInput(e);
     while (gDinToSeq.pop(e)) seqInput(e);
-    while (gBleToSeq.pop(e)) seqInput(e);
     if (gSeqPanic.exchange(false, std::memory_order_relaxed)) gSequencer.stop();
     gSequencer.advanceMicros(static_cast<uint32_t>(now - last));
     last = now;
@@ -420,17 +408,6 @@ void onDinMidi(const midi::Event& e, void*) {
   gDinToUi.push(e);
 }
 
-void onBleMidi(const midi::Event& e, void*) {
-  gBleEvents.fetch_add(1, std::memory_order_relaxed);
-  if (gSeqRunning) {
-    gBleToSeq.push(e);
-    return;
-  }
-  if (e.isRealtime()) return;
-  if (gAudioTask) gBleToAudio.push(e);
-  gBleToUi.push(e);
-}
-
 ui::SynthBackend& synthBackend() { return gFirmwareSynth; }
 
 ui::SeqMode& seqMode() { return gSeqMode; }
@@ -444,10 +421,6 @@ bool popUiMidi(midi::Event& event, ui::MidiSource& source) {
   }
   if (gDinToUi.pop(event)) {
     source = ui::MidiSource::Din;
-    return true;
-  }
-  if (gBleToUi.pop(event)) {
-    source = ui::MidiSource::Ble;
     return true;
   }
   return false;
@@ -488,7 +461,6 @@ EngineStats engineStats() {
   s.voices = gActiveVoices.load(std::memory_order_relaxed);
   s.usbEvents = gUsbEvents.load(std::memory_order_relaxed);
   s.dinEvents = gDinEvents.load(std::memory_order_relaxed);
-  s.bleEvents = gBleEvents.load(std::memory_order_relaxed);
   s.stackAudio = stackFree(gAudioTask);
   s.stackSequencer = stackFree(gSequencerTask);
   return s;
