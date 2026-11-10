@@ -452,3 +452,103 @@ TEST(ensemble_modulation_has_no_jumps) {
   // jump added about 0.13 on its own.
   CHECK(worst < 0.08f);
 }
+
+namespace {
+
+int voicesOn(const Synth& s, uint8_t channel) {
+  int n = 0;
+  for (int i = 0; i < kVoices; ++i) {
+    const Voice& v = s.voice(i);
+    if (v.active() && v.channel() == channel) ++n;
+  }
+  return n;
+}
+
+}  // namespace
+
+TEST(parts_give_each_channel_its_own_patch) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  Patch quiet = testPreset(Engine::Pad).patches[0];
+  quiet.gain = 0.0f;
+  Patch loud = testPreset(Engine::Fm).patches[0];
+  loud.fmIndex = 1.0f;
+  s->setPart(0, quiet);
+  s->setPart(1, loud);
+
+  s->noteOnPoly(0, 60, 100);
+  CHECK(peak(renderSeconds(*s, 0.1f)) < 1e-4f);
+  s->noteOnPoly(1, 64, 100);
+  CHECK(peak(renderSeconds(*s, 0.1f)) > 0.05f);
+  CHECK_EQ(voicesOn(*s, 0), 1);
+  CHECK_EQ(voicesOn(*s, 1), 1);
+
+  // A channel without a part still plays the preset.
+  s->noteOnPoly(5, 67, 100);
+  CHECK_EQ(voicesOn(*s, 5), 1);
+}
+
+TEST(part_voice_limit_only_steals_from_itself) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  const Patch patch = testPreset(Engine::Pad).patches[0];
+  s->setPart(0, patch, 2);
+  s->setPart(1, patch, 6);
+  s->noteOnPoly(1, 40, 100);
+  s->noteOnPoly(1, 43, 100);
+  for (uint8_t n = 0; n < 4; ++n) s->noteOnPoly(0, static_cast<uint8_t>(60 + n), 100);
+  CHECK_EQ(voicesOn(*s, 0), 2);
+  CHECK_EQ(voicesOn(*s, 1), 2);
+  // The newest two notes are the ones left.
+  bool has62 = false, has63 = false;
+  for (int i = 0; i < kVoices; ++i) {
+    const Voice& v = s->voice(i);
+    if (!v.active() || v.channel() != 0) continue;
+    has62 = has62 || v.note() == 62;
+    has63 = has63 || v.note() == 63;
+  }
+  CHECK(has62 && has63);
+  // Repeating a note reuses its voice rather than taking a second one.
+  s->noteOnPoly(0, 63, 100);
+  CHECK_EQ(voicesOn(*s, 0), 2);
+}
+
+TEST(mono_part_glides_on_its_own_voice) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  Patch mono = testPreset(Engine::Mono).patches[0];
+  mono.glideSeconds = 0.1f;
+  s->setPart(2, mono);
+  s->setPart(0, testPreset(Engine::Pad).patches[0]);
+  s->noteOnPoly(0, 60, 100);
+  s->noteOnPoly(2, 50, 100);
+  renderSeconds(*s, 0.05f);
+  s->noteOnPoly(2, 55, 100);
+  CHECK_EQ(voicesOn(*s, 2), 1);
+  CHECK_EQ(voicesOn(*s, 0), 1);
+  int monoVoice = -1;
+  for (int i = 0; i < kVoices; ++i) {
+    if (s->voice(i).active() && s->voice(i).channel() == 2) monoVoice = i;
+  }
+  CHECK(monoVoice >= 0);
+  // Gliding: straight after the new note the pitch is still on its way up from 50.
+  renderSeconds(*s, 0.01f);
+  const float pitch = s->voice(monoVoice).pitchSemis();
+  CHECK(pitch > 50.0f && pitch < 55.0f);
+  // Letting go of the older note leaves the newer one sounding.
+  s->noteOff(2, 50);
+  CHECK(s->voice(monoVoice).gateOn());
+}
+
+TEST(preset_updates_leave_part_voices_alone) {
+  auto s = makeSynth(testPreset(Engine::Pad));
+  Patch quiet = testPreset(Engine::Pad).patches[0];
+  quiet.gain = 0.0f;
+  s->setPart(0, quiet);
+  s->noteOnPoly(0, 60, 100);
+  renderSeconds(*s, 0.05f);
+  s->updatePreset(testPreset(Engine::Pad));  // gain 0.5 in every patch
+  CHECK(peak(renderSeconds(*s, 0.1f)) < 1e-4f);
+
+  s->clearParts();
+  CHECK(!s->hasPart(0));
+  s->noteOnPoly(0, 64, 100);
+  CHECK(peak(renderSeconds(*s, 0.1f)) > 0.05f);
+}
