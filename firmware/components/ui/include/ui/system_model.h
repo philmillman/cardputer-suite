@@ -23,6 +23,11 @@ struct SystemStatus {
 
   uint32_t usbEvents = 0;
   uint32_t dinEvents = 0;
+  uint32_t bleEvents = 0;
+
+  // Bluetooth MIDI.
+  bool bluetoothOn = false;  // the setting, and so whether it started
+  bool bleConnected = false;  // something has connected and is listening
 
   bool audioRunning = false;
   int cpuAverage = 0;  // percent of the audio block's time budget
@@ -63,7 +68,9 @@ class SystemModel {
   virtual bool waitForKey() const = 0;
   virtual void setWaitForKey(bool on) = 0;
 
+  virtual bool bluetooth() const = 0;
   // These save the choice and restart the board.
+  virtual void requestBluetooth(bool on) = 0;
   virtual void requestUsbRole(UsbRole role) = 0;
   virtual void requestMode(Mode mode) = 0;
   virtual void rebootToFlasher() = 0;

@@ -152,7 +152,7 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
   canvas.fillRect(kMargin, 2, pillW, kHeaderHeight - 5, kAccent);
   canvas.text({kMargin, 2, pillW, kHeaderHeight - 5}, mode, kBlack, Font::Small, Align::Center);
 
-  // The battery at the right edge, then the USB state.
+  // The battery at the right edge, then the USB state, then Bluetooth's.
   int right = Canvas::kWidth - kMargin;
   if (status_.batteryState != BatteryState::Unknown) {
     right -= drawBattery(canvas, right, (kHeaderHeight - 1) / 2, status_.batteryPercent,
@@ -175,6 +175,14 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
   canvas.text({right - usbW, 0, usbW, kHeaderHeight - 1}, usb, usbColor, Font::Small,
               Align::Right);
   right -= usbW + 8;
+  // Bluetooth, when it's on: dim while waiting for a connection.
+  if (status_.bluetoothOn) {
+    const char* bt = "BT";
+    const int btW = Canvas::textWidth(bt, Font::Small);
+    canvas.text({right - btW, 0, btW, kHeaderHeight - 1}, bt,
+                status_.bleConnected ? kGood : kTextDim, Font::Small, Align::Right);
+    right -= btW + 8;
+  }
 
   // One dot per page, on the pages themselves.
   if (pageCount_ > 1 && stackDepth_ == 0) {

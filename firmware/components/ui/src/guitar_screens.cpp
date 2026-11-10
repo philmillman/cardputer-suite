@@ -532,7 +532,9 @@ void MonitorScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   for (int i = 0; i < rows && i < synth_.logCount(); ++i) {
     const LoggedEvent& entry = synth_.logEntry(i);
     const int y = body.y + 16 + i * rowH;
-    canvas.text(logX, y, entry.source == MidiSource::Usb ? "U" : "D", kTextDim);
+    canvas.text(logX, y, entry.source == MidiSource::Usb   ? "U"
+                     : entry.source == MidiSource::Din ? "D"
+                                                       : "B", kTextDim);
     describeEvent(entry.event, text, sizeof(text));
     canvas.text(logX + 10, y, text, i == 0 ? kWhite : kText, Font::Small, logW - 10);
   }

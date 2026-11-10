@@ -83,14 +83,17 @@ The ESP32-S3FN8 has 8MB flash and no PSRAM, so all audio buffers use internal RA
 
 | Object | Size |
 |---|---|
-| `Synth`, including effects | 132KB |
+| `Synth`, including effects | 85KB |
 | `seq::Project` | 27KB |
 | `seq::Sequencer` | 6KB |
 | Whole `bringup` image, static RAM | 199KB of 328KB |
 
 The whole-image figure includes both modes, but only one will run at a time in the real app.
 
-To cut memory use, shorten `Effects::kDelayCapacity` first: it costs 96KB for 0.75s.
+The delay line is 16-bit to make room for Bluetooth: 48KB for 0.75s. With Bluetooth in the
+build, the S3's BLE controller also reserves a block of DRAM, and NimBLE takes its buffers
+from the heap only once Bluetooth MIDI is turned on. To cut memory use further, shorten
+`Effects::kDelayCapacity` first.
 
 ## Audio
 

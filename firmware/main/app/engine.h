@@ -10,8 +10,8 @@
 
 namespace app {
 
-// The audio and sequencer tasks for the running mode, and the MIDI coming in from USB and
-// DIN. Only the running mode's engines are started.
+// The audio and sequencer tasks for the running mode, and the MIDI coming in from USB, DIN
+// and Bluetooth. Only the running mode's engines are started.
 struct EngineStats {
   bool audioRunning = false;
   int cpuAverage = 0;  // percent of an audio block's time
@@ -19,6 +19,7 @@ struct EngineStats {
   int voices = 0;
   uint32_t usbEvents = 0;
   uint32_t dinEvents = 0;
+  uint32_t bleEvents = 0;
   int stackAudio = -1;
   int stackSequencer = -1;
 };
@@ -30,6 +31,7 @@ bool modeUsesAudio(ui::Mode mode);
 void engineSetUsbHost(bool host);
 void onUsbMidi(const midi::Event& event, void* context);
 void onDinMidi(const midi::Event& event, void* context);
+void onBleMidi(const midi::Event& event, void* context);
 bool usbSend(const midi::Event& event);
 
 // Sings "Bay Mud" once audio has begun, starting at `startAtMs` on the esp_timer clock in
@@ -38,7 +40,7 @@ void playStartupSound(uint32_t startAtMs);
 void engineStart(ui::Mode mode);
 // The audio engine as the Guitar Synth screens see it. Call from the UI task only.
 ui::SynthBackend& synthBackend();
-// MIDI from USB and DIN, for the Guitar Synth log, program change and learn. Realtime
+// MIDI from USB, DIN and Bluetooth, for the Guitar Synth log, program change and learn. Realtime
 // messages aren't passed on.
 bool popUiMidi(midi::Event& event, ui::MidiSource& source);
 // Sequencer mode's state, shared with the sequencer task under its lock.

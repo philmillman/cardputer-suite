@@ -36,7 +36,10 @@ class Effects {
   float ensembleFastPhase_[3] = {0.0f, 0.333f, 0.667f};
   float ensembleOffset_[3] = {0.0f, 0.0f, 0.0f};
 
-  float delay_[kDelayCapacity];
+  // 16-bit, to halve the delay's RAM: Bluetooth needs the room. kDelayScale covers +/-4,
+  // well past what the voices reach, at a step 78dB below full scale.
+  static constexpr float kDelayScale = 8192.0f;
+  int16_t delay_[kDelayCapacity];
   int delayWrite_ = 0;
   int delayLength_ = 1;
   float delayDamp_ = 0.0f;

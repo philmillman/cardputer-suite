@@ -50,6 +50,10 @@ the animation as a GIF and the sound as a WAV.
 - The battery states. The board has no charge-status line, so the header's charging bolt
   and switched-off plug are inferred from the battery voltage and USB. The thresholds come
   from the schematic and one charger, not measurements.
+- Per-track synth sounds in the Sequencer, and Bluetooth MIDI. Both build and pass the
+  desktop tests, but haven't been tried on the board yet. Bluetooth is a peripheral only
+  for now: a Mac, iPad or phone connects to the Cardputer. Connecting out to Bluetooth gear
+  such as the H4MIDI WC is the next step, if there's RAM for it.
 
 ## Running it on a desktop
 

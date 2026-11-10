@@ -53,6 +53,8 @@ class FakeSystem : public ui::SystemModel {
   void setStartupSound(bool on) override { sound = on; }
   bool waitForKey() const override { return waitKey; }
   void setWaitForKey(bool on) override { waitKey = on; }
+  bool bluetooth() const override { return s.bluetoothOn; }
+  void requestBluetooth(bool on) override { requestedBluetooth = on ? 1 : 0; }
   void requestUsbRole(ui::UsbRole role) override {
     requestedRole = static_cast<int>(role);
   }
@@ -68,6 +70,7 @@ class FakeSystem : public ui::SystemModel {
   bool sound = true;
   bool waitKey = true;
   int requestedRole = -1;
+  int requestedBluetooth = -1;
   int requestedMode = -1;
   bool flasherRequested = false;
   int sdTests = 0;
