@@ -35,6 +35,7 @@ struct Scenario {
   const char* keys;
   std::function<void(FakeSystem&)> setUp;
   bool splash = false;
+  uint32_t splashMs = 2000;  // how far into the animation
   std::function<void(ui::SplashScreen&)> setUpSplash;
   std::function<void(FakeSynth&, ui::GuitarSynth&)> setUpSynth;
   std::function<void(ui::SeqMode&)> setUpSeq;
@@ -138,6 +139,16 @@ std::vector<Scenario> scenarios() {
     s.setStatus("Starting Guitar Synth");
     s.setHint("Hold ` for modes and USB device");
   });
+  // The animation, a frame every 50ms, for checking the motion.
+  static char frameNames[33][24];
+  for (int i = 0; i <= 32; ++i) {
+    std::snprintf(frameNames[i], sizeof(frameNames[i]), "splash_t%04d", i * 50);
+    addSplash(frameNames[i], [](ui::SplashScreen& s) {
+      s.setStatus("Starting Guitar Synth");
+      s.setHint("Hold ` for modes and USB device");
+    });
+    list.back().splashMs = static_cast<uint32_t>(i * 50);
+  }
   addSplash("splash_errors", [](ui::SplashScreen& s) {
     s.setStatus("Starting Guitar Synth");
     s.addMessage("Restarted by crash, last stage: audio", ui::kBad);
@@ -350,11 +361,13 @@ int main(int argc, char** argv) {
     pages.lfoMode.begin();
     if (scenario.setUpLfo) scenario.setUpLfo(pages.lfoMode);
     ui::SplashScreen splash;
+    uint32_t now = 1000;
     if (scenario.splash) {
       scenario.setUpSplash(splash);
+      splash.setStart(now);
       app.showSplash(&splash);
+      now += scenario.splashMs;
     }
-    uint32_t now = 1000;
     app.tick(now);
     for (const ui::RawKey& key : parseKeys(scenario.keys)) {
       app.handleKey(key);

@@ -13,7 +13,7 @@ LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tool
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui clean
+.PHONY: all test render bench ui sting clean
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -61,3 +61,8 @@ bench: $(BUILD)/bench
 ui: $(BUILD)/ui_render
 	@mkdir -p out/ui
 	@./$(BUILD)/ui_render out/ui 2
+
+# The startup sound, to host/out/sting.wav.
+sting: $(BUILD)/render_wav
+	@mkdir -p out
+	@./$(BUILD)/render_wav sting out/sting.wav

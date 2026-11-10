@@ -1,7 +1,10 @@
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
+#include "synth/sting.h"
 #include "test.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
@@ -327,4 +330,48 @@ TEST(ui_format_volume) {
   CHECK(std::strcmp(text, "+32.0 dB") == 0);
   formatVolume(0, text, sizeof(text));
   CHECK(std::strcmp(text, "mute") == 0);
+}
+
+TEST(ui_settings_startup_sound) {
+  Settings in;
+  in.startupSound = false;
+  uint8_t blob[kSettingsBlobSize];
+  encodeSettings(in, blob, sizeof(blob));
+  Settings out;
+  CHECK(decodeSettings(blob, sizeof(blob), out));
+  CHECK(!out.startupSound);
+  // A blob saved before the setting existed had 0 in that byte: the sound plays.
+  blob[7] = 0;
+  CHECK(decodeSettings(blob, sizeof(blob), out));
+  CHECK(out.startupSound);
+  const uint8_t older[7] = {'B', 'M', 1, 0, 0, kVolumeUnity, 50};
+  CHECK(decodeSettings(older, sizeof(older), out));
+  CHECK(out.startupSound);
+}
+
+TEST(ui_system_startup_sound_toggles) {
+  Rig r;
+  // Past Diagnostics and Flash mode to Startup sound.
+  r.keys("tab down down down down down down enter");
+  CHECK(!r.system.sound);
+  r.keys("inc");
+  CHECK(r.system.sound);
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(synth_sting_renders_and_ends) {
+  static synth::StartupSting sting;
+  sting.prepare(32000.0f);
+  float block[synth::kBlockSize];
+  int blocks = 0;
+  float peak = 0.0f;
+  while (sting.render(block) && blocks < 10000) {
+    for (float s : block) peak = std::max(peak, std::fabs(s));
+    ++blocks;
+  }
+  const int expected = static_cast<int>(synth::StartupSting::kSeconds * 32000.0f) / synth::kBlockSize;
+  CHECK(blocks >= expected - 1 && blocks <= expected + 1);
+  CHECK(peak > 0.2f);
+  CHECK(peak < 1.0f);
+  CHECK(!sting.render(block));
 }

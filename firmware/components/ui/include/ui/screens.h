@@ -11,15 +11,19 @@ namespace ui {
 
 constexpr const char* kFirmwareVersion = "0.1.0-dev";
 
-// Shown while the board starts. A placeholder: the branded design replaces draw() later,
-// and nothing else needs to change.
+// Shown while the board starts: the red skull's lid cracks open, and the Bay Mud logo rises
+// out and lands beside it. Status and any errors show underneath.
 class SplashScreen : public Screen {
  public:
   static constexpr int kMaxMessages = 3;
+  // How long the animation runs. The splash should stay up at least this long.
+  static constexpr uint32_t kAnimationMs = 1400;
 
   const char* title() const override { return ""; }
   void draw(Canvas& canvas, const Rect& body, App& app) override;
 
+  // When the animation starts, in App::now() time.
+  void setStart(uint32_t ms) { startMs_ = ms; }
   void setStatus(const char* text);
   void setHint(const char* text);
   // Driver failures and the reason for the last restart. The oldest drops off when full.
@@ -32,6 +36,7 @@ class SplashScreen : public Screen {
   char messages_[kMaxMessages][40] = {};
   uint8_t colors_[kMaxMessages] = {};
   int count_ = 0;
+  uint32_t startMs_ = 0;
 };
 
 // Yes or no, over the screen that asked. No is selected first, so a stray Enter is safe.
@@ -134,6 +139,7 @@ class SystemScreen : public Screen {
     kStorage,
     kDiagnostics,
     kFlasher,
+    kStartupSound,
     kVersion,
     kRowCount,
   };

@@ -57,24 +57,6 @@ void SplashScreen::addMessage(const char* text, uint8_t color) {
   ++count_;
 }
 
-void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
-  (void)app;
-  canvas.fillRect(body, kBlack);
-  const Rect full = body;
-  canvas.text({full.x, 14, full.w, 24}, "BAY MUD", kAccent, Font::Large, Align::Center);
-  canvas.hline(full.x + 60, 44, full.w - 120, kAccentDim);
-  char line[40];
-  std::snprintf(line, sizeof(line), "Cardputer  v%s", kFirmwareVersion);
-  canvas.text({full.x, 50, full.w, 10}, line, kTextDim, Font::Small, Align::Center);
-  canvas.text({full.x, 68, full.w, 10}, status_, kText, Font::Small, Align::Center);
-  for (int i = 0; i < count_; ++i) {
-    canvas.text({full.x + kMargin, 84 + i * 11, full.w - 2 * kMargin, 10}, messages_[i],
-                colors_[i], Font::Small, Align::Center);
-  }
-  canvas.text({full.x, full.bottom() - 13, full.w, 10}, hint_, kTextDim, Font::Small,
-              Align::Center);
-}
-
 // ---- Confirm dialog ----
 
 void ConfirmDialog::open(const char* question, Screen* owner, int id) {
@@ -393,6 +375,11 @@ void SystemScreen::build(App& app, ListRow* rows) {
   rows[kFlasher].valueColor = kTextDim;
   rows[kFlasher].opens = true;
 
+  ListRow& sound = rows[kStartupSound];
+  sound.label = "Startup sound";
+  copyText(sound.value, sizeof(sound.value), system.startupSound() ? "On" : "Off");
+  sound.valueColor = system.startupSound() ? kText : kTextDim;
+
   ListRow& version = rows[kVersion];
   version.label = "Firmware";
   copyText(version.value, sizeof(version.value), kFirmwareVersion);
@@ -414,6 +401,9 @@ void SystemScreen::change(App& app, int direction, bool big) {
           clampInt(system.brightness() + direction * step, kMinBrightness, 100)));
       break;
     }
+    case kStartupSound:
+      system.setStartupSound(!system.startupSound());
+      break;
     case kUsbRole: {
       const bool host = app.status().usbRole == UsbRole::Host;
       app.confirm(host ? "Restart as a USB device?" : "Restart as a USB host?", this,
@@ -448,6 +438,9 @@ bool SystemScreen::onKey(const KeyAction& key, App& app) {
       break;
     case kFlasher:
       app.confirm("Restart into the flasher?", this, kConfirmFlasher);
+      break;
+    case kStartupSound:
+      change(app, 1, false);
       break;
     default:
       break;

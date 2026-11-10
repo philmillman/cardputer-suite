@@ -20,6 +20,11 @@ class BoardSystem : public ui::SystemModel {
   void setVolume(uint8_t reg) override;
   uint8_t brightness() const override { return settings_.brightness; }
   void setBrightness(uint8_t percent) override;
+  bool startupSound() const override { return settings_.startupSound; }
+  void setStartupSound(bool on) override {
+    settings_.startupSound = on;
+    changed();
+  }
 
   void requestUsbRole(ui::UsbRole role) override;
   void requestMode(ui::Mode mode) override;

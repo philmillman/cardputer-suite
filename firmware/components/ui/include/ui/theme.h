@@ -22,6 +22,15 @@ enum Color : uint8_t {
   kInfo,
   kWhite,
   kInfoDim,
+  // The splash art.
+  kSkullRed,
+  kSkullLight,
+  kSkullGloss,
+  kSkullShade,
+  kSkullEdge,
+  kSkullInside,
+  kMint,
+  kMintLight,
   kColorCount,
 };
 

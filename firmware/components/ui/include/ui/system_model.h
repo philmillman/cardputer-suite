@@ -54,6 +54,8 @@ class SystemModel {
   virtual void setVolume(uint8_t reg) = 0;
   virtual uint8_t brightness() const = 0;
   virtual void setBrightness(uint8_t percent) = 0;
+  virtual bool startupSound() const = 0;
+  virtual void setStartupSound(bool on) = 0;
 
   // These save the choice and restart the board.
   virtual void requestUsbRole(UsbRole role) = 0;

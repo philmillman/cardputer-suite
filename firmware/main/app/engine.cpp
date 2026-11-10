@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <new>
 
 #include "esp_cpu.h"
 #include "esp_timer.h"
@@ -16,6 +17,7 @@
 #include "seq/sequencer.h"
 #include "synth/guitar_input.h"
 #include "synth/macros.h"
+#include "synth/sting.h"
 #include "synth/synth.h"
 #include "storage.h"
 
@@ -105,6 +107,8 @@ std::atomic<uint32_t> gAverageCycles{0};
 std::atomic<int> gActiveVoices{0};
 
 TaskHandle_t gAudioTask = nullptr;
+std::atomic<bool> gStingPlaying{false};
+uint32_t gStingStartMs = 0;
 TaskHandle_t gSequencerTask = nullptr;
 
 void applyHandoffs() {
@@ -235,7 +239,31 @@ ui::LfoMode gLfoMode(gProject, gSequencer, gFirmwareLfo);
 bool channelInternal(uint8_t channel) { return gSeqMode.channelInternal(channel); }
 bool lfoShouldSend(const midi::Event& e) { return gLfoMode.shouldSend(e); }
 
+void stingTask(void*) {
+  auto* sting = new (std::nothrow) synth::StartupSting();
+  if (sting) {
+    sting->prepare(platform::AudioOut::kSampleRate);
+    while (static_cast<uint32_t>(esp_timer_get_time() / 1000) < gStingStartMs) {
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    float block[synth::kBlockSize];
+    int16_t pcm[synth::kBlockSize];
+    while (sting->render(block)) {
+      for (int i = 0; i < synth::kBlockSize; ++i) pcm[i] = static_cast<int16_t>(block[i] * 32767.0f);
+      gAudio.write(pcm);
+    }
+    delete sting;
+  }
+  // A few silent blocks, so the DMA buffers end clean.
+  int16_t silence[synth::kBlockSize] = {};
+  for (int i = 0; i < platform::AudioOut::kDmaBlocks + 1; ++i) gAudio.write(silence);
+  gStingPlaying.store(false);
+  vTaskDelete(nullptr);
+}
+
 void audioTask(void*) {
+  // The startup sound has the output until it's done.
+  while (gStingPlaying.load()) vTaskDelay(pdMS_TO_TICKS(5));
   gSynth.prepare(platform::AudioOut::kSampleRate);
   gSynth.setPreset(synth::factoryPreset(0));
   gInput.configure(synth::GuitarConfig{});
@@ -367,6 +395,14 @@ bool popUiMidi(midi::Event& event, ui::MidiSource& source) {
     return true;
   }
   return false;
+}
+
+void playStartupSound(uint32_t startAtMs) {
+  gStingStartMs = startAtMs;
+  gStingPlaying.store(true);
+  if (xTaskCreatePinnedToCore(stingTask, "sting", 4096, nullptr, 20, nullptr, 1) != pdPASS) {
+    gStingPlaying.store(false);
+  }
 }
 
 void engineStart(ui::Mode mode) {

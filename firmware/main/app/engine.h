@@ -32,6 +32,9 @@ void onUsbMidi(const midi::Event& event, void* context);
 void onDinMidi(const midi::Event& event, void* context);
 bool usbSend(const midi::Event& event);
 
+// Sings "Bay Mud" once audio has begun, starting at `startAtMs` on the esp_timer clock in
+// ms. It runs on its own task and frees its memory when done; the audio task waits for it.
+void playStartupSound(uint32_t startAtMs);
 void engineStart(ui::Mode mode);
 // The audio engine as the Guitar Synth screens see it. Call from the UI task only.
 ui::SynthBackend& synthBackend();

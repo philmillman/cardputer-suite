@@ -19,7 +19,7 @@ the H4MIDI. Still to test: microSD, DIN MIDI, USB-to-audio latency, the H4MIDI h
 and how much power host mode supplies. Results are in `docs/bringup.md`.
 
 All three modes of the app work: Guitar Synth, Sequencer and LFO, with synth profiles from
-SD. The branded startup screen is still a placeholder. See `docs/ui.md`.
+SD, and the startup animation. See `docs/ui.md`.
 
 ## Running it on a desktop
 

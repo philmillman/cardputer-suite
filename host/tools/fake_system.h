@@ -46,6 +46,8 @@ class FakeSystem : public ui::SystemModel {
   void setVolume(uint8_t reg) override { vol = reg; }
   uint8_t brightness() const override { return bright; }
   void setBrightness(uint8_t percent) override { bright = percent; }
+  bool startupSound() const override { return sound; }
+  void setStartupSound(bool on) override { sound = on; }
   void requestUsbRole(ui::UsbRole role) override {
     requestedRole = static_cast<int>(role);
   }
@@ -58,6 +60,7 @@ class FakeSystem : public ui::SystemModel {
   ui::Mode currentMode = ui::Mode::GuitarSynth;
   uint8_t vol = ui::kVolumeUnity;
   uint8_t bright = 50;
+  bool sound = true;
   int requestedRole = -1;
   int requestedMode = -1;
   bool flasherRequested = false;
