@@ -9,8 +9,7 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
-**Status:** all four phases are done. What's left is the branded startup screen, which
-is a plain placeholder for now:
+**Status:** done: all four phases, and the startup screen.
 
 | Phase | What it adds |
 |---|---|
@@ -18,7 +17,7 @@ is a plain placeholder for now:
 | 2 | Guitar Synth: perform view, macros and effects, guitar setup, MIDI monitor, MIDI learn, keys |
 | 3 | Sequencer: pattern overview, step editor, live record, track settings, save and load |
 | 4 | LFO mode, with 16 slots and a scope, and synth profiles from SD |
-| Last | The branded startup screen |
+| Last | The startup screen |
 
 ## Keys
 
@@ -39,12 +38,35 @@ press `y`.
 
 ## Starting up
 
-The splash shows while the drivers start, for at least 1.2 seconds. A driver that fails, or
-a crash on the last run, is listed there, and the splash then stays up for 4 seconds.
+![The startup animation](images/splash.gif)
 
-**Hold `` ` `` while the splash shows** to start as a USB device and open the mode menu. The
-USB role is remembered across power-off, so this is the way back to a computer from host
-mode.
+While the drivers start, the red skull's lid cracks open, and the Bay Mud logo rises out
+and lands beside it. Then the lid drops shut. That takes 1.4 seconds, and the splash stays
+up 0.3 seconds more. A driver that fails, or a crash on the last run, is listed along the
+bottom instead of the status, and the splash then stays up for 4 seconds.
+
+**The startup sound** is a synthesized voice singing "Bay Mud" to an original tune: "Bay"
+on E4 as the logo pops out of the skull, then "Mud" a fourth higher, held with vibrato as
+it lands. It's a formant synthesizer in `synth/sting.h`: a buzz at the note, a fifth above
+and an octave below, shaped by four resonators that glide like a vocal tract between B,
+"ay", M, "u" and D, with a short reverb. It plays at the current volume, and the System
+page can turn it off. Render it with `make sting` in `host/`, to `host/out/sting.wav`;
+[images/startup-sound.wav](images/startup-sound.wav) is a copy.
+
+**Hold `` ` `` during the first 1.2 seconds** to start as a USB device and open the mode
+menu. The USB role is remembered across power-off, so this is the way back to a computer
+from host mode.
+
+The art is in `firmware/components/ui/src/splash_art.h`, made by
+`host/tools/make_splash_art.py` (it needs Pillow). It turns `assets/bay-mud-logo.jpg` into
+a 1-bit bitmap, and draws the skull from shapes. Run it from `host/`:
+
+```bash
+python3 tools/make_splash_art.py ../firmware/components/ui/assets/bay-mud-logo.jpg ../firmware/components/ui/src/splash_art.h preview.png
+```
+
+The motion is in `src/splash.cpp`. `make ui` renders it as `splash_t0000.png` to
+`splash_t1600.png`, a frame every 50ms.
 
 ## Guitar Synth pages
 
@@ -202,8 +224,10 @@ The last page in every mode.
 | Flash storage | Space used in the internal storage partition |
 | Diagnostics | CPU, voices, underruns, heap, task stacks, last key and uptime |
 | Flash mode | Restarts into the flasher |
+| Startup sound | On or off |
 
-Volume, brightness, mode and USB role are saved to NVS 2 seconds after the last change.
+Volume, brightness, the startup sound, mode and USB role are saved to NVS 2 seconds after
+the last change.
 So is the Guitar Synth sound, so a learned pedal doesn't write flash on every move.
 
 ## Storage

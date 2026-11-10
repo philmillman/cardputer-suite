@@ -19,6 +19,7 @@ struct Settings {
   UsbRole usbRole = UsbRole::Device;
   uint8_t volume = kVolumeUnity;
   uint8_t brightness = 50;  // percent
+  bool startupSound = true;
 };
 
 constexpr int kMinBrightness = 5;

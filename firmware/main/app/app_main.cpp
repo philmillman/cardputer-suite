@@ -31,8 +31,10 @@
 namespace {
 
 constexpr const char* kTag = "app";
-// The splash stays up at least this long, which is also how long the escape key has.
-constexpr uint32_t kSplashMinMs = 1200;
+// The splash stays up at least this long: the animation and a moment on the final frame.
+// The escape key has the first part of it.
+constexpr uint32_t kSplashMinMs = ui::SplashScreen::kAnimationMs + 300;
+constexpr uint32_t kEscapeWindowMs = 1200;
 constexpr uint32_t kFrameMs = 50;
 
 platform::Display gDisplay;
@@ -107,11 +109,17 @@ void report(const char* name, esp_err_t err) {
 bool watchForEscape(platform::Keyboard& keyboard, uint32_t untilMs) {
   bool escape = false;
   platform::KeyEvent event;
+  uint32_t lastFrame = 0;
   while (nowMs() < untilMs) {
     while (keyboard.poll(event)) {
       if (event.key == '`' && event.pressed) escape = true;
     }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    // The splash animates meanwhile.
+    if (nowMs() - lastFrame >= 30) {
+      lastFrame = nowMs();
+      render();
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
   return escape;
 }
@@ -259,6 +267,7 @@ extern "C" void app_main(void) {
   std::snprintf(line, sizeof(line), "Starting %s", ui::modeName(gSettings.mode));
   gSplash.setStatus(line);
   gSplash.setHint("Hold ` for modes and USB device");
+  gSplash.setStart(bootMs);
   gApp.showSplash(&gSplash);
   render();
 
@@ -275,11 +284,21 @@ extern "C" void app_main(void) {
   }
   report("Settings", nvsErr);
 
+  // Audio starts early, in every mode, so the startup sound can play with the animation.
+  setStage("audio");
+  const esp_err_t audioErr = app::audio().begin();
+  report("Audio", audioErr);
+  if (audioErr == ESP_OK) {
+    app::audio().setVolumeRegister(gSettings.volume);
+    // "Bay" as the logo pops out of the skull.
+    if (gSettings.startupSound) app::playStartupSound(bootMs + 450);
+  }
+
   setStage("keyboard");
   platform::Keyboard keyboard;
   report("Keyboard", keyboard.begin());
 
-  const bool escape = watchForEscape(keyboard, bootMs + kSplashMinMs);
+  const bool escape = watchForEscape(keyboard, bootMs + kEscapeWindowMs);
   if (escape && gSettings.usbRole != ui::UsbRole::Device) {
     gSettings.usbRole = ui::UsbRole::Device;
     app::saveSettings(gSettings);
@@ -297,10 +316,6 @@ extern "C" void app_main(void) {
   } else {
     setStage("usb");
     report("USB", platform::usbMidiBegin(app::onUsbMidi, nullptr));
-  }
-  if (app::modeUsesAudio(gSettings.mode)) {
-    setStage("audio");
-    report("Audio", app::audio().begin());
   }
   setStage("din");
   report("DIN", platform::dinMidiBegin(app::onDinMidi, nullptr));
@@ -341,7 +356,7 @@ extern "C" void app_main(void) {
   const uint32_t splashMs = gSplash.messageCount() > (escape ? 1 : 0) ? 4000 : kSplashMinMs;
   while (nowMs() - bootMs < splashMs) {
     render();
-    vTaskDelay(pdMS_TO_TICKS(kFrameMs));
+    vTaskDelay(pdMS_TO_TICKS(30));
   }
   gApp.dismissSplash();
   if (escape) gApp.openModeMenu();

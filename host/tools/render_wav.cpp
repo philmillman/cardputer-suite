@@ -2,6 +2,7 @@
 //   render_wav guitar <events.txt> <preset 0-15> <out.wav> [holdoff_ms]
 //   render_wav sequencer <preset 0-15> <out.wav>
 //   render_wav presets
+//   render_wav sting <out.wav>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +13,7 @@
 
 #include "seq/sequencer.h"
 #include "synth/guitar_input.h"
+#include "synth/sting.h"
 #include "synth/synth.h"
 
 using midi::Event;
@@ -171,12 +173,26 @@ int renderSequencer(int preset, const char* wavPath) {
 
 }  // namespace
 
+int renderSting(const char* out) {
+  auto sting = std::make_unique<StartupSting>();
+  sting->prepare(kSampleRate);
+  std::vector<int16_t> samples;
+  float block[kBlockSize];
+  while (sting->render(block)) {
+    for (float s : block) samples.push_back(static_cast<int16_t>(s * 32767.0f));
+  }
+  if (!writeWav(out, samples)) return 1;
+  report(out, samples);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   const auto usage = [] {
     std::fprintf(stderr,
                  "render_wav guitar <events.txt> <preset> <out.wav> [holdoff_ms]\n"
                  "render_wav sequencer <preset> <out.wav>\n"
-                 "render_wav presets\n");
+                 "render_wav presets\n"
+                 "render_wav sting <out.wav>\n");
     return 2;
   };
   if (argc < 2) return usage();
@@ -188,6 +204,7 @@ int main(int argc, char** argv) {
   if (mode == "guitar" && argc >= 5) {
     return renderGuitar(argv[2], std::atoi(argv[3]), argv[4], argc > 5 ? std::atoi(argv[5]) : 0);
   }
+  if (mode == "sting" && argc == 3) return renderSting(argv[2]);
   if (mode == "sequencer" && argc == 4) {
     return renderSequencer(std::atoi(argv[2]), argv[3]);
   }

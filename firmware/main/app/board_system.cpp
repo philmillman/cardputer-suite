@@ -75,7 +75,7 @@ void BoardSystem::changed() {
 
 void BoardSystem::setVolume(uint8_t reg) {
   settings_.volume = reg;
-  if (modeUsesAudio(settings_.mode)) audio().setVolumeRegister(reg);
+  audio().setVolumeRegister(reg);
   changed();
 }
 
@@ -87,7 +87,7 @@ void BoardSystem::setBrightness(uint8_t percent) {
 
 void BoardSystem::applySettings() {
   display_.setBrightness(static_cast<uint8_t>(settings_.brightness * 255 / 100));
-  if (modeUsesAudio(settings_.mode)) audio().setVolumeRegister(settings_.volume);
+  audio().setVolumeRegister(settings_.volume);
 }
 
 void BoardSystem::saveIfDue(uint32_t nowMs) {
