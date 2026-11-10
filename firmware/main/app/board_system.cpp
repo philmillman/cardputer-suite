@@ -50,7 +50,13 @@ void BoardSystem::status(ui::SystemStatus& out) const {
   out.dinEvents = engine.dinEvents;
   out.bleEvents = engine.bleEvents;
   out.bluetoothOn = settings_.bluetooth;
-  out.bleConnected = platform::bleMidiStatus().subscribed;
+  const platform::BleMidiStatus ble = platform::bleMidiStatus();
+  out.bleLinked = ble.connected;
+  out.bleConnected = ble.subscribed;
+  out.blePacketsIn = ble.packetsIn;
+  out.blePacketsOut = ble.packetsOut;
+  out.bleDropped = ble.dropped;
+  out.bleMtu = ble.mtu;
   out.audioRunning = engine.audioRunning;
   out.cpuAverage = engine.cpuAverage;
   out.cpuPeak = engine.cpuPeak;
