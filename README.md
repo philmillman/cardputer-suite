@@ -117,6 +117,7 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
+| `docs/manual.pdf` | The user manual, in the splash screen's style. `make manual` in `host/` rebuilds it |
 | `docs/ui.md` | The app's keys, pages, splash, battery and storage, and the board checks |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |
