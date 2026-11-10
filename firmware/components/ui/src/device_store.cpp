@@ -49,9 +49,16 @@ const char* FolderDeviceStore::deviceName(int index) const {
 int FolderDeviceStore::readFile(const char* path, std::unique_ptr<char[]>& out) {
   FILE* f = std::fopen(path, "rb");
   if (!f) return -1;
-  out.reset(new (std::nothrow) char[kMaxFileBytes]);
+  // Only as much heap as the file needs: on the board this runs while the engines are up.
+  long size = -1;
+  if (std::fseek(f, 0, SEEK_END) == 0) size = std::ftell(f);
+  std::rewind(f);
   int n = -1;
-  if (out) n = static_cast<int>(std::fread(out.get(), 1, kMaxFileBytes, f));
+  if (size >= 0) {
+    const int capacity = static_cast<int>(std::min<long>(size, kMaxFileBytes));
+    out.reset(new (std::nothrow) char[capacity > 0 ? capacity : 1]);
+    if (out) n = static_cast<int>(std::fread(out.get(), 1, static_cast<size_t>(capacity), f));
+  }
   std::fclose(f);
   return n;
 }

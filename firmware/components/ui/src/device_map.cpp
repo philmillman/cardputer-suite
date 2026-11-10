@@ -64,10 +64,10 @@ bool readNumber(const char* s, int& out) {
 
 // One "lo-hi: Label" part of a usage column.
 struct Segment {
-  int lo;
-  int hi;
+  uint8_t lo;
+  uint8_t hi;
+  uint16_t length;
   const char* text;
-  int length;
 };
 
 // Splits "0-31: Square; 32-63: Ramp" into segments. Returns the count, or -1 when it isn't
@@ -100,7 +100,8 @@ int splitUsage(const char* usage, Segment* out, int capacity) {
     while (end > text && end[-1] == ' ') --end;
     if (count == capacity) return -1;
     if (lo > 127 || hi > 127) return -1;
-    out[count++] = {lo, hi < lo ? lo : hi, text, static_cast<int>(end - text)};
+    out[count++] = {static_cast<uint8_t>(lo), static_cast<uint8_t>(hi < lo ? lo : hi),
+                    static_cast<uint16_t>(end - text), text};
   }
   return count;
 }
