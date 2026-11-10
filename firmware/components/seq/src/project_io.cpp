@@ -4,7 +4,9 @@ namespace seq {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
-constexpr uint8_t kVersion = 1;
+// 2 added each track's synth sound. Version 1 files still load, with every track on the
+// project's one synth preset.
+constexpr uint8_t kVersion = 2;
 
 // Counts when `out` is null.
 struct Writer {
@@ -106,6 +108,9 @@ void writeAll(const Project& p, Writer& w) {
       w.u8(m.env.sustain);
       w.u16(m.env.releaseTicks);
     }
+    w.u8(t.synthPreset);
+    w.u8(t.synthVoices);
+    w.u8(t.synthLevel);
   }
   w.u16(static_cast<uint16_t>(p.steps.size()));
   for (int i = 0; i < p.steps.size(); ++i) {
@@ -140,7 +145,8 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
   for (uint8_t b : kMagic) {
     if (r.u8() != b) return false;
   }
-  if (r.u8() != kVersion) return false;
+  const uint8_t version = r.u8();
+  if (version < 1 || version > kVersion) return false;
 
   // Two passes: check everything, then write. A bad file never touches the project.
   for (int pass = out ? 0 : 1; pass < 2; ++pass) {
@@ -226,6 +232,16 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
         m.env.decayTicks = r.u16();
         m.env.sustain = r.u8();
         m.env.releaseTicks = r.u16();
+      }
+      if (version >= 2) {
+        t.synthPreset = r.u8();
+        t.synthVoices = r.u8();
+        t.synthLevel = r.u8();
+        if (t.synthVoices < 1 || t.synthVoices > kMaxSynthVoices || t.synthLevel > 100) {
+          return false;
+        }
+      } else {
+        t.synthPreset = preset;
       }
       if (p) p->tracks[ti] = t;
     }

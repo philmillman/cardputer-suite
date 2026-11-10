@@ -402,7 +402,8 @@ void TrackScreen::build(ListRow* rows) {
                                        "F#", "G", "G#", "A", "A#", "B"};
   static const char* const kCurves[] = {"As played", "Fixed", "Scale", "Compress"};
   static const char* const kLabels[kRows] = {
-      "Track",       "Output",      "Channel",       "Length",      "Step size",
+      "Track",       "Output",      "Channel",       "  Sound",     "  Voices",
+      "  Level",     "Length",      "Step size",
       "Mute",        "Arp",         "  Arp rate",    "  Arp octaves", "  Arp gate",
       "Transpose",   "Chord",       "Scale",         "  Root",      "Echo repeats",
       "  Echo time", "  Echo decay", "Humanize time", "Humanize vel", "Velocity",
@@ -425,6 +426,22 @@ void TrackScreen::build(ListRow* rows) {
   rows[kTrack].valueColor = kAccent;
   text(kOutput, outputName(t.profile));
   value(kChannel, "%d", t.channel + 1);
+  // The synth's sound, which only means something when the track plays the synth.
+  const int soundTrack = seq_.synthSoundTrack(seq_.track());
+  if (soundTrack >= 0 && soundTrack != seq_.track()) {
+    // Another synth track on the same channel sets the sound.
+    std::snprintf(rows[kSound].value, sizeof(rows[kSound].value), "T%d's", soundTrack + 1);
+    rows[kSound].valueColor = kWarn;
+    rows[kVoices].valueColor = kTextDim;
+    rows[kLevel].valueColor = kTextDim;
+  } else {
+    text(kSound, synth::factoryPreset(t.synthPreset).name);
+    if (soundTrack < 0) {
+      for (int r : {kSound, kVoices, kLevel}) rows[r].valueColor = kTextDim;
+    }
+  }
+  value(kVoices, "%d", t.synthVoices);
+  value(kLevel, "%d%%", t.synthLevel);
   value(kLength, "%d steps", p.lengths[seq_.pattern()][seq_.track()]);
   formatDivision(t.stepTicks, rows[kStepSize].value, sizeof(rows[kStepSize].value));
   text(kMute, t.muted ? "Muted" : "Off");
@@ -475,9 +492,41 @@ void TrackScreen::change(int row, int d, bool big) {
       // A synth profile knows which channel its synth listens on.
       const int channel = profiles().at(t.profile).channel;
       if (channel >= 0) t.channel = static_cast<uint8_t>(channel);
+      // A track switched to the internal synth moves to a channel of its own (its track
+      // number) if another synth track has its channel, so it gets its own sound.
+      if (profiles().internal(t.profile)) {
+        auto sharedWith = [&](uint8_t ch) {
+          for (int i = 0; i < seq::kTracks; ++i) {
+            const seq::Track& other = p.tracks[i];
+            if (i != seq_.track() && profiles().internal(other.profile) &&
+                other.channel == ch) {
+              return true;
+            }
+          }
+          return false;
+        };
+        const auto own = static_cast<uint8_t>(seq_.track());
+        if (sharedWith(t.channel) && !sharedWith(own)) t.channel = own;
+      }
+      seq_.applySynth();
       break;
     }
-    case kChannel: t.channel = static_cast<uint8_t>(wrap(t.channel + d, 16)); break;
+    case kChannel:
+      t.channel = static_cast<uint8_t>(wrap(t.channel + d, 16));
+      seq_.applySynth();
+      break;
+    case kSound:
+      t.synthPreset = static_cast<uint8_t>(wrap(t.synthPreset + d, synth::kFactoryPresets));
+      seq_.applySynth();
+      break;
+    case kVoices:
+      t.synthVoices = static_cast<uint8_t>(step(t.synthVoices, 1, 6, 1, seq::kMaxSynthVoices));
+      seq_.applySynth();
+      break;
+    case kLevel:
+      t.synthLevel = static_cast<uint8_t>(step(t.synthLevel, 5, 25, 0, 100));
+      seq_.applySynth();
+      break;
     case kLength: {
       uint8_t& length = p.lengths[seq_.pattern()][seq_.track()];
       length = static_cast<uint8_t>(step(length, 1, 4, 1, seq::kMaxSteps));
@@ -557,7 +606,7 @@ void ProjectScreen::build(ListRow* rows, App& app) {
     sizesRead_ = true;
   }
   static const char* const kLabels[kRows] = {
-      "Tempo", "Clock",  "Synth preset", "Pattern",  "Pattern length",
+      "Tempo", "Clock",  "Synth FX", "Pattern",  "Pattern length",
       "Clear pattern", "Slot", "  Save to slot", "  Load slot", "New project"};
   for (int i = 0; i < kRows; ++i) {
     rows[i] = ListRow{};
@@ -569,7 +618,7 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   if (p.externalClock) rows[kTempo].valueColor = kTextDim;
   std::snprintf(rows[kClock].value, sizeof(rows[kClock].value), "%s",
                 p.externalClock ? "External" : "Internal");
-  std::snprintf(rows[kSynthPreset].value, sizeof(rows[kSynthPreset].value), "%s",
+  std::snprintf(rows[kSynthFx].value, sizeof(rows[kSynthFx].value), "%s",
                 synth::factoryPreset(p.internalPreset).name);
   const int queued = seq_.sequencer().queuedPattern();
   if (queued >= 0) {
@@ -616,7 +665,7 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
       if (d) seq_.setBpm(static_cast<int>(p.bpmHundredths) + d * (key.big ? 1000 : 100));
       break;
     case kClock: seq_.setExternalClock(!p.externalClock); break;
-    case kSynthPreset:
+    case kSynthFx:
       seq_.setInternalPreset(wrap(p.internalPreset + (d ? d : 1), synth::kFactoryPresets));
       break;
     case kPattern: seq_.queuePattern(seq_.pattern() + (d ? d : 1)); break;

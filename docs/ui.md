@@ -163,8 +163,8 @@ been sent.
 |---|---|
 | 1 Patterns | All 8 tracks of the current pattern, with the playhead. Up and down pick a track, as do `1` to `8`. Left and right change pattern. `-` and `=` change tempo |
 | 2 Steps | The selected track's steps, 16 at a time |
-| 3 Track | Output, channel, length, step size, mute, arp and MIDI effects |
-| 4 Project | Tempo, clock, the internal synth's preset, pattern length, clearing, and the save slots |
+| 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, arp and MIDI effects |
+| 4 Project | Tempo, clock, the internal synth's effects, pattern length, clearing, and the save slots |
 | 5 System | See below |
 
 On every Sequencer page, Space starts and stops. On Patterns, `m` mutes the selected
@@ -173,9 +173,25 @@ track, `t` taps the tempo, `r` arms recording, and Enter opens Steps.
 **Outputs.** Each track goes to a profile: the built-in **MIDI out**, which is USB and DIN
 together, the built-in internal **Synth**, or a synth profile from SD (see below). Picking
 a profile that names a channel moves the track to it. Routing is by channel: if any track
-sends a channel to the internal synth, every note on that channel goes there. Clock always goes out. The synth plays one factory preset
-for the whole project, set on Project, with a voice for any note on any of its channels. A
-new project starts with track 1 on the synth, so it makes sound on headphones.
+sends a channel to the internal synth, every note on that channel goes there. Clock always
+goes out. A new project starts with track 1 on the synth, so it makes sound on headphones.
+
+**Synth sounds.** Each synth track picks its own factory preset on Track, under Channel:
+
+- **Sound** is the preset. A preset with a different sound per string plays its first
+  string's sound here.
+- **Voices** is how many of the synth's six voices the track may use, 1 to 6. A track at its
+  limit steals from its own oldest note, so a pad can't cut off the bass. The six are shared,
+  so tracks that add up to more than six still steal from each other once all six sound. A
+  Mono preset always uses one voice and glides between held notes.
+- **Level** turns the track down against the others.
+
+The sound belongs to the channel, so two synth tracks on one channel share the lower
+track's sound, and the upper one shows `T1's` (or whichever track) in orange. Switching a
+track to Synth moves it to its own channel (its track number) when another synth track has
+its channel. The effects are shared by every track, and come from the preset chosen as
+**Synth FX** on Project. Projects saved before this play every track with the old project
+preset, as before.
 
 **Steps page keys.**
 
@@ -475,6 +491,16 @@ first. Then pick LFO from the mode menu (Fn+`` ` ``).
 - [ ] Several fast LFOs over DIN: no stuck or late notes on other gear, at Normal rate.
 - [ ] Power off and on: the slots and settings are still there.
 - [ ] Sequencer Track page: picking the profile moves the track to its channel.
+
+## Per-track synth sound checks on the board
+
+- [ ] Three synth tracks on Glass Fog, Bell Tine (FM) and Glide Lead (Mono): each plays its
+      own sound, and the Mono track glides without cutting the others.
+- [ ] Six notes held across those tracks with Glass Fog: Diagnostics shows CPU peak under
+      70% and no underruns.
+- [ ] A track at Voices 1 steals only its own notes. Level 50% is clearly quieter.
+- [ ] Changing Synth FX on Project changes the effects, not the tracks' sounds.
+- [ ] A project saved by the previous build loads and sounds the same.
 
 ## Phase 3 checks on the board
 

@@ -15,6 +15,26 @@ constexpr int kProjectSlots = 8;
 enum Output : uint8_t { kOutputMidi = 0, kOutputSynth = 1 };
 const char* outputName(uint8_t profile);
 
+// What the internal synth plays, for each MIDI channel some synth track uses.
+struct SynthSetup {
+  struct Part {
+    int8_t preset = -1;  // a factory preset, or -1 when no synth track uses the channel
+    uint8_t voices = seq::kMaxSynthVoices;
+    uint8_t level = 100;  // percent
+    bool operator==(const Part& o) const {
+      return preset == o.preset && voices == o.voices && level == o.level;
+    }
+  };
+  uint8_t fxPreset = 0;  // the factory preset whose effects are used
+  Part parts[16];
+  bool operator==(const SynthSetup& o) const {
+    for (int i = 0; i < 16; ++i) {
+      if (!(parts[i] == o.parts[i])) return false;
+    }
+    return fxPreset == o.fxPreset;
+  }
+};
+
 // The parts of the board the Sequencer screens need.
 class SeqBackend {
  public:
@@ -23,8 +43,8 @@ class SeqBackend {
   virtual void lock() = 0;
   virtual void unlock() = 0;
   virtual uint64_t nowMicros() = 0;
-  // The factory preset the internal synth plays.
-  virtual void setInternalPreset(uint8_t index) = 0;
+  // The internal synth's sounds, sent whenever a synth track's sound or channel changes.
+  virtual void setSynth(const SynthSetup& setup) = 0;
   // Project files. Slot 0 is the working copy kept across restarts; 1 to kProjectSlots
   // are the save slots.
   virtual int fileSize(int slot) = 0;  // -1 when there's no file
@@ -82,7 +102,15 @@ class SeqMode {
   void clearStep(int index);
   void changeStep(int index, StepParam param, int delta);
   void clearPattern();
+  // The factory preset whose effects the internal synth uses.
   void setInternalPreset(int index);
+  // Sends the synth sounds to the board again. Call after changing a track's output,
+  // channel or synth sound.
+  void applySynth();
+  SynthSetup synthSetup() const;
+  // The track whose synth sound `track`'s channel plays: itself, or a lower synth track on
+  // the same channel. -1 when the track doesn't play the synth.
+  int synthSoundTrack(int track) const;
   uint8_t entryNote() const { return entryNote_[track_]; }
   // For screens that change project fields directly.
   void edited() { dirty_ = true; }
