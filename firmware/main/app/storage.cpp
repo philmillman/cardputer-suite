@@ -1,6 +1,7 @@
 #include "storage.h"
 
 #include <cstdio>
+#include <sys/stat.h>
 
 #include "esp_littlefs.h"
 #include "nvs.h"
@@ -85,6 +86,17 @@ int loadFile(const char* name, uint8_t* out, int capacity) {
   const size_t n = std::fread(out, 1, static_cast<size_t>(capacity), f);
   std::fclose(f);
   return static_cast<int>(n);
+}
+
+int dataFileSize(const char* name) {
+  if (gDataError != ESP_OK) return -1;
+  char path[64];
+  std::snprintf(path, sizeof(path), "%s/%s", kDataMountPoint, name);
+  struct stat st;
+  if (stat(path, &st) == 0) return static_cast<int>(st.st_size);
+  char temp[68];
+  std::snprintf(temp, sizeof(temp), "%s.new", path);
+  return stat(temp, &st) == 0 ? static_cast<int>(st.st_size) : -1;
 }
 
 esp_err_t saveFile(const char* name, const uint8_t* data, int size) {

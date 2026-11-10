@@ -18,8 +18,8 @@ USB host mode (Fn+h) works with an H4MIDI and a minichord, and MIDI works both w
 the H4MIDI. Still to test: microSD, DIN MIDI, USB-to-audio latency, the H4MIDI hub route,
 and how much power host mode supplies. Results are in `docs/bringup.md`.
 
-The app UI is at phase 2 of 4: the shell, mode menu, System page, settings and Guitar Synth
-mode work. Sequencer and LFO modes have placeholder pages. See `docs/ui.md`.
+The app UI is at phase 3 of 4: the shell, mode menu, System page, settings, Guitar Synth
+mode and Sequencer mode work. LFO mode has a placeholder page. See `docs/ui.md`.
 
 ## Running it on a desktop
 

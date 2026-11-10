@@ -26,6 +26,7 @@ class Sequencer {
   bool playing() const { return playing_; }
 
   void setClockSource(ClockSource source);
+  ClockSource clockSource() const { return clockSource_; }
   void advanceMicros(uint32_t micros);
   void handleMidi(const midi::Event& e);
   // Returns the new tempo in hundredths of a BPM once there are enough taps.
@@ -35,8 +36,11 @@ class Sequencer {
   void queuePattern(uint8_t pattern);
   void setChainMode(bool on) { chainMode_ = on; }
   uint8_t currentPattern() const { return pattern_; }
+  // The pattern waiting for the next boundary, or -1.
+  int queuedPattern() const { return queuedPattern_; }
 
   void setLiveTrack(uint8_t track) { liveTrack_ = track; }
+  uint8_t liveTrack() const { return liveTrack_; }
   void liveNoteOn(uint8_t note, uint8_t velocity);
   void liveNoteOff(uint8_t note);
 
@@ -44,6 +48,8 @@ class Sequencer {
 
   // For the UI.
   int stepPosition(uint8_t track) const;
+  // Ticks since the track's step 0 on this pass through the pattern, for recording.
+  uint32_t trackTick(uint8_t track) const { return trackTick_[track]; }
   uint32_t droppedNotes() const { return dropped_; }
 
  private:

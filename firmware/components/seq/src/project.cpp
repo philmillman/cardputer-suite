@@ -68,8 +68,19 @@ void StepPool::clearPattern(uint8_t pattern) {
   size_ -= removed;
 }
 
-Project::Project() {
-  for (int t = 0; t < kTracks; ++t) tracks[t].channel = static_cast<uint8_t>(t);
+Project::Project() { reset(); }
+
+void Project::reset() {
+  steps.clear();
+  for (int t = 0; t < kTracks; ++t) {
+    tracks[t] = Track{};
+    tracks[t].channel = static_cast<uint8_t>(t);
+  }
+  for (ChainEntry& e : chain) e = ChainEntry{};
+  chainLength = 0;
+  bpmHundredths = 12000;
+  internalPreset = 0;
+  externalClock = false;
   for (int p = 0; p < kPatterns; ++p) {
     patternTicks[p] = kPpqn * 4;
     for (int t = 0; t < kTracks; ++t) lengths[p][t] = 16;
@@ -89,6 +100,17 @@ bool Project::toggleNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t n
   } else {
     s = steps.findOrCreate(pattern, track, step);
     if (!s) return false;
+  }
+  if (s->count == kChordNotes) return false;
+  s->notes[s->count++] = note;
+  return true;
+}
+
+bool Project::addNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note) {
+  Step* s = steps.findOrCreate(pattern, track, step);
+  if (!s) return false;
+  for (int i = 0; i < s->count; ++i) {
+    if (s->notes[i] == note) return true;
   }
   if (s->count == kChordNotes) return false;
   s->notes[s->count++] = note;

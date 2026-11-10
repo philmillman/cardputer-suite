@@ -21,6 +21,7 @@ enum Color : uint8_t {
   kBad,
   kInfo,
   kWhite,
+  kInfoDim,
   kColorCount,
 };
 

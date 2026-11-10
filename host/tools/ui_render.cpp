@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "fake_seq.h"
 #include "fake_synth.h"
 #include "fake_system.h"
 #include "key_script.h"
@@ -19,6 +20,8 @@
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
 #include "ui/screens.h"
+#include "ui/seq_mode.h"
+#include "ui/seq_screens.h"
 #include "ui/theme.h"
 
 namespace {
@@ -31,6 +34,7 @@ struct Scenario {
   bool splash = false;
   std::function<void(ui::SplashScreen&)> setUpSplash;
   std::function<void(FakeSynth&, ui::GuitarSynth&)> setUpSynth;
+  std::function<void(ui::SeqMode&)> setUpSeq;
 };
 
 // The pages each mode has so far. Mirrors firmware/main/app.
@@ -43,13 +47,25 @@ struct ModePages {
   ui::LearnScreen learn{guitar};
   ui::MonitorScreen monitor{guitar};
   ui::KeysScreen keys{guitar};
-  ui::PlaceholderScreen seq{"Patterns", "Sequencer", "Pattern view arrives in phase 3"};
+  seq::Project project;
+  FakeSeq seqBackend;
+  seq::Sequencer sequencer{project, seqBackend};
+  ui::SeqMode seqMode{project, sequencer, seqBackend};
+  ui::PatternsScreen patterns{seqMode};
+  ui::StepsScreen steps{seqMode};
+  ui::TrackScreen track{seqMode};
+  ui::ProjectScreen projectPage{seqMode};
   ui::PlaceholderScreen lfo{"Slots", "LFO", "LFO slots arrive in phase 4"};
   ui::SystemScreen system;
 
   void addTo(ui::App& app, ui::Mode mode) {
     switch (mode) {
-      case ui::Mode::Sequencer: app.addPage(&seq); break;
+      case ui::Mode::Sequencer:
+        app.addPage(&patterns);
+        app.addPage(&steps);
+        app.addPage(&track);
+        app.addPage(&projectPage);
+        break;
       case ui::Mode::Lfo: app.addPage(&lfo); break;
       default:
         app.addPage(&perform);
@@ -162,7 +178,52 @@ std::vector<Scenario> scenarios() {
   });
   addSynth("synth_monitor_empty", "fn+5", nullptr);
   addSynth("synth_keys", "fn+6 a d g", nullptr);
-  add("seq_patterns", Mode::Sequencer, "");
+  auto addSeq = [&](const char* name, const char* keys, std::function<void(ui::SeqMode&)> setUp) {
+    add(name, Mode::Sequencer, keys);
+    list.back().setUpSeq = std::move(setUp);
+  };
+  // A small song: a synth chord part, bass, hats and a sparse lead, playing.
+  auto song = [](ui::SeqMode& m) {
+    seq::Project& p = m.project();
+    const uint8_t chords[4][3] = {{52, 59, 67}, {48, 55, 64}, {55, 62, 71}, {50, 57, 66}};
+    for (int c = 0; c < 4; ++c) {
+      for (uint8_t n : chords[c]) p.addNote(0, 0, static_cast<uint8_t>(c * 4), n);
+    }
+    for (int i = 0; i < 16; i += 2) p.addNote(0, 1, static_cast<uint8_t>(i), 36);
+    p.tracks[1].profile = ui::kOutputMidi;
+    for (int i = 0; i < 16; ++i) p.addNote(0, 2, static_cast<uint8_t>(i), 42);
+    p.steps.find(0, 2, 3)->ratchet = 3;
+    p.lengths[0][3] = 32;
+    for (int i : {0, 3, 6, 10, 19, 22, 27}) p.addNote(0, 3, static_cast<uint8_t>(i), 72);
+    p.tracks[4].muted = true;
+    p.addNote(0, 4, 8, 60);
+    p.steps.find(0, 0, 4)->velocity = 70;
+    p.steps.find(0, 0, 8)->probability = 50;
+    m.togglePlay();
+    for (int i = 0; i < 5 * 24 + 3; ++i) m.sequencer().advanceMicros(5209);
+  };
+  addSeq("seq_patterns", "", song);
+  addSeq("seq_patterns_empty", "", nullptr);
+  addSeq("seq_patterns_queued_rec", "r right", song);
+  addSeq("seq_steps", "fn+2 right right right right v", song);
+  addSeq("seq_steps_empty", "fn+2 right", nullptr);
+  addSeq("seq_steps_keys", "fn+2 e", [](ui::SeqMode& m) {
+    m.project().addNote(0, 0, 0, 60);
+    m.project().addNote(0, 0, 0, 64);
+    m.setRecording(true);
+  });
+  addSeq("seq_steps_long_track", "4 enter down down down", song);
+  addSeq("seq_track", "fn+3", song);
+  addSeq("seq_track_scrolled", "fn+3 down down down down down down down down down down down",
+         [](ui::SeqMode& m) {
+           m.project().tracks[0].arp.mode = seq::ArpMode::UpDown;
+           m.project().tracks[0].fx.scale = seq::Scale::Dorian;
+           m.project().tracks[0].fx.echoRepeats = 2;
+         });
+  addSeq("seq_project", "fn+4", song);
+  addSeq("seq_project_load", "fn+4 down down down down down down down down enter", [](ui::SeqMode& m) {
+    m.saveSlot(1);
+  });
   add("lfo_slots", Mode::Lfo, "");
   add("system", Mode::GuitarSynth, "fn+7");
   add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
@@ -208,6 +269,8 @@ int main(int argc, char** argv) {
     pages.addTo(app, scenario.mode);
     if (scenario.setUpSynth) scenario.setUpSynth(pages.backend, pages.guitar);
     pages.guitar.begin();
+    pages.seqMode.begin();
+    if (scenario.setUpSeq) scenario.setUpSeq(pages.seqMode);
     ui::SplashScreen splash;
     if (scenario.splash) {
       scenario.setUpSplash(splash);

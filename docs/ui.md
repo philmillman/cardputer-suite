@@ -9,8 +9,8 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
-**Status:** phase 2 of 4. The shell, System page, settings and Guitar Synth mode work.
-Sequencer and LFO modes have a placeholder page until their own phase:
+**Status:** phase 3 of 4. The shell, System page, settings, Guitar Synth mode and
+Sequencer mode work. LFO mode has a placeholder page until phase 4:
 
 | Phase | What it adds |
 |---|---|
@@ -93,6 +93,52 @@ The monitor shows `U` for USB and `D` for DIN. The guitar settings take effect s
 away, but changing them resets the hold-off queue and the bend range each channel has
 been sent.
 
+## Sequencer pages
+
+| Page | What it does |
+|---|---|
+| 1 Patterns | All 8 tracks of the current pattern, with the playhead. Up and down pick a track, as do `1` to `8`. Left and right change pattern. `-` and `=` change tempo |
+| 2 Steps | The selected track's steps, 16 at a time |
+| 3 Track | Output, channel, length, step size, mute, arp and MIDI effects |
+| 4 Project | Tempo, clock, the internal synth's preset, pattern length, clearing, and the save slots |
+| 5 System | See below |
+
+On every Sequencer page, Space starts and stops. On Patterns, `m` mutes the selected
+track, `t` taps the tempo, `r` arms recording, and Enter opens Steps.
+
+**Outputs.** Each track goes to **MIDI out**, which is USB and DIN together, or to the
+internal **Synth**. Routing is by channel: if any track sends a channel to the synth, every
+note on that channel goes there. Clock always goes out. The synth plays one factory preset
+for the whole project, set on Project, with a voice for any note on any of its channels. A
+new project starts with track 1 on the synth, so it makes sound on headphones.
+
+**Steps page keys.**
+
+| Key | Action |
+|---|---|
+| Arrows | Move the cursor. Up and down move 8 steps. Past 16 steps, the grid pages |
+| Enter | Add the track's last note to an empty step, or clear a step |
+| Del | Clear the step |
+| `n` `v` `g` `p` `x` | Pick what `-` and `=` change: note, velocity, gate, probability or ratchet |
+| `-` `=` | Change it. Shift moves an octave, or 10, or 25% |
+| `e` | Key entry: the keys become a piano, `a` as C. `-` and `=` change octave, Enter moves to the next step, and `` ` `` leaves |
+| `r` | Recording on or off |
+| Space | Play or stop |
+
+In key entry, while stopped, each key adds that note to the cursor's step, or removes it if
+it's already there, and plays it. While playing, the keys play the selected track live, and
+with recording on they're written in too. A note goes on the nearest step, with its velocity
+and a gate from how long it was held, between 10% and 200%. MIDI notes from USB or DIN
+behave the same way while playing.
+
+On the grid, a filled step is orange on a synth track and blue on a MIDI track. A dim note
+name means the step's probability is under 100%, the bar on the right is velocity, and `x3`
+is a ratchet.
+
+**Saving.** The project in use is kept in flash and saved 5 seconds after the last edit, so
+it's still there after a restart. Project has 8 save slots. Saving to a used slot, loading
+and starting a new project all ask first.
+
 ## System page
 
 The last page in every mode.
@@ -117,8 +163,8 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 | Where | What |
 |---|---|
 | NVS | Settings, and the Guitar Synth sound, guitar setup and MIDI learn |
-| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, and projects from phase 3 |
-| microSD at `/sd` | Synth profiles, and exports and backups, from phase 3 |
+| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, and save slots in `project1.bin` to `project8.bin` |
+| microSD at `/sd` | Synth profiles from phase 4 |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.
@@ -160,9 +206,33 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 - `firmware/main/app`: start-up, engines, storage and `BoardSystem`. The UI hands the
   latest sound to the audio task through a slot guarded by a spinlock, so a fast run of
   edits can't lose the last one. The audio task publishes the string meters every 16ms.
+- `ui::SeqMode` holds Sequencer mode's state and does its editing, through
+  `ui::SeqBackend`. The sequencer task and the screens share a recursive mutex: the task
+  holds it for each tick, and screens hold it while they read or change the project.
+  Saving encodes the project under the lock and writes to flash after letting go of it.
+- `seq/project_io.h` saves a project field by field, with only the used steps, so a typical
+  project is a few KB. Loading checks the whole file before it touches the project.
+  `seq/recorder.h` places live notes on steps.
 - `platform::Display::pushIndexed` sends the frame in strips of 8 rows, and skips strips
   that haven't changed. The UI redraws every 50ms on core 0, below the sequencer's
   priority.
+
+## Phase 3 checks on the board
+
+Pick Sequencer from the mode menu (Fn+`` ` ``) first.
+
+- [ ] Steps: add a few steps on track 1, then Space. They play on the internal synth.
+- [ ] Track: set track 2 to MIDI out, add steps, and they reach the Mac or the H4MIDI.
+      Clock does too.
+- [ ] Key entry while stopped builds a chord on a step, and plays each note.
+- [ ] Recording: play along with `r` on, and the notes land on the nearest steps.
+- [ ] A MIDI keyboard on USB plays the selected track, and records too.
+- [ ] Editing steps while playing doesn't glitch the timing. A MIDI monitor on the Mac
+      still shows about 120.01 BPM.
+- [ ] Power off and on: the project is still there.
+- [ ] Save to slot 1, change things, then load slot 1: it comes back.
+- [ ] External clock from the Mac: Start, Stop and tempo follow it.
+- [ ] Fn+x stops the sequencer and silences the synth.
 
 ## Phase 2 checks on the board
 

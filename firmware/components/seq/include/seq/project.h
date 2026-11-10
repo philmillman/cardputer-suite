@@ -35,6 +35,13 @@ class StepPool {
   void clearPattern(uint8_t pattern);
   void clear() { size_ = 0; }
   int size() const { return size_; }
+  // The i-th used step, in pattern, track, step order.
+  const Step& at(int i, uint8_t& pattern, uint8_t& track, uint8_t& step) const {
+    pattern = static_cast<uint8_t>(keys_[i] >> 9);
+    track = static_cast<uint8_t>((keys_[i] >> 6) & 7);
+    step = static_cast<uint8_t>(keys_[i] & 63);
+    return steps_[i];
+  }
 
  private:
   static uint16_t makeKey(uint8_t pattern, uint8_t track, uint8_t step) {
@@ -156,6 +163,9 @@ struct ChainEntry {
 
 struct Project {
   Project();
+  // Back to an empty project, in place. A Project is 27KB, so assigning a fresh one would
+  // need that much stack for the temporary.
+  void reset();
 
   StepPool steps;
   Track tracks[kTracks];
@@ -164,10 +174,15 @@ struct Project {
   ChainEntry chain[kChainLength];
   uint8_t chainLength = 0;
   uint32_t bpmHundredths = 12000;
+  // The factory synth preset for tracks routed to the internal synth.
+  uint8_t internalPreset = 0;
+  bool externalClock = false;
 
   // Adds a note to a step's chord, or removes it if already there.
   // Returns false if the chord or the pool is full.
   bool toggleNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note);
+  // Adds a note if the chord doesn't have it already. Returns false if it's full.
+  bool addNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note);
 };
 
 }  // namespace seq

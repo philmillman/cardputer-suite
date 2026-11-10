@@ -23,6 +23,7 @@
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
 #include "ui/screens.h"
+#include "ui/seq_screens.h"
 #include "ui/theme.h"
 
 namespace {
@@ -47,7 +48,10 @@ ui::GuitarSetupScreen gGuitarPage(gGuitar);
 ui::LearnScreen gLearnPage(gGuitar);
 ui::MonitorScreen gMonitorPage(gGuitar);
 ui::KeysScreen gKeysPage(gGuitar);
-ui::PlaceholderScreen gSeqPage{"Patterns", "Sequencer", "Pattern view arrives in phase 3"};
+ui::PatternsScreen gPatternsPage(app::seqMode());
+ui::StepsScreen gStepsPage(app::seqMode());
+ui::TrackScreen gTrackPage(app::seqMode());
+ui::ProjectScreen gProjectPage(app::seqMode());
 ui::PlaceholderScreen gLfoPage{"Slots", "LFO", "LFO slots arrive in phase 4"};
 ui::SystemScreen gSystemPage;
 
@@ -109,7 +113,12 @@ bool watchForEscape(platform::Keyboard& keyboard, uint32_t untilMs) {
 
 void addPages(ui::Mode mode) {
   switch (mode) {
-    case ui::Mode::Sequencer: gApp.addPage(&gSeqPage); break;
+    case ui::Mode::Sequencer:
+      gApp.addPage(&gPatternsPage);
+      gApp.addPage(&gStepsPage);
+      gApp.addPage(&gTrackPage);
+      gApp.addPage(&gProjectPage);
+      break;
     case ui::Mode::Lfo: gApp.addPage(&gLfoPage); break;
     default:
       gApp.addPage(&gPerformPage);
@@ -121,6 +130,26 @@ void addPages(ui::Mode mode) {
       break;
   }
   gApp.addPage(&gSystemPage);
+}
+
+// ---- Sequencer working copy ----
+
+// Edits come in bursts, so the working copy waits for a pause before it's written.
+constexpr uint32_t kProjectSaveDelayMs = 5000;
+bool gProjectDirty = false;
+uint32_t gProjectChangedAt = 0;
+
+void saveProjectIfDue(uint32_t now) {
+  if (app::seqMode().takeDirty()) {
+    gProjectDirty = true;
+    gProjectChangedAt = now;
+  }
+  if (!gProjectDirty || now - gProjectChangedAt < kProjectSaveDelayMs) return;
+  gProjectDirty = false;
+  if (!app::seqMode().saveSlot(0)) {
+    ESP_LOGE(kTag, "saving the working project failed");
+    gApp.toast("Couldn't save the project");
+  }
 }
 
 // ---- Guitar Synth state ----
@@ -249,6 +278,8 @@ extern "C" void app_main(void) {
   if (guitarMode) loadGuitarState();
   app::engineStart(gSettings.mode);
   if (guitarMode) gGuitar.begin();
+  const bool seqMode = gSettings.mode == ui::Mode::Sequencer;
+  if (seqMode) app::seqMode().begin();
   addPages(gSettings.mode);
 
   // Errors stay readable for a while; a clean start only waits out the minimum.
@@ -280,6 +311,7 @@ extern "C" void app_main(void) {
       while (app::popUiMidi(e, source)) gGuitar.onMidi(e, source);
       saveGuitarState(now);
     }
+    if (seqMode) saveProjectIfDue(now);
     gSystem.saveIfDue(now);
     if (now - lastDraw >= kFrameMs) {
       lastDraw = now;
