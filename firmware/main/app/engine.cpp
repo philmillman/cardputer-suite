@@ -2,18 +2,22 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 
 #include "esp_cpu.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "platform/din_midi.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
 #include "seq/sequencer.h"
 #include "synth/guitar_input.h"
 #include "synth/macros.h"
 #include "synth/synth.h"
+#include "storage.h"
 
 namespace app {
 namespace {
@@ -29,6 +33,8 @@ using EventQueue = midi::SpscQueue<midi::Event, 128>;
 EventQueue gUsbToAudio;
 EventQueue gDinToAudio;
 EventQueue gUsbToSeq;
+EventQueue gDinToSeq;
+EventQueue gSeqToAudio;
 EventQueue gKeysToAudio;
 EventQueue gUsbToUi;
 EventQueue gDinToUi;
@@ -60,13 +66,26 @@ synth::GuitarInput gInput(gSynth);
 bool gHostMode = false;
 bool gSeqRunning = false;
 
-class UsbSink : public midi::Sink {
+bool channelInternal(uint8_t channel);
+
+// The sequencer's output. Channels a track routes to the internal synth go there, and
+// everything else, clock included, goes out of USB and DIN. It's only ever called with the
+// sequencer lock held, so the synth queue never has two writers at once.
+class RoutedSink : public midi::Sink {
  public:
-  void send(const midi::Event& e) override { usbSend(e); }
+  void send(const midi::Event& e) override {
+    if (!e.isRealtime() && channelInternal(e.channel())) {
+      gSeqToAudio.push(e);
+      return;
+    }
+    usbSend(e);
+    platform::dinMidiSend(e);
+  }
 };
-UsbSink gUsbSink;
+RoutedSink gSeqSink;
 seq::Project gProject;
-seq::Sequencer gSequencer(gProject, gUsbSink);
+seq::Sequencer gSequencer(gProject, gSeqSink);
+SemaphoreHandle_t gSeqLock = nullptr;
 
 std::atomic<bool> gPanic{false};
 std::atomic<bool> gSeqPanic{false};
@@ -160,6 +179,47 @@ class FirmwareSynth : public ui::SynthBackend {
 };
 FirmwareSynth gFirmwareSynth;
 
+class FirmwareSeq : public ui::SeqBackend {
+ public:
+  void lock() override { xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY); }
+  void unlock() override { xSemaphoreGiveRecursive(gSeqLock); }
+  uint64_t nowMicros() override { return static_cast<uint64_t>(esp_timer_get_time()); }
+  void setInternalPreset(uint8_t index) override {
+    gFirmwareSynth.loadSound(index, synth::presetMacros(synth::factoryPreset(index)), true);
+    // Tracks can share the synth on several channels, so it never guesses at strings.
+    synth::GuitarConfig poly;
+    poly.mode = synth::PickupMode::Poly;
+    poly.bendRangeSemis = 2.0f;
+    gFirmwareSynth.configureGuitar(poly);
+  }
+  int fileSize(int slot) override {
+    char name[24];
+    return dataFileSize(fileName(slot, name, sizeof(name)));
+  }
+  bool writeFile(int slot, const uint8_t* data, int size) override {
+    char name[24];
+    return saveFile(fileName(slot, name, sizeof(name)), data, size) == ESP_OK;
+  }
+  int readFile(int slot, uint8_t* out, int capacity) override {
+    char name[24];
+    return loadFile(fileName(slot, name, sizeof(name)), out, capacity);
+  }
+
+ private:
+  static const char* fileName(int slot, char* out, size_t size) {
+    if (slot == 0) {
+      std::snprintf(out, size, "project_working.bin");
+    } else {
+      std::snprintf(out, size, "project%d.bin", slot);
+    }
+    return out;
+  }
+};
+FirmwareSeq gFirmwareSeq;
+ui::SeqMode gSeqMode(gProject, gSequencer, gFirmwareSeq);
+
+bool channelInternal(uint8_t channel) { return gSeqMode.channelInternal(channel); }
+
 void audioTask(void*) {
   gSynth.prepare(platform::AudioOut::kSampleRate);
   gSynth.setPreset(synth::factoryPreset(0));
@@ -177,6 +237,7 @@ void audioTask(void*) {
     while (gUsbToAudio.pop(e)) gInput.handle(e);
     while (gDinToAudio.pop(e)) gInput.handle(e);
     while (gKeysToAudio.pop(e)) gInput.handle(e);
+    while (gSeqToAudio.pop(e)) gInput.handle(e);
     if (gPanic.exchange(false, std::memory_order_relaxed)) gSynth.panic();
 
     gInput.advance(kBlockMs);
@@ -207,18 +268,28 @@ void audioTask(void*) {
 
 // Timing runs here rather than from a hardware timer so that all sequencer calls stay on
 // one task. The accumulator keeps long-term tempo exact whatever the jitter.
+void seqInput(const midi::Event& e) {
+  // Notes play through the selected track, and record into it.
+  if (e.isNoteOn() || e.isNoteOff()) {
+    gSeqMode.liveInput(e);
+  } else {
+    gSequencer.handleMidi(e);
+  }
+}
+
 void sequencerTask(void*) {
   int64_t last = esp_timer_get_time();
   for (;;) {
     vTaskDelay(1);
+    xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY);
     const int64_t now = esp_timer_get_time();
     midi::Event e;
-    while (gUsbToSeq.pop(e)) gSequencer.handleMidi(e);
-    if (gSeqPanic.exchange(false, std::memory_order_relaxed) && gSequencer.playing()) {
-      gSequencer.stop();
-    }
+    while (gUsbToSeq.pop(e)) seqInput(e);
+    while (gDinToSeq.pop(e)) seqInput(e);
+    if (gSeqPanic.exchange(false, std::memory_order_relaxed)) gSequencer.stop();
     gSequencer.advanceMicros(static_cast<uint32_t>(now - last));
     last = now;
+    xSemaphoreGiveRecursive(gSeqLock);
   }
 }
 
@@ -240,22 +311,30 @@ bool usbSend(const midi::Event& e) {
 
 void onUsbMidi(const midi::Event& e, void*) {
   gUsbEvents.fetch_add(1, std::memory_order_relaxed);
-  if (e.isRealtime()) {
-    if (gSeqRunning) gUsbToSeq.push(e);
+  // In Sequencer mode everything goes through the sequencer, which routes it.
+  if (gSeqRunning) {
+    gUsbToSeq.push(e);
     return;
   }
+  if (e.isRealtime()) return;
   if (gAudioTask) gUsbToAudio.push(e);
   gUsbToUi.push(e);
 }
 
 void onDinMidi(const midi::Event& e, void*) {
   gDinEvents.fetch_add(1, std::memory_order_relaxed);
+  if (gSeqRunning) {
+    gDinToSeq.push(e);
+    return;
+  }
   if (e.isRealtime()) return;
   if (gAudioTask) gDinToAudio.push(e);
   gDinToUi.push(e);
 }
 
 ui::SynthBackend& synthBackend() { return gFirmwareSynth; }
+
+ui::SeqMode& seqMode() { return gSeqMode; }
 
 bool popUiMidi(midi::Event& event, ui::MidiSource& source) {
   if (gUsbToUi.pop(event)) {
@@ -274,6 +353,7 @@ void engineStart(ui::Mode mode) {
     xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1);
   }
   if (mode == ui::Mode::Sequencer) {
+    gSeqLock = xSemaphoreCreateRecursiveMutex();
     gSeqRunning = true;
     xTaskCreatePinnedToCore(sequencerTask, "sequencer", 4096, nullptr, 15, &gSequencerTask, 0);
   }

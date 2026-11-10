@@ -25,6 +25,8 @@ void describeData(char* out, size_t size);
 // Whole files under kDataMountPoint. Load returns the size read, or -1. Save writes a
 // temporary file and renames it over the old one, so a power cut can't leave half a file.
 int loadFile(const char* name, uint8_t* out, int capacity);
+// The size of a file under kDataMountPoint, or -1 if there isn't one.
+int dataFileSize(const char* name);
 esp_err_t saveFile(const char* name, const uint8_t* data, int size);
 
 }  // namespace app

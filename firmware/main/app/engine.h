@@ -4,6 +4,7 @@
 #include "midi/event.h"
 #include "platform/audio_out.h"
 #include "ui/guitar_synth.h"
+#include "ui/seq_mode.h"
 #include "ui/settings.h"
 
 namespace app {
@@ -36,6 +37,8 @@ ui::SynthBackend& synthBackend();
 // MIDI from USB and DIN, for the Guitar Synth log, program change and learn. Realtime
 // messages aren't passed on.
 bool popUiMidi(midi::Event& event, ui::MidiSource& source);
+// Sequencer mode's state, shared with the sequencer task under its lock.
+ui::SeqMode& seqMode();
 void enginePanic();
 EngineStats engineStats();
 

@@ -1,0 +1,272 @@
+#include <cstring>
+
+#include "../tools/fake_seq.h"
+#include "../tools/fake_system.h"
+#include "../tools/key_script.h"
+#include "seq/project.h"
+#include "seq/sequencer.h"
+#include "test.h"
+#include "ui/app.h"
+#include "ui/seq_mode.h"
+#include "ui/seq_screens.h"
+
+using namespace ui;
+
+namespace {
+
+// A Project is 27KB, so the rig is static and reset for each test.
+struct Rig {
+  seq::Project project;
+  FakeSeq fake;
+  seq::Sequencer sequencer{project, fake};
+  SeqMode mode{project, sequencer, fake};
+  FakeSystem system;
+  App app{system};
+  PatternsScreen patterns{mode};
+  StepsScreen steps{mode};
+  TrackScreen track{mode};
+  ProjectScreen projectPage{mode};
+  uint32_t now = 1000;
+
+  Rig() {
+    app.addPage(&patterns);
+    app.addPage(&steps);
+    app.addPage(&track);
+    app.addPage(&projectPage);
+    mode.begin();
+    app.tick(now);
+  }
+  void keys(const char* script) {
+    for (const RawKey& k : parseKeys(script)) {
+      app.handleKey(k);
+      now += 50;
+      app.tick(now);
+    }
+  }
+  void key(char c, bool pressed) {
+    RawKey k;
+    k.key = c;
+    k.pressed = pressed;
+    app.handleKey(k);
+  }
+  bool sent(const midi::Event& e) const {
+    for (const midi::Event& s : fake.sent) {
+      if (s == e) return true;
+    }
+    return false;
+  }
+};
+
+Rig* fresh() {
+  static Rig* rig = nullptr;
+  delete rig;
+  rig = new Rig();
+  return rig;
+}
+
+}  // namespace
+
+TEST(seq_ui_new_project_defaults) {
+  Rig& r = *fresh();
+  CHECK_EQ(r.project.tracks[0].profile, kOutputSynth);
+  CHECK_EQ(r.project.tracks[1].profile, kOutputMidi);
+  CHECK_EQ(r.fake.preset, 0);
+  CHECK(r.mode.channelInternal(0));
+  CHECK(!r.mode.channelInternal(1));
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_begin_loads_working_copy) {
+  Rig& r = *fresh();
+  r.project.bpmHundredths = 9000;
+  r.mode.toggleStep(3);
+  CHECK(r.mode.saveSlot(0));
+  r.project.reset();
+  r.mode.begin();
+  CHECK_EQ(r.project.bpmHundredths, 9000);
+  CHECK(r.mode.step(3) != nullptr);
+}
+
+TEST(seq_ui_toggle_step_uses_entry_note) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(2);
+  CHECK(r.mode.step(2) != nullptr);
+  CHECK_EQ(r.mode.step(2)->notes[0], 60);
+  r.mode.changeStep(2, StepParam::Note, 7);
+  CHECK_EQ(r.mode.step(2)->notes[0], 67);
+  r.mode.toggleStep(5);  // the entry note follows the last edit
+  CHECK_EQ(r.mode.step(5)->notes[0], 67);
+  r.mode.toggleStep(2);
+  CHECK(r.mode.step(2) == nullptr);
+  CHECK(r.mode.takeDirty());
+  CHECK(!r.mode.takeDirty());
+}
+
+TEST(seq_ui_step_params_clamp) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(0);
+  r.mode.changeStep(0, StepParam::Gate, 100);
+  CHECK_EQ(r.mode.step(0)->gate, 200);
+  r.mode.changeStep(0, StepParam::Probability, -100);
+  CHECK_EQ(r.mode.step(0)->probability, 0);
+  r.mode.changeStep(0, StepParam::Ratchet, 20);
+  CHECK_EQ(r.mode.step(0)->ratchet, 8);
+  r.mode.changeStep(0, StepParam::Note, 100);  // would go past 127: no change
+  CHECK_EQ(r.mode.step(0)->notes[0], 60);
+}
+
+TEST(seq_ui_save_writes_without_lock) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(1);
+  CHECK(r.mode.saveSlot(4));
+  CHECK_EQ(r.fake.lockedWrites, 0);
+  CHECK(r.fake.fileSize(4) > 0);
+  r.mode.toggleStep(1);
+  r.mode.toggleStep(9);
+  CHECK(r.mode.loadSlot(4));
+  CHECK(r.mode.step(1) != nullptr);
+  CHECK(r.mode.step(9) == nullptr);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_bad_slot_leaves_project) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(6);
+  r.fake.files[2] = {1, 2, 3, 4, 5, 6, 7, 8};
+  CHECK(!r.mode.loadSlot(2));
+  CHECK(!r.mode.loadSlot(7));  // empty
+  CHECK(r.mode.step(6) != nullptr);
+}
+
+TEST(seq_ui_recording_writes_steps) {
+  Rig& r = *fresh();
+  r.mode.setRecording(true);
+  r.mode.togglePlay();
+  // 4 steps of 24 ticks in, at 120 BPM a tick is 5208us.
+  for (int i = 0; i < 4 * 24; ++i) r.sequencer.advanceMicros(5209);
+  r.mode.liveInput(midi::Event::noteOn(0, 64, 99));
+  for (int i = 0; i < 12; ++i) r.sequencer.advanceMicros(5209);
+  r.mode.liveInput(midi::Event::noteOff(0, 64));
+  const seq::Step* s = r.mode.step(4);
+  CHECK(s != nullptr);
+  if (s) {
+    CHECK_EQ(s->notes[0], 64);
+    CHECK_EQ(s->velocity, 99);
+    CHECK(s->gate >= 45 && s->gate <= 55);
+  }
+  CHECK(r.sent(midi::Event::noteOn(0, 64, 99)));  // and it played
+}
+
+TEST(seq_ui_not_recording_only_plays) {
+  Rig& r = *fresh();
+  r.mode.togglePlay();
+  r.mode.liveInput(midi::Event::noteOn(0, 64, 99));
+  CHECK(r.project.steps.size() == 0);
+  CHECK(r.sent(midi::Event::noteOn(0, 64, 99)));
+}
+
+TEST(seq_ui_patterns_page_keys) {
+  Rig& r = *fresh();
+  r.keys("space");
+  CHECK(r.sequencer.playing());
+  r.keys("space 3 m");
+  CHECK(!r.sequencer.playing());
+  CHECK_EQ(r.mode.track(), 2);
+  CHECK(r.project.tracks[2].muted);
+  r.keys("right right");  // stopped, so the pattern changes at once
+  CHECK_EQ(r.mode.pattern(), 2);
+  r.keys("inc binc");
+  CHECK_EQ(r.project.bpmHundredths, 12000 + 100 + 1000);
+  r.keys("down enter");
+  CHECK_EQ(r.app.page(), 1);
+  CHECK_EQ(r.mode.track(), 3);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_steps_page_grid_and_params) {
+  Rig& r = *fresh();
+  r.keys("fn+2 right right enter v inc inc");
+  CHECK_EQ(r.app.page(), 1);
+  CHECK(r.mode.step(2) != nullptr);
+  CHECK_EQ(r.mode.step(2)->velocity, 102);
+  r.keys("down enter g bdec");
+  CHECK(r.mode.step(10) != nullptr);
+  CHECK_EQ(r.mode.step(10)->gate, 50);
+  r.key(kKeyDelete, true);
+  CHECK(r.mode.step(10) == nullptr);
+  r.keys("left left left");  // wraps round the 16 steps
+  CHECK_EQ(r.steps.cursor(), 7);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_steps_key_entry_builds_chord) {
+  Rig& r = *fresh();
+  r.keys("fn+2 e");
+  CHECK(r.steps.keyEntry());
+  r.key('a', true);
+  r.key('a', false);
+  r.key('d', true);
+  r.key('d', false);
+  CHECK(r.mode.step(0) != nullptr);
+  CHECK_EQ(r.mode.step(0)->count, 2);
+  CHECK(r.sent(midi::Event::noteOn(0, 60, 100)));  // auditioned on the track
+  r.keys("enter");  // next step
+  CHECK_EQ(r.steps.cursor(), 1);
+  r.key(';', true);  // a note, not Up
+  r.key(';', false);
+  CHECK_EQ(r.mode.step(1)->notes[0], 76);
+  r.keys("back");
+  CHECK(!r.steps.keyEntry());
+}
+
+TEST(seq_ui_leaving_steps_releases_keys) {
+  Rig& r = *fresh();
+  r.keys("fn+2 e");
+  r.mode.togglePlay();  // playing: keys play along
+  r.key('a', true);
+  r.keys("tab");
+  CHECK(r.sent(midi::Event::noteOff(0, 60)));
+}
+
+TEST(seq_ui_track_page_changes_output) {
+  Rig& r = *fresh();
+  r.keys("fn+3 down inc");  // Output: Synth -> MIDI out
+  CHECK_EQ(r.project.tracks[0].profile, kOutputMidi);
+  CHECK(!r.mode.channelInternal(0));
+  r.keys("down down inc inc");  // Length
+  CHECK_EQ(r.project.lengths[0][0], 18);
+  r.keys("up up up right");  // Track 2
+  CHECK_EQ(r.mode.track(), 1);
+}
+
+TEST(seq_ui_project_page_clear_and_save) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(0);
+  r.keys("fn+4 down down down down down enter y");
+  CHECK(r.mode.step(0) == nullptr);
+  r.mode.toggleStep(4);
+  r.keys("down down enter");  // Save to slot 1, which is empty: no confirm
+  CHECK(r.fake.fileSize(1) > 0);
+  r.keys("enter");  // now it asks first
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("back");
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_project_page_synth_preset) {
+  Rig& r = *fresh();
+  r.keys("fn+4 down down right right");
+  CHECK_EQ(r.project.internalPreset, 2);
+  CHECK_EQ(r.fake.preset, 2);
+}
+
+TEST(seq_ui_division_names) {
+  char text[12];
+  formatDivision(24, text, sizeof(text));
+  CHECK(std::strcmp(text, "1/16") == 0);
+  formatDivision(16, text, sizeof(text));
+  CHECK(std::strcmp(text, "1/16T") == 0);
+  formatDivision(96, text, sizeof(text));
+  CHECK(std::strcmp(text, "1/4") == 0);
+  CHECK_EQ(divisionTicks(divisionIndex(48) + 1), 64);
+}

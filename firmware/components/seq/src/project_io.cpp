@@ -1,0 +1,260 @@
+#include "seq/project_io.h"
+
+namespace seq {
+namespace {
+
+constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
+constexpr uint8_t kVersion = 1;
+
+// Counts when `out` is null.
+struct Writer {
+  uint8_t* out;
+  int n = 0;
+  void u8(uint8_t v) {
+    if (out) out[n] = v;
+    ++n;
+  }
+  void u16(uint16_t v) {
+    u8(static_cast<uint8_t>(v));
+    u8(static_cast<uint8_t>(v >> 8));
+  }
+  void u32(uint32_t v) {
+    u16(static_cast<uint16_t>(v));
+    u16(static_cast<uint16_t>(v >> 16));
+  }
+};
+
+struct Reader {
+  const uint8_t* data;
+  int size;
+  int n = 0;
+  bool ok = true;
+  uint8_t u8() {
+    if (n >= size) {
+      ok = false;
+      return 0;
+    }
+    return data[n++];
+  }
+  uint16_t u16() {
+    const uint16_t lo = u8();
+    return static_cast<uint16_t>(lo | (u8() << 8));
+  }
+  uint32_t u32() {
+    const uint32_t lo = u16();
+    return lo | (static_cast<uint32_t>(u16()) << 16);
+  }
+  // Reads a byte that must be below `limit`.
+  uint8_t below(uint8_t limit) {
+    const uint8_t v = u8();
+    if (v >= limit) ok = false;
+    return v;
+  }
+};
+
+void writeAll(const Project& p, Writer& w) {
+  for (uint8_t b : kMagic) w.u8(b);
+  w.u8(kVersion);
+  w.u32(p.bpmHundredths);
+  w.u8(p.internalPreset);
+  w.u8(p.externalClock ? 1 : 0);
+
+  w.u8(p.chainLength);
+  for (int i = 0; i < p.chainLength; ++i) {
+    w.u8(p.chain[i].pattern);
+    w.u8(p.chain[i].repeats);
+  }
+  for (int pat = 0; pat < kPatterns; ++pat) {
+    w.u16(p.patternTicks[pat]);
+    for (int t = 0; t < kTracks; ++t) w.u8(p.lengths[pat][t]);
+  }
+  for (const Track& t : p.tracks) {
+    w.u8(t.channel);
+    w.u8(t.profile);
+    w.u8(t.muted ? 1 : 0);
+    w.u8(t.stepTicks);
+    w.u8(static_cast<uint8_t>(t.arp.mode));
+    w.u8(t.arp.rateTicks);
+    w.u8(t.arp.octaves);
+    w.u8(t.arp.gate);
+    const FxConfig& fx = t.fx;
+    w.u8(static_cast<uint8_t>(fx.transpose));
+    w.u8(static_cast<uint8_t>(fx.chord));
+    w.u8(static_cast<uint8_t>(fx.scale));
+    w.u8(fx.scaleRoot);
+    w.u8(fx.echoRepeats);
+    w.u8(fx.echoTicks);
+    w.u8(fx.echoDecay);
+    w.u8(fx.humanizeTicks);
+    w.u8(fx.humanizeVelocity);
+    w.u8(static_cast<uint8_t>(fx.curve));
+    w.u8(fx.curveAmount);
+    for (const CcMod& m : t.mods) {
+      w.u8(static_cast<uint8_t>(m.source));
+      w.u8(m.cc);
+      w.u8(m.low);
+      w.u8(m.high);
+      w.u8(static_cast<uint8_t>(m.channel));
+      w.u8(static_cast<uint8_t>(m.lfo.shape));
+      w.u16(m.lfo.periodTicks);
+      w.u8(m.lfo.phase);
+      w.u8(m.lfo.retrigger ? 1 : 0);
+      w.u8(static_cast<uint8_t>(m.env.trigger));
+      w.u8(m.env.oneShot ? 1 : 0);
+      w.u16(m.env.attackTicks);
+      w.u16(m.env.decayTicks);
+      w.u8(m.env.sustain);
+      w.u16(m.env.releaseTicks);
+    }
+  }
+  w.u16(static_cast<uint16_t>(p.steps.size()));
+  for (int i = 0; i < p.steps.size(); ++i) {
+    uint8_t pattern, track, index;
+    const Step& s = p.steps.at(i, pattern, track, index);
+    w.u8(pattern);
+    w.u8(track);
+    w.u8(index);
+    w.u8(s.count);
+    for (int n = 0; n < s.count; ++n) w.u8(s.notes[n]);
+    w.u8(s.velocity);
+    w.u8(s.gate);
+    w.u8(s.probability);
+    w.u8(s.ratchet);
+  }
+}
+
+}  // namespace
+
+int encodeProject(const Project& project, uint8_t* out, int capacity) {
+  Writer count{nullptr};
+  writeAll(project, count);
+  if (out && capacity >= count.n) {
+    Writer w{out};
+    writeAll(project, w);
+  }
+  return count.n;
+}
+
+bool decodeProject(const uint8_t* data, int size, Project* out) {
+  Reader r{data, size};
+  for (uint8_t b : kMagic) {
+    if (r.u8() != b) return false;
+  }
+  if (r.u8() != kVersion) return false;
+
+  // Two passes: check everything, then write. A bad file never touches the project.
+  for (int pass = out ? 0 : 1; pass < 2; ++pass) {
+    const bool check = pass == 0 || !out;
+    Project* p = check ? nullptr : out;
+    r.n = 5;
+    r.ok = true;
+
+    const uint32_t bpm = r.u32();
+    if (bpm < 2000 || bpm > 30000) return false;
+    const uint8_t preset = r.u8();
+    const bool externalClock = r.u8() != 0;
+    if (p) {
+      p->bpmHundredths = bpm;
+      p->internalPreset = preset;
+      p->externalClock = externalClock;
+    }
+
+    const uint8_t chainLength = r.u8();
+    if (chainLength > kChainLength) return false;
+    for (int i = 0; i < kChainLength; ++i) {
+      ChainEntry e;
+      if (i < chainLength) {
+        e.pattern = r.below(kPatterns);
+        e.repeats = r.u8();
+      }
+      if (p) p->chain[i] = e;
+    }
+    if (p) p->chainLength = chainLength;
+
+    for (int pat = 0; pat < kPatterns; ++pat) {
+      const uint16_t ticks = r.u16();
+      if (ticks == 0) return false;
+      if (p) p->patternTicks[pat] = ticks;
+      for (int t = 0; t < kTracks; ++t) {
+        const uint8_t length = r.u8();
+        if (length < 1 || length > kMaxSteps) return false;
+        if (p) p->lengths[pat][t] = length;
+      }
+    }
+
+    for (int ti = 0; ti < kTracks; ++ti) {
+      Track t;
+      t.channel = r.below(16);
+      t.profile = r.u8();
+      t.muted = r.u8() != 0;
+      t.stepTicks = r.u8();
+      if (t.stepTicks == 0) return false;
+      t.arp.mode = static_cast<ArpMode>(r.below(static_cast<uint8_t>(ArpMode::AsPlayed) + 1));
+      t.arp.rateTicks = r.u8();
+      t.arp.octaves = r.u8();
+      t.arp.gate = r.u8();
+      FxConfig& fx = t.fx;
+      fx.transpose = static_cast<int8_t>(r.u8());
+      fx.chord = static_cast<ChordGen>(r.below(static_cast<uint8_t>(ChordGen::kCount)));
+      fx.scale = static_cast<Scale>(r.below(static_cast<uint8_t>(Scale::kCount)));
+      fx.scaleRoot = r.below(12);
+      fx.echoRepeats = r.u8();
+      fx.echoTicks = r.u8();
+      fx.echoDecay = r.u8();
+      fx.humanizeTicks = r.u8();
+      fx.humanizeVelocity = r.u8();
+      fx.curve = static_cast<VelocityCurve>(
+          r.below(static_cast<uint8_t>(VelocityCurve::Compress) + 1));
+      fx.curveAmount = r.u8();
+      for (CcMod& m : t.mods) {
+        m.source = static_cast<ModSource>(r.below(static_cast<uint8_t>(ModSource::Envelope) + 1));
+        m.cc = r.below(128);
+        m.low = r.below(128);
+        m.high = r.below(128);
+        m.channel = static_cast<int8_t>(r.u8());
+        if (m.channel < -1 || m.channel > 15) return false;
+        m.lfo.shape =
+            static_cast<LfoShape>(r.below(static_cast<uint8_t>(LfoShape::SmoothRandom) + 1));
+        m.lfo.periodTicks = r.u16();
+        if (m.lfo.periodTicks == 0) return false;
+        m.lfo.phase = r.u8();
+        m.lfo.retrigger = r.u8() != 0;
+        m.env.trigger =
+            static_cast<EnvTrigger>(r.below(static_cast<uint8_t>(EnvTrigger::Pattern) + 1));
+        m.env.oneShot = r.u8() != 0;
+        m.env.attackTicks = r.u16();
+        m.env.decayTicks = r.u16();
+        m.env.sustain = r.u8();
+        m.env.releaseTicks = r.u16();
+      }
+      if (p) p->tracks[ti] = t;
+    }
+
+    const uint16_t count = r.u16();
+    if (count > kStepPoolSize) return false;
+    if (p) p->steps.clear();
+    for (int i = 0; i < count; ++i) {
+      const uint8_t pattern = r.below(kPatterns);
+      const uint8_t track = r.below(kTracks);
+      const uint8_t index = r.below(kMaxSteps);
+      Step s;
+      s.count = r.u8();
+      if (s.count < 1 || s.count > kChordNotes) return false;
+      for (int n = 0; n < s.count; ++n) s.notes[n] = r.below(128);
+      s.velocity = r.below(128);
+      s.gate = r.u8();
+      s.probability = r.u8();
+      s.ratchet = r.u8();
+      if (s.probability > 100 || s.ratchet < 1 || s.gate == 0) return false;
+      if (p) {
+        Step* slot = p->steps.findOrCreate(pattern, track, index);
+        if (!slot) return false;
+        *slot = s;
+      }
+    }
+    if (!r.ok || r.n != size) return false;
+  }
+  return true;
+}
+
+}  // namespace seq

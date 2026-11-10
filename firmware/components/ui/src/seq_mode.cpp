@@ -1,0 +1,272 @@
+#include "ui/seq_mode.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+#include "seq/project_io.h"
+
+namespace ui {
+namespace {
+
+constexpr int kDivisions[kDivisionCount] = {12, 16, 24, 32, 48, 64, 96, 192};
+
+}  // namespace
+
+const char* outputName(uint8_t profile) {
+  switch (profile) {
+    case kOutputMidi: return "MIDI out";
+    case kOutputSynth: return "Synth";
+    default: return "?";
+  }
+}
+
+int divisionTicks(int index) { return kDivisions[std::clamp(index, 0, kDivisionCount - 1)]; }
+
+int divisionIndex(int ticks) {
+  for (int i = 0; i < kDivisionCount; ++i) {
+    if (kDivisions[i] >= ticks) return i;
+  }
+  return kDivisionCount - 1;
+}
+
+void formatDivision(int ticks, char* out, int size) {
+  static const char* const kNames[kDivisionCount] = {"1/32", "1/16T", "1/16", "1/8T",
+                                                     "1/8",  "1/4T",  "1/4",  "1/2"};
+  for (int i = 0; i < kDivisionCount; ++i) {
+    if (kDivisions[i] == ticks) {
+      std::snprintf(out, static_cast<size_t>(size), "%s", kNames[i]);
+      return;
+    }
+  }
+  std::snprintf(out, static_cast<size_t>(size), "%d ticks", ticks);
+}
+
+SeqMode::SeqMode(seq::Project& project, seq::Sequencer& sequencer, SeqBackend& backend)
+    : project_(project), sequencer_(sequencer), backend_(backend) {
+  for (uint8_t& note : entryNote_) note = 60;
+}
+
+void SeqMode::begin() {
+  if (!loadSlot(0)) newProject();
+  dirty_ = false;
+}
+
+void SeqMode::applyProject() {
+  Lock lock(*this);
+  sequencer_.setClockSource(project_.externalClock ? seq::ClockSource::External
+                                                   : seq::ClockSource::Internal);
+  sequencer_.setLiveTrack(static_cast<uint8_t>(track_));
+  backend_.setInternalPreset(project_.internalPreset);
+}
+
+void SeqMode::setTrack(int track) {
+  Lock lock(*this);
+  track_ = std::clamp(track, 0, seq::kTracks - 1);
+  recorder_.reset();
+  sequencer_.setLiveTrack(static_cast<uint8_t>(track_));
+}
+
+// ---- Transport ----
+
+void SeqMode::togglePlay() {
+  Lock lock(*this);
+  if (sequencer_.playing()) {
+    sequencer_.stop();
+    recorder_.reset();
+  } else {
+    sequencer_.start();
+  }
+}
+
+void SeqMode::tap() {
+  Lock lock(*this);
+  sequencer_.tapTempo(backend_.nowMicros());
+  dirty_ = true;
+}
+
+void SeqMode::setBpm(int hundredths) {
+  Lock lock(*this);
+  project_.bpmHundredths = static_cast<uint32_t>(std::clamp(hundredths, 2000, 30000));
+  dirty_ = true;
+}
+
+void SeqMode::setExternalClock(bool external) {
+  Lock lock(*this);
+  project_.externalClock = external;
+  sequencer_.setClockSource(external ? seq::ClockSource::External
+                                     : seq::ClockSource::Internal);
+  dirty_ = true;
+}
+
+void SeqMode::queuePattern(int pattern) {
+  Lock lock(*this);
+  sequencer_.queuePattern(static_cast<uint8_t>((pattern + seq::kPatterns) % seq::kPatterns));
+}
+
+// ---- Editing ----
+
+const seq::Step* SeqMode::step(int index) const {
+  return project_.steps.find(static_cast<uint8_t>(pattern()), static_cast<uint8_t>(track_),
+                             static_cast<uint8_t>(index));
+}
+
+void SeqMode::toggleStep(int index) {
+  Lock lock(*this);
+  const auto p = static_cast<uint8_t>(pattern());
+  const auto t = static_cast<uint8_t>(track_);
+  const auto i = static_cast<uint8_t>(index);
+  if (project_.steps.find(p, t, i)) {
+    project_.steps.erase(p, t, i);
+  } else {
+    project_.addNote(p, t, i, entryNote_[track_]);
+  }
+  dirty_ = true;
+}
+
+void SeqMode::toggleNote(int index, uint8_t note) {
+  Lock lock(*this);
+  project_.toggleNote(static_cast<uint8_t>(pattern()), static_cast<uint8_t>(track_),
+                      static_cast<uint8_t>(index), note);
+  entryNote_[track_] = note;
+  dirty_ = true;
+}
+
+void SeqMode::clearStep(int index) {
+  Lock lock(*this);
+  project_.steps.erase(static_cast<uint8_t>(pattern()), static_cast<uint8_t>(track_),
+                       static_cast<uint8_t>(index));
+  dirty_ = true;
+}
+
+void SeqMode::changeStep(int index, StepParam param, int delta) {
+  Lock lock(*this);
+  seq::Step* s = project_.steps.find(static_cast<uint8_t>(pattern()),
+                                     static_cast<uint8_t>(track_), static_cast<uint8_t>(index));
+  if (!s) return;
+  switch (param) {
+    case StepParam::Note: {
+      // The whole chord moves, and only if every note stays in range.
+      for (int i = 0; i < s->count; ++i) {
+        const int moved = s->notes[i] + delta;
+        if (moved < 0 || moved > 127) return;
+      }
+      for (int i = 0; i < s->count; ++i) s->notes[i] = static_cast<uint8_t>(s->notes[i] + delta);
+      entryNote_[track_] = s->notes[0];
+      break;
+    }
+    case StepParam::Velocity:
+      s->velocity = static_cast<uint8_t>(std::clamp(s->velocity + delta, 1, 127));
+      break;
+    case StepParam::Gate:
+      s->gate = static_cast<uint8_t>(std::clamp(s->gate + delta * 5, 5, 200));
+      break;
+    case StepParam::Probability:
+      s->probability = static_cast<uint8_t>(std::clamp(s->probability + delta * 5, 0, 100));
+      break;
+    case StepParam::Ratchet:
+      s->ratchet = static_cast<uint8_t>(std::clamp(s->ratchet + delta, 1, 8));
+      break;
+  }
+  dirty_ = true;
+}
+
+void SeqMode::clearPattern() {
+  Lock lock(*this);
+  project_.steps.clearPattern(static_cast<uint8_t>(pattern()));
+  dirty_ = true;
+}
+
+void SeqMode::setInternalPreset(int index) {
+  Lock lock(*this);
+  project_.internalPreset = static_cast<uint8_t>(index);
+  backend_.setInternalPreset(project_.internalPreset);
+  dirty_ = true;
+}
+
+// ---- Live ----
+
+void SeqMode::liveInput(const midi::Event& e) {
+  Lock lock(*this);
+  const bool record = recording_ && sequencer_.playing();
+  const auto t = static_cast<uint8_t>(track_);
+  if (e.isNoteOn()) {
+    if (record) {
+      recorder_.noteOn(project_, static_cast<uint8_t>(pattern()), t, sequencer_.trackTick(t),
+                       e.d1, e.d2);
+      dirty_ = true;
+    }
+    sequencer_.liveNoteOn(e.d1, e.d2);
+  } else if (e.isNoteOff()) {
+    if (record) recorder_.noteOff(project_, e.d1, sequencer_.trackTick(t));
+    sequencer_.liveNoteOff(e.d1);
+  }
+}
+
+void SeqMode::setRecording(bool on) {
+  Lock lock(*this);
+  recording_ = on;
+  recorder_.reset();
+}
+
+bool SeqMode::channelInternal(uint8_t channel) const {
+  for (const seq::Track& t : project_.tracks) {
+    if (t.profile == kOutputSynth && t.channel == channel) return true;
+  }
+  return false;
+}
+
+// ---- Files ----
+
+bool SeqMode::takeDirty() {
+  const bool d = dirty_;
+  dirty_ = false;
+  return d;
+}
+
+bool SeqMode::saveSlot(int slot) {
+  std::vector<uint8_t> bytes;
+  {
+    // Encoding is quick; the flash write afterwards happens without the lock, so the
+    // sequencer never waits on it.
+    Lock lock(*this);
+    bytes.resize(static_cast<size_t>(seq::encodeProject(project_, nullptr, 0)));
+    seq::encodeProject(project_, bytes.data(), static_cast<int>(bytes.size()));
+  }
+  return backend_.writeFile(slot, bytes.data(), static_cast<int>(bytes.size()));
+}
+
+bool SeqMode::loadSlot(int slot) {
+  const int size = backend_.fileSize(slot);
+  if (size <= 0) return false;
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  if (backend_.readFile(slot, bytes.data(), size) != size) return false;
+  if (!seq::decodeProject(bytes.data(), size, nullptr)) return false;
+  {
+    Lock lock(*this);
+    sequencer_.stop();
+    recorder_.reset();
+    seq::decodeProject(bytes.data(), size, &project_);
+    sequencer_.queuePattern(0);
+  }
+  applyProject();
+  dirty_ = true;  // the working copy becomes this project
+  return true;
+}
+
+void SeqMode::newProject() {
+  {
+    Lock lock(*this);
+    sequencer_.stop();
+    recorder_.reset();
+    project_.reset();
+    // Track 1 plays the internal synth, so a new project makes sound on headphones.
+    project_.tracks[0].profile = kOutputSynth;
+    sequencer_.queuePattern(0);
+  }
+  for (uint8_t& note : entryNote_) note = 60;
+  applyProject();
+  dirty_ = true;
+}
+
+}  // namespace ui
