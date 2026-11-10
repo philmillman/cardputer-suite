@@ -22,6 +22,8 @@
 #include "ui/canvas.h"
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
+#include "ui/lfo_screens.h"
+#include "ui/profiles.h"
 #include "ui/screens.h"
 #include "ui/seq_screens.h"
 #include "ui/theme.h"
@@ -52,7 +54,10 @@ ui::PatternsScreen gPatternsPage(app::seqMode());
 ui::StepsScreen gStepsPage(app::seqMode());
 ui::TrackScreen gTrackPage(app::seqMode());
 ui::ProjectScreen gProjectPage(app::seqMode());
-ui::PlaceholderScreen gLfoPage{"Slots", "LFO", "LFO slots arrive in phase 4"};
+ui::LfoSlotsScreen gLfoSlotsPage(app::lfoMode());
+ui::LfoEditScreen gLfoEditPage(app::lfoMode());
+ui::LfoScopeScreen gLfoScopePage(app::lfoMode());
+ui::LfoClockScreen gLfoClockPage(app::lfoMode());
 ui::SystemScreen gSystemPage;
 
 // Kept across a reset, so after a crash the next start can say how far it got.
@@ -119,7 +124,12 @@ void addPages(ui::Mode mode) {
       gApp.addPage(&gTrackPage);
       gApp.addPage(&gProjectPage);
       break;
-    case ui::Mode::Lfo: gApp.addPage(&gLfoPage); break;
+    case ui::Mode::Lfo:
+      gApp.addPage(&gLfoSlotsPage);
+      gApp.addPage(&gLfoEditPage);
+      gApp.addPage(&gLfoScopePage);
+      gApp.addPage(&gLfoClockPage);
+      break;
     default:
       gApp.addPage(&gPerformPage);
       gApp.addPage(&gSoundPage);
@@ -150,6 +160,33 @@ void saveProjectIfDue(uint32_t now) {
     ESP_LOGE(kTag, "saving the working project failed");
     gApp.toast("Couldn't save the project");
   }
+}
+
+// ---- LFO mode ----
+
+constexpr const char* kLfoSettingsKey = "lfo";
+bool gLfoDirty = false;
+uint32_t gLfoChangedAt = 0;
+
+void loadLfoSettings() {
+  uint8_t blob[ui::LfoMode::kSettingsBlobSize];
+  const int n = app::loadBlob(kLfoSettingsKey, blob, sizeof(blob));
+  if (n > 0) app::lfoMode().decodeSettings(blob, n);
+}
+
+void saveLfoIfDue(uint32_t now) {
+  ui::LfoMode& lfo = app::lfoMode();
+  if (lfo.takeSettingsDirty()) {
+    uint8_t blob[ui::LfoMode::kSettingsBlobSize];
+    app::saveBlob(kLfoSettingsKey, blob, lfo.encodeSettings(blob, sizeof(blob)));
+  }
+  if (lfo.takeDirty()) {
+    gLfoDirty = true;
+    gLfoChangedAt = now;
+  }
+  if (!gLfoDirty || now - gLfoChangedAt < kProjectSaveDelayMs) return;
+  gLfoDirty = false;
+  if (!lfo.saveWorking()) gApp.toast("Couldn't save the LFO slots");
 }
 
 // ---- Guitar Synth state ----
@@ -270,7 +307,20 @@ extern "C" void app_main(void) {
   setStage("data");
   report("Flash storage", app::dataBegin());
   setStage("sd");
-  gSystem.setSdStatus(platform::sdMount() == ESP_OK ? "mounted" : "no card");
+  const bool sd = platform::sdMount() == ESP_OK;
+  gSystem.setSdStatus(sd ? "mounted" : "no card");
+  if (sd) {
+    setStage("profiles");
+    char error[48];
+    const int loaded = app::loadProfiles(ui::profiles(), error, sizeof(error));
+    ESP_LOGI(kTag, "loaded %d synth profiles", loaded);
+    if (error[0]) {
+      char message[64];
+      std::snprintf(message, sizeof(message), "Profile %s", error);
+      gSplash.addMessage(message);
+      render();
+    }
+  }
   gSystem.applySettings();
 
   setStage("engines");
@@ -280,6 +330,11 @@ extern "C" void app_main(void) {
   if (guitarMode) gGuitar.begin();
   const bool seqMode = gSettings.mode == ui::Mode::Sequencer;
   if (seqMode) app::seqMode().begin();
+  const bool lfoMode = gSettings.mode == ui::Mode::Lfo;
+  if (lfoMode) {
+    loadLfoSettings();
+    app::lfoMode().begin();
+  }
   addPages(gSettings.mode);
 
   // Errors stay readable for a while; a clean start only waits out the minimum.
@@ -312,9 +367,11 @@ extern "C" void app_main(void) {
       saveGuitarState(now);
     }
     if (seqMode) saveProjectIfDue(now);
+    if (lfoMode) saveLfoIfDue(now);
     gSystem.saveIfDue(now);
     if (now - lastDraw >= kFrameMs) {
       lastDraw = now;
+      if (lfoMode) app::lfoMode().sample();  // the scope's history, whichever page is up
       render();
     }
     vTaskDelay(pdMS_TO_TICKS(5));

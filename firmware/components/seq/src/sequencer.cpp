@@ -48,9 +48,6 @@ constexpr uint32_t kMaxBpmHundredths = 30000;
 constexpr uint64_t kTapTimeoutMicros = 2000000;
 constexpr uint32_t kLiveEchoLengthTicks = 12;
 constexpr uint32_t kModIntervalTicks = 2;
-// DIN writes block the sequencer task and USB drops packets when its FIFO is
-// full, so CC movement can't be allowed to crowd out notes and clock.
-constexpr int kCcPerModUpdate = 4;
 constexpr uint32_t kNoCycle = 0xFFFFFFFFu;
 
 inline bool isDue(uint32_t tick, uint32_t now) {
@@ -552,7 +549,9 @@ void Sequencer::runMods() {
   modDivider_ = (modDivider_ + 1) % kModIntervalTicks;
   if (!due) return;
   constexpr int kModCount = kTracks * kCcMods;
-  int budget = kCcPerModUpdate;
+  // DIN writes block the sequencer task and USB drops packets when its FIFO is full, so
+  // CC movement can't be allowed to crowd out notes and clock.
+  int budget = ccPerUpdate_;
   const int first = nextMod_;
   for (int i = 0; i < kModCount && budget > 0; ++i) {
     const int index = (first + i) % kModCount;

@@ -1,9 +1,9 @@
 # CC modulation
 
-Each sequencer track has 4 modulators. Each one sends an LFO or an envelope to one CC. This
-is written and tested on a desktop only, and there's no screen to assign them yet: that
-comes with the Sequencer UI in milestone 5. Until then they're set in code, on
-`Track::mods` in `firmware/components/seq/include/seq/project.h`.
+Each sequencer track has 4 modulators. Each one sends an LFO or an envelope to one CC.
+LFO mode, in `docs/ui.md`, puts 16 of them on screen to drive external gear. The Sequencer
+pages don't edit a track's modulators yet, so in Sequencer mode they're still set in code,
+on `Track::mods` in `firmware/components/seq/include/seq/project.h`.
 
 ## Settings on every modulator
 
@@ -60,6 +60,9 @@ to DIN block the sequencer task and USB drops packets when its buffer is full, s
 limit heavy modulation could delay clock or lose note-offs. Modulators take turns when the
 limit is reached, so none of them stalls. The first value of an envelope or a retriggered
 LFO goes out straight away and doesn't count toward the limit.
+
+`Sequencer::setCcPerUpdate` changes the limit. LFO mode's Fast CC rate sets it to 8, for
+USB without DIN.
 
 Neither figure has been tested on hardware yet. Bring-up should check them with several
 modulators running on a real synth.

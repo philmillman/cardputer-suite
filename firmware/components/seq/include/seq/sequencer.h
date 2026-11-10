@@ -46,6 +46,16 @@ class Sequencer {
 
   void setRandomSeed(uint32_t seed) { rng_ = seed ? seed : 1; }
 
+  // For driving modulators without playing notes, as LFO mode does: a note starting or
+  // ending as far as a track's envelopes are concerned.
+  void gateOn(uint8_t track) { noteStarted(track); }
+  void gateOff(uint8_t track) { noteEnded(track); }
+  // The CC value a modulator last sent, or -1.
+  int modValue(uint8_t track, uint8_t mod) const { return mods_[track][mod].lastValue; }
+  // How many modulator CCs may go out per update, every 2 ticks. 4 keeps a DIN cable
+  // well clear of full at 120 BPM; USB alone can take more.
+  void setCcPerUpdate(int count) { ccPerUpdate_ = count < 1 ? 1 : count; }
+
   // For the UI.
   int stepPosition(uint8_t track) const;
   // Ticks since the track's step 0 on this pass through the pattern, for recording.
@@ -147,6 +157,7 @@ class Sequencer {
   ModState mods_[kTracks][kCcMods];
   uint16_t trackNotes_[kTracks] = {};  // notes sounding, which is an envelope's gate
   int nextMod_ = 0;
+  int ccPerUpdate_ = 4;
   uint32_t rng_ = 0x1234567u;
 
   uint64_t lastTapMicros_ = 0;

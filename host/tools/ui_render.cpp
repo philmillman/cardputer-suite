@@ -19,6 +19,9 @@
 #include "ui/canvas.h"
 #include "ui/guitar_screens.h"
 #include "ui/guitar_synth.h"
+#include "ui/lfo_mode.h"
+#include "ui/lfo_screens.h"
+#include "ui/profiles.h"
 #include "ui/screens.h"
 #include "ui/seq_mode.h"
 #include "ui/seq_screens.h"
@@ -35,6 +38,7 @@ struct Scenario {
   std::function<void(ui::SplashScreen&)> setUpSplash;
   std::function<void(FakeSynth&, ui::GuitarSynth&)> setUpSynth;
   std::function<void(ui::SeqMode&)> setUpSeq;
+  std::function<void(ui::LfoMode&)> setUpLfo;
 };
 
 // The pages each mode has so far. Mirrors firmware/main/app.
@@ -55,7 +59,14 @@ struct ModePages {
   ui::StepsScreen steps{seqMode};
   ui::TrackScreen track{seqMode};
   ui::ProjectScreen projectPage{seqMode};
-  ui::PlaceholderScreen lfo{"Slots", "LFO", "LFO slots arrive in phase 4"};
+  seq::Project lfoProject;
+  FakeSeq lfoBackend;
+  seq::Sequencer lfoSequencer{lfoProject, lfoBackend};
+  ui::LfoMode lfoMode{lfoProject, lfoSequencer, lfoBackend};
+  ui::LfoSlotsScreen lfoSlots{lfoMode};
+  ui::LfoEditScreen lfoEdit{lfoMode};
+  ui::LfoScopeScreen lfoScope{lfoMode};
+  ui::LfoClockScreen lfoClock{lfoMode};
   ui::SystemScreen system;
 
   void addTo(ui::App& app, ui::Mode mode) {
@@ -66,7 +77,12 @@ struct ModePages {
         app.addPage(&track);
         app.addPage(&projectPage);
         break;
-      case ui::Mode::Lfo: app.addPage(&lfo); break;
+      case ui::Mode::Lfo:
+        app.addPage(&lfoSlots);
+        app.addPage(&lfoEdit);
+        app.addPage(&lfoScope);
+        app.addPage(&lfoClock);
+        break;
       default:
         app.addPage(&perform);
         app.addPage(&sound);
@@ -224,7 +240,59 @@ std::vector<Scenario> scenarios() {
   addSeq("seq_project_load", "fn+4 down down down down down down down down enter", [](ui::SeqMode& m) {
     m.saveSlot(1);
   });
-  add("lfo_slots", Mode::Lfo, "");
+  auto addLfo = [&](const char* name, const char* keys, std::function<void(ui::LfoMode&)> setUp) {
+    add(name, Mode::Lfo, keys);
+    list.back().setUpLfo = std::move(setUp);
+  };
+  // A rig of a few LFOs and envelopes on a synth with a profile, run for a while.
+  auto rig = [](ui::LfoMode& l) {
+    struct Setup {
+      int slot;
+      seq::ModSource source;
+      uint8_t cc;
+      seq::LfoShape shape;
+      uint16_t period;
+    };
+    const Setup setups[] = {
+        {0, seq::ModSource::Lfo, 43, seq::LfoShape::Sine, 384},
+        {1, seq::ModSource::Lfo, 44, seq::LfoShape::Triangle, 192},
+        {2, seq::ModSource::Envelope, 45, seq::LfoShape::Sine, 384},
+        {3, seq::ModSource::Lfo, 74, seq::LfoShape::SmoothRandom, 96},
+        {5, seq::ModSource::Lfo, 10, seq::LfoShape::Square, 768},
+        {9, seq::ModSource::Lfo, 1, seq::LfoShape::Saw, 384},
+    };
+    for (const Setup& s : setups) {
+      seq::CcMod& m = l.mod(s.slot);
+      m.source = s.source;
+      m.cc = s.cc;
+      m.lfo.shape = s.shape;
+      m.lfo.periodTicks = s.period;
+      m.channel = 2;
+      m.env.attackTicks = 24;
+      m.env.decayTicks = 96;
+      m.env.sustain = 40;
+      m.env.releaseTicks = 192;
+    }
+    l.mod(1).low = 30;
+    l.mod(1).high = 100;
+    for (int s : {0, 1, 2, 3}) l.setProfile(s, 2);
+    l.setInputChannel(0);
+    for (int i = 0; i < 160; ++i) {
+      if (i == 40) l.input(midi::Event::noteOn(0, 60, 100));
+      if (i == 110) l.input(midi::Event::noteOff(0, 60));
+      for (int t = 0; t < 8; ++t) l.sequencer().advanceMicros(5209);
+      l.sample();
+    }
+  };
+  addLfo("lfo_slots", "", rig);
+  addLfo("lfo_slots_empty", "", nullptr);
+  addLfo("lfo_slots_page2", "right", rig);
+  addLfo("lfo_edit_lfo", "fn+2", rig);
+  addLfo("lfo_edit_env", "down down fn+2 down down down down down down down down", rig);
+  addLfo("lfo_scope", "fn+3", rig);
+  addLfo("lfo_scope_env", "down down fn+3", rig);
+  addLfo("lfo_scope_off", "down down down down fn+3", rig);
+  addLfo("lfo_clock", "fn+4", rig);
   add("system", Mode::GuitarSynth, "fn+7");
   add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
   add("system_host_minichord", Mode::GuitarSynth, "fn+7",
@@ -258,6 +326,14 @@ int main(int argc, char** argv) {
   const std::string outDir = argv[1];
   const int scale = argc > 2 ? std::atoi(argv[2]) : 2;
 
+  // One synth profile from SD, as the board would load it.
+  static const char kProfile[] =
+      "name = Minilogue XD\nchannel = 3\n43 = Cutoff\n44 = Resonance\n45 = EG amount\n"
+      "74 = Drive\n";
+  ui::Profile profile;
+  ui::parseProfile(kProfile, static_cast<int>(sizeof(kProfile) - 1), profile);
+  ui::profiles().add(profile);
+
   int failures = 0;
   for (const Scenario& scenario : scenarios()) {
     FakeSystem system;
@@ -271,6 +347,8 @@ int main(int argc, char** argv) {
     pages.guitar.begin();
     pages.seqMode.begin();
     if (scenario.setUpSeq) scenario.setUpSeq(pages.seqMode);
+    pages.lfoMode.begin();
+    if (scenario.setUpLfo) scenario.setUpLfo(pages.lfoMode);
     ui::SplashScreen splash;
     if (scenario.splash) {
       scenario.setUpSplash(splash);

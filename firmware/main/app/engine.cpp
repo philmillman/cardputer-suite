@@ -64,9 +64,11 @@ synth::Synth gSynth;
 synth::GuitarInput gInput(gSynth);
 
 bool gHostMode = false;
-bool gSeqRunning = false;
+bool gSeqRunning = false;  // the sequencer task runs, in Sequencer or LFO mode
+bool gLfoRunning = false;
 
 bool channelInternal(uint8_t channel);
+bool lfoShouldSend(const midi::Event& e);
 
 // The sequencer's output. Channels a track routes to the internal synth go there, and
 // everything else, clock included, goes out of USB and DIN. It's only ever called with the
@@ -74,6 +76,13 @@ bool channelInternal(uint8_t channel);
 class RoutedSink : public midi::Sink {
  public:
   void send(const midi::Event& e) override {
+    if (gLfoRunning) {
+      // LFO mode only drives external gear.
+      if (!lfoShouldSend(e)) return;
+      usbSend(e);
+      platform::dinMidiSend(e);
+      return;
+    }
     if (!e.isRealtime() && channelInternal(e.channel())) {
       gSeqToAudio.push(e);
       return;
@@ -181,6 +190,7 @@ FirmwareSynth gFirmwareSynth;
 
 class FirmwareSeq : public ui::SeqBackend {
  public:
+  explicit FirmwareSeq(const char* prefix) : prefix_(prefix) {}
   void lock() override { xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY); }
   void unlock() override { xSemaphoreGiveRecursive(gSeqLock); }
   uint64_t nowMicros() override { return static_cast<uint64_t>(esp_timer_get_time()); }
@@ -206,19 +216,24 @@ class FirmwareSeq : public ui::SeqBackend {
   }
 
  private:
-  static const char* fileName(int slot, char* out, size_t size) {
+  const char* fileName(int slot, char* out, size_t size) const {
     if (slot == 0) {
-      std::snprintf(out, size, "project_working.bin");
+      std::snprintf(out, size, "%s_working.bin", prefix_);
     } else {
-      std::snprintf(out, size, "project%d.bin", slot);
+      std::snprintf(out, size, "%s%d.bin", prefix_, slot);
     }
     return out;
   }
+  const char* prefix_;
 };
-FirmwareSeq gFirmwareSeq;
+// Only one mode runs, so both share the project and sequencer, with their own files.
+FirmwareSeq gFirmwareSeq("project");
+FirmwareSeq gFirmwareLfo("lfo");
 ui::SeqMode gSeqMode(gProject, gSequencer, gFirmwareSeq);
+ui::LfoMode gLfoMode(gProject, gSequencer, gFirmwareLfo);
 
 bool channelInternal(uint8_t channel) { return gSeqMode.channelInternal(channel); }
+bool lfoShouldSend(const midi::Event& e) { return gLfoMode.shouldSend(e); }
 
 void audioTask(void*) {
   gSynth.prepare(platform::AudioOut::kSampleRate);
@@ -269,6 +284,10 @@ void audioTask(void*) {
 // Timing runs here rather than from a hardware timer so that all sequencer calls stay on
 // one task. The accumulator keeps long-term tempo exact whatever the jitter.
 void seqInput(const midi::Event& e) {
+  if (gLfoRunning) {
+    gLfoMode.input(e);
+    return;
+  }
   // Notes play through the selected track, and record into it.
   if (e.isNoteOn() || e.isNoteOff()) {
     gSeqMode.liveInput(e);
@@ -336,6 +355,8 @@ ui::SynthBackend& synthBackend() { return gFirmwareSynth; }
 
 ui::SeqMode& seqMode() { return gSeqMode; }
 
+ui::LfoMode& lfoMode() { return gLfoMode; }
+
 bool popUiMidi(midi::Event& event, ui::MidiSource& source) {
   if (gUsbToUi.pop(event)) {
     source = ui::MidiSource::Usb;
@@ -352,8 +373,9 @@ void engineStart(ui::Mode mode) {
   if (modeUsesAudio(mode)) {
     xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1);
   }
-  if (mode == ui::Mode::Sequencer) {
+  if (mode == ui::Mode::Sequencer || mode == ui::Mode::Lfo) {
     gSeqLock = xSemaphoreCreateRecursiveMutex();
+    gLfoRunning = mode == ui::Mode::Lfo;
     gSeqRunning = true;
     xTaskCreatePinnedToCore(sequencerTask, "sequencer", 4096, nullptr, 15, &gSequencerTask, 0);
   }

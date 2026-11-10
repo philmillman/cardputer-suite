@@ -7,6 +7,7 @@
 #include "synth/patch.h"
 #include "ui/app.h"
 #include "ui/guitar_synth.h"
+#include "ui/profiles.h"
 #include "ui/theme.h"
 
 namespace ui {
@@ -136,7 +137,7 @@ void PatternsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     }
     std::snprintf(text, sizeof(text), "%d", t + 1);
     canvas.text(kMargin + 2, y + 2, text, selected ? kAccent : kTextDim);
-    std::snprintf(text, sizeof(text), "%s%d", track.profile == kOutputSynth ? "S" : "c",
+    std::snprintf(text, sizeof(text), "%s%d", profiles().internal(track.profile) ? "S" : "c",
                   track.channel + 1);
     canvas.text(kMargin + 12, y + 2, text, track.muted ? kLine : kTextDim);
     if (track.muted) canvas.text(stripX - 9, y + 2, "M", kWarn);
@@ -145,7 +146,7 @@ void PatternsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     const int position = s.playing() ? s.stepPosition(static_cast<uint8_t>(t)) : -1;
     // Long tracks show the 16 steps around the playhead.
     const int first = position >= 0 ? (position / kWindow) * kWindow : 0;
-    const uint8_t filled = track.profile == kOutputSynth ? kAccent : kInfo;  // as on Steps
+    const uint8_t filled = profiles().internal(track.profile) ? kAccent : kInfo;  // as on Steps
     for (int i = 0; i < kWindow && first + i < length; ++i) {
       const int index = first + i;
       const Rect cell{stripX + i * cellW, y + 1, cellW - 1, rowH - 3};
@@ -303,7 +304,7 @@ void StepsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   const int cellW = (Canvas::kWidth - 2 * kMargin) / 8;
   const int cellH = 32;
   const int gridTop = body.y + 15;
-  const bool synthTrack = track.profile == kOutputSynth;
+  const bool synthTrack = profiles().internal(track.profile);
   const uint8_t filled = synthTrack ? kAccentDim : kInfoDim;
   for (int i = 0; i < kWindow; ++i) {
     const int index = page * kWindow + i;
@@ -469,7 +470,13 @@ void TrackScreen::change(int row, int d, bool big) {
   };
   switch (row) {
     case kTrack: seq_.setTrack(wrap(seq_.track() + d, seq::kTracks)); return;
-    case kOutput: t.profile = static_cast<uint8_t>(wrap(t.profile + d, kOutputCount)); break;
+    case kOutput: {
+      t.profile = static_cast<uint8_t>(wrap(t.profile + d, profiles().count()));
+      // A synth profile knows which channel its synth listens on.
+      const int channel = profiles().at(t.profile).channel;
+      if (channel >= 0) t.channel = static_cast<uint8_t>(channel);
+      break;
+    }
     case kChannel: t.channel = static_cast<uint8_t>(wrap(t.channel + d, 16)); break;
     case kLength: {
       uint8_t& length = p.lengths[seq_.pattern()][seq_.track()];

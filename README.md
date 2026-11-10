@@ -18,8 +18,8 @@ USB host mode (Fn+h) works with an H4MIDI and a minichord, and MIDI works both w
 the H4MIDI. Still to test: microSD, DIN MIDI, USB-to-audio latency, the H4MIDI hub route,
 and how much power host mode supplies. Results are in `docs/bringup.md`.
 
-The app UI is at phase 3 of 4: the shell, mode menu, System page, settings, Guitar Synth
-mode and Sequencer mode work. LFO mode has a placeholder page. See `docs/ui.md`.
+All three modes of the app work: Guitar Synth, Sequencer and LFO, with synth profiles from
+SD. The branded startup screen is still a placeholder. See `docs/ui.md`.
 
 ## Running it on a desktop
 
@@ -74,7 +74,8 @@ from `docs/bringup.md`, which also has the flashing steps.
 | `firmware/components/ui` | Screens, widgets, key handling and settings, with no hardware |
 | `firmware/main/app` | The app: start-up, engines, storage |
 | `firmware/main/bringup.cpp` | The bring-up test page |
-| `host/` | Tests, WAV renderer, benchmark, TriplePlay simulator |
+| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator |
+| `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/bringup.md` | What to test when the Cardputer arrives |

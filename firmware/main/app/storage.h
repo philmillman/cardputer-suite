@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "esp_err.h"
+#include "ui/profiles.h"
 #include "ui/settings.h"
 
 namespace app {
@@ -28,5 +29,9 @@ int loadFile(const char* name, uint8_t* out, int capacity);
 // The size of a file under kDataMountPoint, or -1 if there isn't one.
 int dataFileSize(const char* name);
 esp_err_t saveFile(const char* name, const uint8_t* data, int size);
+
+// Adds the profiles in /sd/profiles/*.txt to the library, in name order. Returns how many
+// loaded. A file that can't be read is described in `error`, if there is one.
+int loadProfiles(ui::ProfileLibrary& library, char* error, size_t errorSize);
 
 }  // namespace app
