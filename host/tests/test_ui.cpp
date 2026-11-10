@@ -465,7 +465,7 @@ TEST(ui_app_mode_menu_current_mode_just_closes) {
 
 TEST(ui_app_back_pops_pushed_screen) {
   Rig r;
-  r.keys("tab down down down down down enter");  // Diagnostics
+  r.keys("tab down down down down enter");  // Diagnostics
   CHECK_EQ(r.app.stackDepth(), 1);
   CHECK(std::strcmp(r.app.top()->title(), "Diagnostics") == 0);
   r.keys("back");
@@ -477,7 +477,7 @@ TEST(ui_app_back_pops_pushed_screen) {
 
 TEST(ui_system_volume_steps) {
   Rig r;
-  r.keys("tab down down inc");
+  r.keys("tab down inc");
   CHECK_EQ(r.system.vol, kVolumeUnity + 2);
   r.keys("bdec");
   CHECK_EQ(r.system.vol, kVolumeUnity + 2 - 12);
@@ -488,7 +488,7 @@ TEST(ui_system_volume_steps) {
 TEST(ui_system_volume_clamps) {
   Rig r;
   r.system.vol = 250;
-  r.keys("tab down down binc");
+  r.keys("tab down binc");
   CHECK_EQ(r.system.vol, 255);
   r.system.vol = 3;
   r.keys("bdec");
@@ -498,7 +498,7 @@ TEST(ui_system_volume_clamps) {
 TEST(ui_system_brightness_never_dark) {
   Rig r;
   r.system.bright = 10;
-  r.keys("tab down down down bdec");
+  r.keys("tab down down bdec");
   CHECK_EQ(r.system.bright, kMinBrightness);
   r.keys("binc binc binc binc binc");
   CHECK_EQ(r.system.bright, 100);
@@ -522,46 +522,14 @@ TEST(ui_system_usb_role_back_to_device) {
 
 TEST(ui_system_info_rows_are_skipped) {
   Rig r;
-  // Role, then the two USB info rows are skipped to reach Bluetooth, then Volume.
-  r.keys("tab down down inc");
+  // Role, then the two USB info rows are skipped to reach Volume.
+  r.keys("tab down inc");
   CHECK_EQ(r.system.vol, kVolumeUnity + 2);
-}
-
-TEST(ui_system_bluetooth_needs_confirm) {
-  Rig r;
-  r.keys("tab down enter");  // Bluetooth MIDI, off
-  CHECK_EQ(r.app.stackDepth(), 1);
-  CHECK_EQ(r.system.requestedBluetooth, -1);
-  r.keys("y");
-  CHECK_EQ(r.system.requestedBluetooth, 1);
-}
-
-TEST(ui_system_bluetooth_turns_off) {
-  Rig r;
-  r.system.s.bluetoothOn = true;
-  r.keys("tab enter n");
-  CHECK(r.app.status().bluetoothOn);
-  r.keys("down enter y");
-  CHECK_EQ(r.system.requestedBluetooth, 0);
-}
-
-TEST(ui_settings_bluetooth) {
-  Settings in;
-  CHECK(!in.bluetooth);
-  in.bluetooth = true;
-  uint8_t blob[kSettingsBlobSize];
-  encodeSettings(in, blob, sizeof(blob));
-  Settings out;
-  CHECK(decodeSettings(blob, sizeof(blob), out));
-  CHECK(out.bluetooth);
-  // A blob from before the setting existed leaves it off.
-  CHECK(decodeSettings(blob, 9, out));
-  CHECK(!out.bluetooth);
 }
 
 TEST(ui_system_sd_test) {
   Rig r;
-  r.keys("tab down down down down enter");
+  r.keys("tab down down down enter");
   CHECK_EQ(r.system.sdTests, 1);
 }
 
@@ -597,7 +565,7 @@ TEST(ui_settings_startup_sound) {
 TEST(ui_system_startup_sound_toggles) {
   Rig r;
   // Past Diagnostics and Flash mode to Startup sound.
-  r.keys("tab down down down down down down down enter");
+  r.keys("tab down down down down down down enter");
   CHECK(!r.system.sound);
   r.keys("inc");
   CHECK(r.system.sound);
@@ -620,7 +588,7 @@ TEST(ui_settings_wait_for_key) {
 
 TEST(ui_system_wait_for_key_toggles) {
   Rig r;
-  r.keys("tab down down down down down down down down enter");
+  r.keys("tab down down down down down down down enter");
   CHECK(!r.system.waitKey);
   CHECK(r.system.sound);
   r.keys("dec");

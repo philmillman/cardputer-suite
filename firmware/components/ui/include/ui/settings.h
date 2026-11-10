@@ -21,12 +21,10 @@ struct Settings {
   uint8_t brightness = 50;  // percent
   bool startupSound = true;
   bool waitForKey = true;  // the splash stays up until a key is pressed
-  // Bluetooth LE MIDI. Off by default: the radio costs battery and about 60KB of RAM.
-  bool bluetooth = false;
 };
 
 constexpr int kMinBrightness = 5;
-constexpr int kSettingsBlobSize = 10;
+constexpr int kSettingsBlobSize = 9;
 
 // Returns the bytes written, or 0 if `size` is too small.
 int encodeSettings(const Settings& settings, uint8_t* out, int size);

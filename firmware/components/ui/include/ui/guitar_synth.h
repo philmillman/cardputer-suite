@@ -45,7 +45,7 @@ struct StringView {
   float bend = 0.0f;  // semitones
 };
 
-enum class MidiSource : uint8_t { Usb, Din, Ble };
+enum class MidiSource : uint8_t { Usb, Din };
 
 struct LoggedEvent {
   midi::Event event;

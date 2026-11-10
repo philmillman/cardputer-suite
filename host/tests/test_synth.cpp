@@ -416,8 +416,7 @@ TEST(int16_output_matches_range) {
 // The ESP32-S3 has about 512KB of internal RAM and no PSRAM on the ADV. Display,
 // USB, Wi-Fi-free drivers and stacks need room, so hold the synth to a budget.
 TEST(synth_fits_ram_budget) {
-  // The 16-bit delay line keeps it here, which leaves room for Bluetooth.
-  CHECK(sizeof(Synth) <= 96 * 1024);
+  CHECK(sizeof(Synth) <= 160 * 1024);
 }
 
 // Regression: the ensemble's fast LFO used to jump whenever the slow LFO wrapped,

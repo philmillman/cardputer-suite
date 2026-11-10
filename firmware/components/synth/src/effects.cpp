@@ -102,12 +102,9 @@ void Effects::processDelay(float* io) {
   for (int n = 0; n < kBlockSize; ++n) {
     int read = delayWrite_ - delayLength_;
     if (read < 0) read += kDelayCapacity;
-    const float echoed = static_cast<float>(delay_[read]) * (1.0f / kDelayScale);
+    const float echoed = delay_[read];
     delayDamp_ += (echoed - delayDamp_) * 0.45f;  // darkens each repeat
-    // Truncating toward zero, so a quiet repeat fed back can't sit on one step forever.
-    const float stored =
-        std::clamp(io[n] + delayDamp_ * feedback, -32767.0f / kDelayScale, 32767.0f / kDelayScale);
-    delay_[delayWrite_] = static_cast<int16_t>(stored * kDelayScale);
+    delay_[delayWrite_] = io[n] + delayDamp_ * feedback + 1e-15f;
     if (++delayWrite_ == kDelayCapacity) delayWrite_ = 0;
     io[n] += echoed * mix;
   }

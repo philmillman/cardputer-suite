@@ -9,7 +9,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform/battery.h"
-#include "platform/ble_midi.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
@@ -48,15 +47,6 @@ void BoardSystem::status(ui::SystemStatus& out) const {
   const EngineStats engine = engineStats();
   out.usbEvents = engine.usbEvents;
   out.dinEvents = engine.dinEvents;
-  out.bleEvents = engine.bleEvents;
-  out.bluetoothOn = settings_.bluetooth;
-  const platform::BleMidiStatus ble = platform::bleMidiStatus();
-  out.bleLinked = ble.connected;
-  out.bleConnected = ble.subscribed;
-  out.blePacketsIn = ble.packetsIn;
-  out.blePacketsOut = ble.packetsOut;
-  out.bleDropped = ble.dropped;
-  out.bleMtu = ble.mtu;
   out.audioRunning = engine.audioRunning;
   out.cpuAverage = engine.cpuAverage;
   out.cpuPeak = engine.cpuPeak;
@@ -154,11 +144,6 @@ void BoardSystem::restart(const char* message) {
 void BoardSystem::requestUsbRole(ui::UsbRole role) {
   settings_.usbRole = role;
   restart(role == ui::UsbRole::Host ? "Restarting as USB host" : "Restarting as USB device");
-}
-
-void BoardSystem::requestBluetooth(bool on) {
-  settings_.bluetooth = on;
-  restart(on ? "Restarting with Bluetooth MIDI" : "Restarting without Bluetooth");
 }
 
 void BoardSystem::requestMode(ui::Mode mode) {
