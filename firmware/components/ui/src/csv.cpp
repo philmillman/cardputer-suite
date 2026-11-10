@@ -1,9 +1,16 @@
 #include "ui/csv.h"
 
+#include <memory>
+#include <new>
+
 namespace ui {
 
 int readCsv(const char* text, int length, CsvRecordFn onRecord, void* context) {
-  char buffer[kCsvMaxRecord + kCsvMaxFields];
+  // On the heap: the board's UI task has a small stack, and reading the file already used
+  // a good part of it.
+  std::unique_ptr<char[]> storage(new (std::nothrow) char[kCsvMaxRecord + kCsvMaxFields]);
+  if (!storage) return -1;
+  char* buffer = storage.get();
   const char* fields[kCsvMaxFields];
   int i = 0;
   if (length >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
