@@ -53,6 +53,10 @@ struct SoundHandoff {
 SoundHandoff gSoundHandoff;
 bool gGuitarPending = false;
 synth::GuitarConfig gGuitarHandoff;
+// Sequencer mode's sounds, one part per channel a synth track uses.
+bool gSynthPending = false;
+ui::SynthSetup gSynthHandoff;
+int gAppliedFxPreset = -1;  // audio task only
 synth::Preset gScratchPreset;  // too big for the audio task's stack
 
 // What the audio task last saw, for the string meters and the monitor.
@@ -115,6 +119,8 @@ void applyHandoffs() {
   SoundHandoff sound;
   bool guitarPending = false;
   synth::GuitarConfig guitar;
+  bool synthPending = false;
+  ui::SynthSetup setup;
   taskENTER_CRITICAL(&gHandoffLock);
   sound = gSoundHandoff;
   gSoundHandoff.pending = false;
@@ -122,6 +128,9 @@ void applyHandoffs() {
   guitarPending = gGuitarPending;
   guitar = gGuitarHandoff;
   gGuitarPending = false;
+  synthPending = gSynthPending;
+  if (synthPending) setup = gSynthHandoff;
+  gSynthPending = false;
   taskEXIT_CRITICAL(&gHandoffLock);
 
   if (sound.pending) {
@@ -133,6 +142,23 @@ void applyHandoffs() {
     }
   }
   if (guitarPending) gInput.configure(guitar);
+  if (synthPending) {
+    // Only a change of effects preset reloads it, so effect tails survive sound edits.
+    if (setup.fxPreset != gAppliedFxPreset) {
+      gSynth.setPreset(synth::factoryPreset(setup.fxPreset));
+      gAppliedFxPreset = setup.fxPreset;
+    }
+    for (int ch = 0; ch < 16; ++ch) {
+      const ui::SynthSetup::Part& part = setup.parts[ch];
+      if (part.preset < 0) {
+        gSynth.clearPart(static_cast<uint8_t>(ch));
+        continue;
+      }
+      synth::Patch patch = synth::factoryPreset(part.preset).patches[0];
+      patch.gain *= static_cast<float>(part.level) / 100.0f;
+      gSynth.setPart(static_cast<uint8_t>(ch), patch, part.voices);
+    }
+  }
 }
 
 void publishState() {
@@ -198,8 +224,11 @@ class FirmwareSeq : public ui::SeqBackend {
   void lock() override { xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY); }
   void unlock() override { xSemaphoreGiveRecursive(gSeqLock); }
   uint64_t nowMicros() override { return static_cast<uint64_t>(esp_timer_get_time()); }
-  void setInternalPreset(uint8_t index) override {
-    gFirmwareSynth.loadSound(index, synth::presetMacros(synth::factoryPreset(index)), true);
+  void setSynth(const ui::SynthSetup& setup) override {
+    taskENTER_CRITICAL(&gHandoffLock);
+    gSynthPending = true;
+    gSynthHandoff = setup;
+    taskEXIT_CRITICAL(&gHandoffLock);
     // Tracks can share the synth on several channels, so it never guesses at strings.
     synth::GuitarConfig poly;
     poly.mode = synth::PickupMode::Poly;

@@ -52,7 +52,37 @@ void SeqMode::applyProject() {
   sequencer_.setClockSource(project_.externalClock ? seq::ClockSource::External
                                                    : seq::ClockSource::Internal);
   sequencer_.setLiveTrack(static_cast<uint8_t>(track_));
-  backend_.setInternalPreset(project_.internalPreset);
+  applySynth();
+}
+
+SynthSetup SeqMode::synthSetup() const {
+  SynthSetup setup;
+  setup.fxPreset = project_.internalPreset;
+  // Backwards, so the lowest track on a shared channel is the one that sticks.
+  for (int i = seq::kTracks - 1; i >= 0; --i) {
+    const seq::Track& t = project_.tracks[i];
+    if (!profiles().internal(t.profile)) continue;
+    SynthSetup::Part& part = setup.parts[t.channel & 15];
+    part.preset = static_cast<int8_t>(t.synthPreset);
+    part.voices = t.synthVoices;
+    part.level = t.synthLevel;
+  }
+  return setup;
+}
+
+int SeqMode::synthSoundTrack(int track) const {
+  const seq::Track& t = project_.tracks[track];
+  if (!profiles().internal(t.profile)) return -1;
+  for (int i = 0; i < track; ++i) {
+    const seq::Track& other = project_.tracks[i];
+    if (profiles().internal(other.profile) && other.channel == t.channel) return i;
+  }
+  return track;
+}
+
+void SeqMode::applySynth() {
+  Lock lock(*this);
+  backend_.setSynth(synthSetup());
 }
 
 void SeqMode::setTrack(int track) {
@@ -175,7 +205,7 @@ void SeqMode::clearPattern() {
 void SeqMode::setInternalPreset(int index) {
   Lock lock(*this);
   project_.internalPreset = static_cast<uint8_t>(index);
-  backend_.setInternalPreset(project_.internalPreset);
+  applySynth();
   dirty_ = true;
 }
 
@@ -257,6 +287,7 @@ void SeqMode::newProject() {
     project_.reset();
     // Track 1 plays the internal synth, so a new project makes sound on headphones.
     project_.tracks[0].profile = kOutputSynth;
+    project_.tracks[0].synthPreset = project_.internalPreset;
     sequencer_.queuePattern(0);
   }
   for (uint8_t& note : entryNote_) note = 60;

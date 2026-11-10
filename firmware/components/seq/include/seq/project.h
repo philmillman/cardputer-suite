@@ -13,6 +13,7 @@ constexpr int kChainLength = 32;
 constexpr int kPpqn = 96;
 constexpr int kTicksPerMidiClock = kPpqn / 24;
 constexpr uint8_t kDefaultStepTicks = kPpqn / 4;  // a 16th note
+constexpr uint8_t kMaxSynthVoices = 6;  // the internal synth's voices, shared by its tracks
 
 struct Step {
   uint8_t count = 0;
@@ -154,6 +155,11 @@ struct Track {
   ArpConfig arp;
   FxConfig fx;
   CcMod mods[kCcMods];
+  // The internal synth's sound for this track, when its profile is the synth: a factory
+  // preset, how many of the synth's voices it may use, and its level in percent.
+  uint8_t synthPreset = 0;
+  uint8_t synthVoices = kMaxSynthVoices;
+  uint8_t synthLevel = 100;
 };
 
 struct ChainEntry {
@@ -174,7 +180,8 @@ struct Project {
   ChainEntry chain[kChainLength];
   uint8_t chainLength = 0;
   uint32_t bpmHundredths = 12000;
-  // The factory synth preset for tracks routed to the internal synth.
+  // The factory preset whose effects the internal synth uses. Each track picks its own
+  // sound; the effects are shared.
   uint8_t internalPreset = 0;
   bool externalClock = false;
 

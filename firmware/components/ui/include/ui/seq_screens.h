@@ -61,6 +61,9 @@ class TrackScreen : public Screen {
     kTrack,
     kOutput,
     kChannel,
+    kSound,
+    kVoices,
+    kLevel,
     kLength,
     kStepSize,
     kMute,
@@ -101,7 +104,7 @@ class ProjectScreen : public Screen {
   enum Row {
     kTempo,
     kClock,
-    kSynthPreset,
+    kSynthFx,
     kPattern,
     kPatternLength,
     kClearPattern,

@@ -13,7 +13,11 @@ class FakeSeq : public ui::SeqBackend, public midi::Sink {
   void lock() override { ++depth; }
   void unlock() override { --depth; }
   uint64_t nowMicros() override { return now; }
-  void setInternalPreset(uint8_t index) override { preset = index; }
+  void setSynth(const ui::SynthSetup& s) override {
+    synth = s;
+    preset = s.fxPreset;
+    ++synthSends;
+  }
   int fileSize(int slot) override {
     auto it = files.find(slot);
     return it == files.end() ? -1 : static_cast<int>(it->second.size());
@@ -35,7 +39,9 @@ class FakeSeq : public ui::SeqBackend, public midi::Sink {
   int depth = 0;
   int lockedWrites = 0;
   uint64_t now = 0;
-  int preset = -1;
+  int preset = -1;  // the effects preset last sent
+  ui::SynthSetup synth;
+  int synthSends = 0;
   std::map<int, std::vector<uint8_t>> files;
   std::vector<midi::Event> sent;
 };

@@ -19,6 +19,53 @@ std::vector<uint8_t> encode(const Project& p) {
 
 // ---- Project files ----
 
+TEST(project_io_reads_version_1) {
+  // A version 1 file is version 2 without each track's three synth bytes at its end.
+  static Project a;
+  static Project b;
+  a = Project();
+  a.internalPreset = 9;
+  a.tracks[3].channel = 5;
+  a.tracks[3].synthPreset = 2;  // not in a version 1 file
+  a.tracks[3].fx.curveAmount = 77;
+  a.toggleNote(0, 3, 4, 62);
+  std::vector<uint8_t> bytes = encode(a);
+  bytes[4] = 1;
+  const int tracksAt = 11 + 1 + 2 * a.chainLength + kPatterns * (2 + kTracks);
+  // After the tracks: a 2-byte step count and the one step, 9 bytes for a single note.
+  const int kTrackV2 = (static_cast<int>(bytes.size()) - tracksAt - 2 - 9) / kTracks;
+  CHECK_EQ(kTrackV2, 98);
+  if (kTrackV2 != 98) return;
+  for (int t = kTracks - 1; t >= 0; --t) {
+    const auto end = bytes.begin() + tracksAt + t * kTrackV2 + kTrackV2;
+    bytes.erase(end - 3, end);
+  }
+  b = Project();
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK_EQ(b.internalPreset, 9);
+  CHECK_EQ(b.tracks[3].channel, 5);
+  CHECK_EQ(b.tracks[3].fx.curveAmount, 77);
+  CHECK(b.steps.find(0, 3, 4) != nullptr);
+  // Every track takes the project's one preset, as version 1 played it.
+  for (const Track& t : b.tracks) {
+    CHECK_EQ(t.synthPreset, 9);
+    CHECK_EQ(t.synthVoices, kMaxSynthVoices);
+    CHECK_EQ(t.synthLevel, 100);
+  }
+}
+
+TEST(project_io_rejects_bad_synth_fields) {
+  static Project a;
+  a = Project();
+  a.tracks[0].synthVoices = 0;
+  std::vector<uint8_t> bytes = encode(a);
+  CHECK(!decodeProject(bytes.data(), static_cast<int>(bytes.size()), nullptr));
+  a.tracks[0].synthVoices = 3;
+  a.tracks[0].synthLevel = 101;
+  bytes = encode(a);
+  CHECK(!decodeProject(bytes.data(), static_cast<int>(bytes.size()), nullptr));
+}
+
 TEST(project_io_round_trip) {
   static Project a;
   static Project b;
@@ -45,6 +92,9 @@ TEST(project_io_round_trip) {
   t.mods[1].cc = 74;
   t.mods[1].channel = 4;
   t.mods[1].env.releaseTicks = 300;
+  t.synthPreset = 11;
+  t.synthVoices = 2;
+  t.synthLevel = 70;
   a.toggleNote(3, 2, 0, 60);
   a.toggleNote(3, 2, 0, 64);
   a.toggleNote(15, 7, 63, 127);
@@ -65,6 +115,9 @@ TEST(project_io_round_trip) {
   CHECK_EQ(b.tracks[2].channel, 9);
   CHECK_EQ(b.tracks[2].profile, 1);
   CHECK(b.tracks[2].muted);
+  CHECK_EQ(b.tracks[2].synthPreset, 11);
+  CHECK_EQ(b.tracks[2].synthVoices, 2);
+  CHECK_EQ(b.tracks[2].synthLevel, 70);
   CHECK(b.tracks[2].arp.mode == ArpMode::UpDown);
   CHECK_EQ(b.tracks[2].fx.transpose, -5);
   CHECK(b.tracks[2].fx.scale == Scale::Dorian);

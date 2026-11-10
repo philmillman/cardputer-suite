@@ -233,10 +233,49 @@ TEST(seq_ui_track_page_changes_output) {
   r.keys("fn+3 down inc");  // Output: Synth -> MIDI out
   CHECK_EQ(r.project.tracks[0].profile, kOutputMidi);
   CHECK(!r.mode.channelInternal(0));
-  r.keys("down down inc inc");  // Length
+  r.keys("down down down down down inc inc");  // Length
   CHECK_EQ(r.project.lengths[0][0], 18);
-  r.keys("up up up right");  // Track 2
+  r.keys("up up up up up up right");  // Track 2
   CHECK_EQ(r.mode.track(), 1);
+}
+
+TEST(seq_ui_new_project_sends_track_one_sound) {
+  Rig& r = *fresh();
+  CHECK_EQ(r.fake.synth.parts[0].preset, 0);
+  for (int ch = 1; ch < 16; ++ch) CHECK_EQ(r.fake.synth.parts[ch].preset, -1);
+}
+
+TEST(seq_ui_track_page_synth_sound) {
+  Rig& r = *fresh();
+  r.keys("fn+3 down down down inc");  // Sound
+  CHECK_EQ(r.project.tracks[0].synthPreset, 1);
+  CHECK_EQ(r.fake.synth.parts[0].preset, 1);
+  r.keys("down dec dec");  // Voices
+  CHECK_EQ(r.project.tracks[0].synthVoices, 4);
+  CHECK_EQ(r.fake.synth.parts[0].voices, 4);
+  r.keys("down dec");  // Level
+  CHECK_EQ(r.project.tracks[0].synthLevel, 95);
+  CHECK_EQ(r.fake.synth.parts[0].level, 95);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_second_synth_track_gets_its_own_channel) {
+  Rig& r = *fresh();
+  r.project.tracks[1].channel = 0;  // as an older project might have it
+  r.project.tracks[1].synthPreset = 5;
+  r.keys("fn+3 right down inc");  // Track 2, Output: MIDI out -> Synth
+  CHECK(r.mode.project().tracks[1].profile == kOutputSynth);
+  CHECK_EQ(r.project.tracks[1].channel, 1);
+  CHECK_EQ(r.fake.synth.parts[0].preset, 0);
+  CHECK_EQ(r.fake.synth.parts[1].preset, 5);
+  CHECK_EQ(r.mode.synthSoundTrack(1), 1);
+
+  // Put back on track 1's channel, it plays track 1's sound.
+  r.keys("down dec");
+  CHECK_EQ(r.project.tracks[1].channel, 0);
+  CHECK_EQ(r.mode.synthSoundTrack(1), 0);
+  CHECK_EQ(r.fake.synth.parts[0].preset, 0);
+  CHECK_EQ(r.fake.synth.parts[1].preset, -1);
 }
 
 TEST(seq_ui_project_page_clear_and_save) {
@@ -255,9 +294,11 @@ TEST(seq_ui_project_page_clear_and_save) {
 
 TEST(seq_ui_project_page_synth_preset) {
   Rig& r = *fresh();
-  r.keys("fn+4 down down right right");
+  r.keys("fn+4 down down right right");  // Synth FX
   CHECK_EQ(r.project.internalPreset, 2);
   CHECK_EQ(r.fake.preset, 2);
+  // The track's own sound doesn't change with the effects.
+  CHECK_EQ(r.fake.synth.parts[0].preset, 0);
 }
 
 TEST(seq_ui_division_names) {
