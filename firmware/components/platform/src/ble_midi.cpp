@@ -125,9 +125,11 @@ int gapEvent(ble_gap_event* event, void*) {
   switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
       if (event->connect.status != 0) {
+        ESP_LOGW(kTag, "connect failed: %d", event->connect.status);
         advertise();
         return 0;
       }
+      ESP_LOGI(kTag, "connected, handle %d", event->connect.conn_handle);
       gConn.store(event->connect.conn_handle);
       {
         // 7.5-15ms, for low latency. The central has the final say.
@@ -140,6 +142,7 @@ int gapEvent(ble_gap_event* event, void*) {
       }
       return 0;
     case BLE_GAP_EVENT_DISCONNECT:
+      ESP_LOGI(kTag, "disconnected, reason 0x%x", event->disconnect.reason);
       disconnected();
       advertise();
       return 0;
@@ -147,12 +150,21 @@ int gapEvent(ble_gap_event* event, void*) {
       if (gConn.load() == BLE_HS_CONN_HANDLE_NONE) advertise();
       return 0;
     case BLE_GAP_EVENT_SUBSCRIBE:
+      ESP_LOGI(kTag, "subscribe: handle %d (MIDI is %d), notify %d", event->subscribe.attr_handle,
+               gValueHandle, event->subscribe.cur_notify);
       if (event->subscribe.attr_handle == gValueHandle) {
         gSubscribed.store(event->subscribe.cur_notify != 0);
       }
       return 0;
     case BLE_GAP_EVENT_MTU:
+      ESP_LOGI(kTag, "MTU %d", event->mtu.value);
       gMtu.store(event->mtu.value);
+      return 0;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+      ESP_LOGI(kTag, "encryption change: %d", event->enc_change.status);
+      return 0;
+    case BLE_GAP_EVENT_CONN_UPDATE:
+      ESP_LOGI(kTag, "connection update: %d", event->conn_update.status);
       return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
       // The other end forgot its bond with us: drop ours and pair again.
@@ -192,7 +204,11 @@ void advertise() {
   params.conn_mode = BLE_GAP_CONN_MODE_UND;
   params.disc_mode = BLE_GAP_DISC_MODE_GEN;
   rc = ble_gap_adv_start(gOwnAddrType, nullptr, BLE_HS_FOREVER, &params, gapEvent, nullptr);
-  if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGE(kTag, "advertising: %d", rc);
+  if (rc != 0 && rc != BLE_HS_EALREADY) {
+    ESP_LOGE(kTag, "advertising: %d", rc);
+  } else {
+    ESP_LOGI(kTag, "advertising");
+  }
 }
 
 void onSync() {

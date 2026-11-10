@@ -27,7 +27,12 @@ struct SystemStatus {
 
   // Bluetooth MIDI.
   bool bluetoothOn = false;  // the setting, and so whether it started
-  bool bleConnected = false;  // something has connected and is listening
+  bool bleLinked = false;     // something has connected
+  bool bleConnected = false;  // and is listening for MIDI
+  uint32_t blePacketsIn = 0;
+  uint32_t blePacketsOut = 0;
+  uint32_t bleDropped = 0;
+  int bleMtu = 0;
 
   bool audioRunning = false;
   int cpuAverage = 0;  // percent of the audio block's time budget

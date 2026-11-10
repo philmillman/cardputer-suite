@@ -287,6 +287,14 @@ int DiagnosticsScreen::build(App& app, ListRow* rows) {
                   static_cast<unsigned long>(s.usbEvents),
                   static_cast<unsigned long>(s.dinEvents));
   }
+  if (s.bluetoothOn) {
+    ListRow& ble = add("Bluetooth");
+    std::snprintf(ble.value, sizeof(ble.value), "%s in %lu out %lu",
+                  s.bleConnected ? "on" : (s.bleLinked ? "link" : "-"),
+                  static_cast<unsigned long>(s.blePacketsIn),
+                  static_cast<unsigned long>(s.blePacketsOut));
+    ble.valueColor = s.bleDropped ? kWarn : kText;
+  }
   ListRow& key = add("Last key");
   copyText(key.value, sizeof(key.value), s.lastKey);
   ListRow& up = add("Uptime");
@@ -364,6 +372,10 @@ void SystemScreen::build(App& app, ListRow* rows) {
   } else if (s.bleConnected) {
     copyText(bt.value, sizeof(bt.value), "connected");
     bt.valueColor = kGood;
+  } else if (s.bleLinked) {
+    // Connected, but not yet listening for MIDI.
+    copyText(bt.value, sizeof(bt.value), "linked");
+    bt.valueColor = kWarn;
   } else {
     copyText(bt.value, sizeof(bt.value), "waiting");
     bt.valueColor = kInfo;
