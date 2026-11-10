@@ -4,6 +4,7 @@
 #include "midi/event.h"
 #include "platform/audio_out.h"
 #include "ui/guitar_synth.h"
+#include "ui/lfo_mode.h"
 #include "ui/seq_mode.h"
 #include "ui/settings.h"
 
@@ -39,6 +40,8 @@ ui::SynthBackend& synthBackend();
 bool popUiMidi(midi::Event& event, ui::MidiSource& source);
 // Sequencer mode's state, shared with the sequencer task under its lock.
 ui::SeqMode& seqMode();
+// LFO mode's state, on the same sequencer task and lock.
+ui::LfoMode& lfoMode();
 void enginePanic();
 EngineStats engineStats();
 

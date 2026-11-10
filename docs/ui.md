@@ -9,8 +9,8 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
-**Status:** phase 3 of 4. The shell, System page, settings, Guitar Synth mode and
-Sequencer mode work. LFO mode has a placeholder page until phase 4:
+**Status:** all four phases are done. What's left is the branded startup screen, which
+is a plain placeholder for now:
 
 | Phase | What it adds |
 |---|---|
@@ -106,9 +106,10 @@ been sent.
 On every Sequencer page, Space starts and stops. On Patterns, `m` mutes the selected
 track, `t` taps the tempo, `r` arms recording, and Enter opens Steps.
 
-**Outputs.** Each track goes to **MIDI out**, which is USB and DIN together, or to the
-internal **Synth**. Routing is by channel: if any track sends a channel to the synth, every
-note on that channel goes there. Clock always goes out. The synth plays one factory preset
+**Outputs.** Each track goes to a profile: the built-in **MIDI out**, which is USB and DIN
+together, the built-in internal **Synth**, or a synth profile from SD (see below). Picking
+a profile that names a channel moves the track to it. Routing is by channel: if any track
+sends a channel to the internal synth, every note on that channel goes there. Clock always goes out. The synth plays one factory preset
 for the whole project, set on Project, with a voice for any note on any of its channels. A
 new project starts with track 1 on the synth, so it makes sound on headphones.
 
@@ -139,6 +140,53 @@ is a ratchet.
 it's still there after a restart. Project has 8 save slots. Saving to a used slot, loading
 and starting a new project all ask first.
 
+## LFO pages
+
+LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synth. It has
+16 slots, and each sends one CC on its own channel.
+
+| Page | What it does |
+|---|---|
+| 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
+| 2 Edit | The selected slot: source, synth profile, channel, CC, low and high, then the LFO or envelope settings |
+| 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
+| 4 Clock | Tempo, clock source, sending clock, CC rate, which notes fire envelopes, and resetting every slot |
+| 5 System | See below |
+
+Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots.
+
+**LFOs** run while the transport runs. On the internal clock it starts by itself, so the
+LFOs move as soon as the mode starts. **Periods** go from 1/16 to 16 bars, and envelope
+times from 0 to 4 bars, so both follow the tempo. **Restart on note** starts an LFO's
+cycle again on each incoming note.
+
+**Envelopes** fire on notes coming in over USB or DIN. **Notes from** on Clock picks the
+channel, or any. The notes aren't passed on. **Every note** fires on each note, **Legato**
+only on a note that starts while none are held, and **Each bar** once a bar with no notes
+needed. How the stages behave is in `docs/cc-modulation.md`.
+
+**Clock.** With the internal clock, **Send clock** sends MIDI clock and Start/Stop too, so
+other gear follows. With an external clock, Start, Stop and tempo come from USB or DIN,
+and nothing is sent back.
+
+**CC rate.** Normal sends at most 4 CCs every 2 ticks across all 16 slots, about 384 a
+second at 120 BPM, which a DIN cable handles comfortably. With all 16 moving, each slot
+updates about 24 times a second. **Fast** doubles that, for USB only. Only changed values
+count, so slow LFOs barely use any.
+
+## Synth profiles
+
+A profile names a synth's CCs, so the Track and LFO pages show `74 Cutoff` instead of
+`CC74`, and can set the channel the synth listens on. They're text files in `/profiles` on
+the SD card, read at start-up. `profiles/example-gm-synth.txt` in this repo explains the
+format. A file with a mistake still loads, and the splash says which file and line.
+
+Profiles 0 and 1 are built in: **MIDI out**, and the internal **Synth**, which names CC 1
+Vibrato, 64 Sustain and 74 Brightness. Files load after those, in name order, up to 16
+profiles in all. Tracks and slots save the profile's number, so adding a file that sorts
+before an existing one shifts the ones after it. A number with no profile falls back to
+MIDI out.
+
 ## System page
 
 The last page in every mode.
@@ -162,9 +210,9 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 
 | Where | What |
 |---|---|
-| NVS | Settings, and the Guitar Synth sound, guitar setup and MIDI learn |
-| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, and save slots in `project1.bin` to `project8.bin` |
-| microSD at `/sd` | Synth profiles from phase 4 |
+| NVS | Settings, the Guitar Synth sound, guitar setup and MIDI learn, and LFO mode's clock and input settings |
+| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
+| microSD at `/sd` | Synth profiles in `/profiles` |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.
@@ -210,12 +258,32 @@ framebuffer holds palette indexes, and the display converts them as it sends.
   `ui::SeqBackend`. The sequencer task and the screens share a recursive mutex: the task
   holds it for each tick, and screens hold it while they read or change the project.
   Saving encodes the project under the lock and writes to flash after letting go of it.
+- `ui::LfoMode` runs LFO mode on the same sequencer task and lock, with a project that has
+  no steps: slot n is `mods[n % 4]` of track n / 4. Its slots save in the project format.
+  `Sequencer::gateOn` and `gateOff` let incoming notes fire envelopes without playing
+  anything. `ui::ProfileLibrary` holds the built-in and SD profiles.
 - `seq/project_io.h` saves a project field by field, with only the used steps, so a typical
   project is a few KB. Loading checks the whole file before it touches the project.
   `seq/recorder.h` places live notes on steps.
 - `platform::Display::pushIndexed` sends the frame in strips of 8 rows, and skips strips
   that haven't changed. The UI redraws every 50ms on core 0, below the sequencer's
   priority.
+
+## Phase 4 checks on the board
+
+Copy `profiles/example-gm-synth.txt`, or a profile of your own, to `/profiles` on the SD card
+first. Then pick LFO from the mode menu (Fn+`` ` ``).
+
+- [ ] The splash shows no profile errors. On Edit, Synth cycles through the file's profile,
+      and its CC names show.
+- [ ] A slot set to LFO on a synth's cutoff moves it. Its bar and the scope follow.
+- [ ] An envelope slot, with notes from the Mac on the chosen channel, swells and falls
+      with them, and the notes don't come out the other side.
+- [ ] External clock from the Mac: LFOs stop and start with it, and follow its tempo.
+- [ ] Send clock on: another device follows the Cardputer's tempo.
+- [ ] Several fast LFOs over DIN: no stuck or late notes on other gear, at Normal rate.
+- [ ] Power off and on: the slots and settings are still there.
+- [ ] Sequencer Track page: picking the profile moves the track to its channel.
 
 ## Phase 3 checks on the board
 

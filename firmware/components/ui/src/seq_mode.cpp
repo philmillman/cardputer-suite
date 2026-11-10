@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "seq/project_io.h"
+#include "ui/profiles.h"
 
 namespace ui {
 namespace {
@@ -13,13 +14,7 @@ constexpr int kDivisions[kDivisionCount] = {12, 16, 24, 32, 48, 64, 96, 192};
 
 }  // namespace
 
-const char* outputName(uint8_t profile) {
-  switch (profile) {
-    case kOutputMidi: return "MIDI out";
-    case kOutputSynth: return "Synth";
-    default: return "?";
-  }
-}
+const char* outputName(uint8_t profile) { return profiles().at(profile).name; }
 
 int divisionTicks(int index) { return kDivisions[std::clamp(index, 0, kDivisionCount - 1)]; }
 
@@ -211,7 +206,7 @@ void SeqMode::setRecording(bool on) {
 
 bool SeqMode::channelInternal(uint8_t channel) const {
   for (const seq::Track& t : project_.tracks) {
-    if (t.profile == kOutputSynth && t.channel == channel) return true;
+    if (profiles().internal(t.profile) && t.channel == channel) return true;
   }
   return false;
 }

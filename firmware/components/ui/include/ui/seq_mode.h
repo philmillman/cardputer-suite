@@ -10,9 +10,9 @@ namespace ui {
 
 constexpr int kProjectSlots = 8;
 
-// Where a track's notes go, kept in seq::Track::profile. Phase 4 adds synth profiles
-// from SD after these.
-enum Output : uint8_t { kOutputMidi = 0, kOutputSynth = 1, kOutputCount = 2 };
+// Where a track's notes go, kept in seq::Track::profile as an index into profiles(). The
+// first two are built in; synth profiles from SD follow.
+enum Output : uint8_t { kOutputMidi = 0, kOutputSynth = 1 };
 const char* outputName(uint8_t profile);
 
 // The parts of the board the Sequencer screens need.

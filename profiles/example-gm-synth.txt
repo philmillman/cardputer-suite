@@ -1,0 +1,28 @@
+# An example synth profile. Copy files like this to /profiles on the SD card, one per
+# synth. They load at start-up, in file name order, after the built-in "MIDI out" and
+# "Synth" profiles. Renaming or adding a file can change which profile a saved track
+# or LFO slot points at, so give new files names that sort after the old ones.
+#
+# Lines are "key = value", and anything after # is a comment.
+
+# Shown on the Track and LFO pages. Up to 18 characters.
+name = Example GM synth
+
+# The channel the synth listens on, 1 to 16. Picking the profile moves the track or
+# slot to this channel. Leave it out to keep the channel as it is.
+channel = 1
+
+# midi: USB and DIN. synth: the Cardputer's own synth.
+port = midi
+
+# CC numbers and their names, up to 24 of them, 12 characters each. These are the
+# General MIDI 2 sound controllers; a real synth's manual lists its own.
+1 = Mod wheel
+7 = Volume
+10 = Pan
+71 = Resonance
+72 = Release
+73 = Attack
+74 = Cutoff
+91 = Reverb
+93 = Chorus

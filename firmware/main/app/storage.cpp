@@ -1,7 +1,12 @@
 #include "storage.h"
 
-#include <cstdio>
+#include <dirent.h>
 #include <sys/stat.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <vector>
 
 #include "esp_littlefs.h"
 #include "nvs.h"
@@ -139,6 +144,58 @@ void describeData(char* out, size_t size) {
   }
   std::snprintf(out, size, "%uK of %uK used", static_cast<unsigned>(used / 1024),
                 static_cast<unsigned>(total / 1024));
+}
+
+int loadProfiles(ui::ProfileLibrary& library, char* error, size_t errorSize) {
+  if (error && errorSize) error[0] = '\0';
+  constexpr int kMaxFiles = ui::kMaxProfiles;
+  constexpr int kMaxFileBytes = 4096;
+  // Only needed once, at start-up, so these come from the heap rather than static RAM.
+  struct Name {
+    char text[64];
+  };
+  std::vector<Name> names(kMaxFiles);
+  int count = 0;
+  DIR* dir = opendir("/sd/profiles");
+  if (!dir) return 0;
+  while (dirent* entry = readdir(dir)) {
+    const size_t len = std::strlen(entry->d_name);
+    if (len < 5 || len >= sizeof(names[0].text)) continue;
+    const char* ext = entry->d_name + len - 4;
+    if (strcasecmp(ext, ".txt") != 0) continue;
+    if (count == kMaxFiles) break;
+    std::snprintf(names[count++].text, sizeof(names[0].text), "%s", entry->d_name);
+  }
+  closedir(dir);
+  // Name order, so a track's or slot's profile index stays the same between starts.
+  int order[kMaxFiles];
+  for (int i = 0; i < count; ++i) order[i] = i;
+  std::sort(order, order + count,
+            [&](int a, int b) { return strcasecmp(names[a].text, names[b].text) < 0; });
+
+  std::vector<char> text(kMaxFileBytes);
+  int loaded = 0;
+  for (int k = 0; k < count; ++k) {
+    const int i = order[k];
+    char path[80];
+    std::snprintf(path, sizeof(path), "/sd/profiles/%s", names[i].text);
+    FILE* f = std::fopen(path, "rb");
+    if (!f) continue;
+    const int n = static_cast<int>(std::fread(text.data(), 1, text.size(), f));
+    std::fclose(f);
+    ui::Profile profile;
+    int badLine = 0;
+    const bool ok = ui::parseProfile(text.data(), n, profile, &badLine);
+    if (ok && library.add(profile)) ++loaded;
+    if (error && error[0] == '\0' && (!ok || badLine)) {
+      if (!ok) {
+        std::snprintf(error, errorSize, "%s: no name", names[i].text);
+      } else {
+        std::snprintf(error, errorSize, "%s: line %d", names[i].text, badLine);
+      }
+    }
+  }
+  return loaded;
 }
 
 }  // namespace app
