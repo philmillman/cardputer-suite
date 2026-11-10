@@ -13,7 +13,7 @@ LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tool
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting clean
+.PHONY: all test render bench ui sting manual clean
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -66,3 +66,7 @@ ui: $(BUILD)/ui_render
 sting: $(BUILD)/render_wav
 	@mkdir -p out
 	@./$(BUILD)/render_wav sting out/sting.wav
+
+# The user manual, docs/manual.pdf. Needs reportlab, fonttools and Pillow.
+manual: $(BUILD)/ui_render
+	python3 tools/make_manual.py
