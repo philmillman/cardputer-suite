@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "board_system.h"
+#include "crash_log.h"
 #include "engine.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -288,7 +289,15 @@ extern "C" void app_main(void) {
     std::snprintf(line, sizeof(line), "Restarted by %s, last stage: %s", resetReasonName(reason),
                   known ? gStage : "unknown");
     gSplash.addMessage(line, ui::kBad);
+    char first[40];
+    char second[40];
+    const int lines = app::takeCrashLines(first, second, sizeof(first));
+    if (lines > 0) gSplash.addMessage(first, ui::kBad);
+    if (lines > 1) gSplash.addMessage(second, ui::kBad);
     render();
+  } else {
+    char unused[2];
+    app::takeCrashLines(unused, unused, sizeof(unused));  // clears an old record
   }
   report("Settings", nvsErr);
 
@@ -318,10 +327,8 @@ extern "C" void app_main(void) {
 
   const bool host = gSettings.usbRole == ui::UsbRole::Host;
   app::engineSetUsbHost(host);
-  if (host) {
-    setStage("usb host");
-    report("USB host", platform::usbMidiHostBegin(app::onUsbMidi, nullptr));
-  } else {
+  // Host mode waits until the rest of startup is done, below.
+  if (!host) {
     setStage("usb");
     report("USB", platform::usbMidiBegin(app::onUsbMidi, nullptr));
   }
@@ -379,6 +386,15 @@ extern "C" void app_main(void) {
     app::lfoMode().begin();
   }
   addPages(gSettings.mode);
+
+  // A device plugged in at power-on enumerates as soon as the host starts. Started early,
+  // that landed in the middle of reading the device charts from SD, and an H4MIDI running
+  // from the Cardputer's power crashed every start that way, while plugging it in later
+  // was fine. Starting here makes power-on look like plugging it in once the board is up.
+  if (host) {
+    setStage("usb host");
+    report("USB host", platform::usbMidiHostBegin(app::onUsbMidi, nullptr));
+  }
 
   // Errors stay readable for a while; a clean start only waits out the minimum. Waiting
   // for a key leaves them up as long as needed, so it only waits out the animation. The
