@@ -300,6 +300,8 @@ extern "C" void app_main(void) {
     app::takeCrashLines(unused, unused, sizeof(unused));  // clears an old record
   }
   report("Settings", nvsErr);
+  // Before the drivers take their share of the heap, so there's one block big enough.
+  report("Synth", app::engineReserve(gSettings.mode));
 
   // Audio starts early, in every mode, so the startup sound can play with the animation.
   setStage("audio");

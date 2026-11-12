@@ -66,8 +66,13 @@ portMUX_TYPE gMonitorLock = portMUX_INITIALIZER_UNLOCKED;
 synth::InputMonitor gMonitorCopy;
 
 platform::AudioOut gAudio;
-synth::Synth gSynth;
-synth::GuitarInput gInput(gSynth);
+// The synth is about 130KB, mostly effect buffers, so it only exists in modes that make
+// sound. engineReserve() creates it, and only the audio task uses it.
+struct SoundEngine {
+  synth::Synth synth;
+  synth::GuitarInput input{synth};
+};
+SoundEngine* gSound = nullptr;
 
 bool gHostMode = false;
 bool gSeqRunning = false;  // the sequencer task runs, in Sequencer or LFO mode
@@ -136,34 +141,34 @@ void applyHandoffs() {
   if (sound.pending) {
     synth::applyMacros(synth::factoryPreset(sound.base), sound.macros, gScratchPreset);
     if (sound.fresh) {
-      gSynth.setPreset(gScratchPreset);
+      gSound->synth.setPreset(gScratchPreset);
     } else {
-      gSynth.updatePreset(gScratchPreset);
+      gSound->synth.updatePreset(gScratchPreset);
     }
   }
-  if (guitarPending) gInput.configure(guitar);
+  if (guitarPending) gSound->input.configure(guitar);
   if (synthPending) {
     // Only a change of effects preset reloads it, so effect tails survive sound edits.
     if (setup.fxPreset != gAppliedFxPreset) {
-      gSynth.setPreset(synth::factoryPreset(setup.fxPreset));
+      gSound->synth.setPreset(synth::factoryPreset(setup.fxPreset));
       gAppliedFxPreset = setup.fxPreset;
     }
     for (int ch = 0; ch < 16; ++ch) {
       const ui::SynthSetup::Part& part = setup.parts[ch];
       if (part.preset < 0) {
-        gSynth.clearPart(static_cast<uint8_t>(ch));
+        gSound->synth.clearPart(static_cast<uint8_t>(ch));
         continue;
       }
       synth::Patch patch = synth::factoryPreset(part.preset).patches[0];
       patch.gain *= static_cast<float>(part.level) / 100.0f;
-      gSynth.setPart(static_cast<uint8_t>(ch), patch, part.voices);
+      gSound->synth.setPart(static_cast<uint8_t>(ch), patch, part.voices);
     }
   }
 }
 
 void publishState() {
   for (int i = 0; i < synth::kVoices; ++i) {
-    const synth::Voice& v = gSynth.voice(i);
+    const synth::Voice& v = gSound->synth.voice(i);
     const int level = static_cast<int>(v.level() * 255.0f);
     const int bend = static_cast<int>((v.pitchSemis() - static_cast<float>(v.note())) * 16.0f);
     const uint32_t packed = (v.active() ? 1u << 24 : 0u) | (v.gateOn() ? 1u << 25 : 0u) |
@@ -174,8 +179,8 @@ void publishState() {
     gStringState[i].store(packed, std::memory_order_relaxed);
   }
   taskENTER_CRITICAL(&gMonitorLock);
-  gMonitorCopy = gInput.monitor();
-  gMonitorCopy.monoDetected = gInput.monoActive();
+  gMonitorCopy = gSound->input.monitor();
+  gMonitorCopy.monoDetected = gSound->input.monoActive();
   taskEXIT_CRITICAL(&gMonitorLock);
 }
 
@@ -293,9 +298,9 @@ void stingTask(void*) {
 void audioTask(void*) {
   // The startup sound has the output until it's done.
   while (gStingPlaying.load()) vTaskDelay(pdMS_TO_TICKS(5));
-  gSynth.prepare(platform::AudioOut::kSampleRate);
-  gSynth.setPreset(synth::factoryPreset(0));
-  gInput.configure(synth::GuitarConfig{});
+  gSound->synth.prepare(platform::AudioOut::kSampleRate);
+  gSound->synth.setPreset(synth::factoryPreset(0));
+  gSound->input.configure(synth::GuitarConfig{});
 
   int16_t block[synth::kBlockSize];
   uint32_t peak = 0;
@@ -306,15 +311,15 @@ void audioTask(void*) {
   for (;;) {
     applyHandoffs();
     midi::Event e;
-    while (gUsbToAudio.pop(e)) gInput.handle(e);
-    while (gDinToAudio.pop(e)) gInput.handle(e);
-    while (gKeysToAudio.pop(e)) gInput.handle(e);
-    while (gSeqToAudio.pop(e)) gInput.handle(e);
-    if (gPanic.exchange(false, std::memory_order_relaxed)) gSynth.panic();
+    while (gUsbToAudio.pop(e)) gSound->input.handle(e);
+    while (gDinToAudio.pop(e)) gSound->input.handle(e);
+    while (gKeysToAudio.pop(e)) gSound->input.handle(e);
+    while (gSeqToAudio.pop(e)) gSound->input.handle(e);
+    if (gPanic.exchange(false, std::memory_order_relaxed)) gSound->synth.panic();
 
-    gInput.advance(kBlockMs);
+    gSound->input.advance(kBlockMs);
     const uint32_t start = esp_cpu_get_cycle_count();
-    gSynth.renderBlock(block);
+    gSound->synth.renderBlock(block);
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;
 
     gAudio.write(block);
@@ -330,7 +335,7 @@ void audioTask(void*) {
     if (++blocks == 500) {  // about once a second
       gPeakCycles.store(peak, std::memory_order_relaxed);
       gAverageCycles.store(static_cast<uint32_t>(total / blocks), std::memory_order_relaxed);
-      gActiveVoices.store(gSynth.activeVoices(), std::memory_order_relaxed);
+      gActiveVoices.store(gSound->synth.activeVoices(), std::memory_order_relaxed);
       peak = 0;
       total = 0;
       blocks = 0;
@@ -434,8 +439,14 @@ void playStartupSound(uint32_t startAtMs) {
   }
 }
 
+esp_err_t engineReserve(ui::Mode mode) {
+  if (!modeUsesAudio(mode) || gSound) return ESP_OK;
+  gSound = new (std::nothrow) SoundEngine;
+  return gSound ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
 void engineStart(ui::Mode mode) {
-  if (modeUsesAudio(mode)) {
+  if (modeUsesAudio(mode) && gSound) {
     xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1);
   }
   if (mode == ui::Mode::Sequencer || mode == ui::Mode::Lfo) {
