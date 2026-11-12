@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "esp_err.h"
 #include "midi/event.h"
 #include "platform/audio_out.h"
 #include "ui/guitar_synth.h"
@@ -25,6 +26,9 @@ struct EngineStats {
 
 platform::AudioOut& audio();
 bool modeUsesAudio(ui::Mode mode);
+// Makes the synth for a mode that makes sound. Call it early, while the heap still has a
+// block big enough. Without it, engineStart() leaves the audio task off.
+esp_err_t engineReserve(ui::Mode mode);
 
 // Call before starting USB, so sends go to the right driver.
 void engineSetUsbHost(bool host);
