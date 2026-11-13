@@ -1047,6 +1047,211 @@ TEST(cards_ui_cards_selection_stays_valid_when_the_catalogue_changes) {
   CHECK_EQ(r.catalogue.scroll(), 0);
 }
 
+// ---- Cards filter ----
+
+namespace {
+
+// The catalogue indexes the list shows, read back by walking down from the top.
+std::vector<int> shownCards(Rig& r) {
+  std::vector<int> out;
+  r.draw();
+  const int n = r.catalogue.rows();
+  r.keys("up up up up up up up up up up up up");
+  for (int i = 0; i < n; ++i) {
+    out.push_back(r.catalogue.selected());
+    r.keys("down");
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST(cards_ui_cards_filter_space_cycles_three_views_with_titles) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.draw();
+  CHECK(r.catalogue.view() == CardsScreen::View::All);
+  CHECK(std::strcmp(r.catalogue.title(), "Cards") == 0);
+  r.keys("space");
+  CHECK(r.catalogue.view() == CardsScreen::View::OnSd);
+  CHECK(std::strcmp(r.catalogue.title(), "On the SD card") == 0);
+  r.keys("space");
+  CHECK(r.catalogue.view() == CardsScreen::View::ToFetch);
+  CHECK(std::strcmp(r.catalogue.title(), "To fetch") == 0);
+  r.keys("space");
+  CHECK(r.catalogue.view() == CardsScreen::View::All);
+  // Every title is drawn whole: the header clips at 15 characters beside the page dots.
+  for (int i = 0; i < 3; ++i) {
+    CHECK(ui::Canvas::textWidth(r.catalogue.title(), ui::Font::Small) <= 15 * 6);
+    r.keys("space");
+  }
+}
+
+TEST(cards_ui_cards_filter_each_view_lists_the_right_cards) {
+  Rig r(true);
+  r.fillCatalogue();  // on the SD card: 0, 3 (one of two), 5, 7; not: 1, 2, 6; no firmware: 4
+  CHECK(shownCards(r) == (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+  r.keys("space");
+  CHECK(shownCards(r) == (std::vector<int>{0, 3, 5, 7}));
+  r.keys("space");
+  CHECK(shownCards(r) == (std::vector<int>{1, 2, 6}));
+  // Rows show the cards' own titles: the first row is Alto Beta.
+  r.draw();
+  r.keys("up up");
+  r.draw();
+  CHECK(hasInk(r.canvas, 18, rowTop(0) + 2, 60, rowTop(0) + 10));
+  CHECK(!hasInk(r.canvas, 18, rowTop(3) + 2, 60, rowTop(3) + 10));
+}
+
+TEST(cards_ui_cards_filter_enter_opens_the_catalogue_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("space down down enter");  // on the SD card, third row: Fat
+  CHECK(r.app.top() == &r.card);
+  CHECK_EQ(r.card.index(), 5);
+  r.keys("back");
+  CHECK_EQ(r.catalogue.selected(), 5);
+  CHECK_EQ(r.catalogue.row(), 2);
+  r.keys("space down enter");  // to fetch, from Fat to the next after it: Fat wip, row 2
+  CHECK_EQ(r.card.index(), 6);
+}
+
+TEST(cards_ui_cards_filter_selection_is_kept_or_moves_to_the_next_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("down down down");  // Dual, 3
+  r.keys("space");           // on the SD card: kept
+  CHECK_EQ(r.catalogue.selected(), 3);
+  CHECK_EQ(r.catalogue.row(), 1);
+  r.keys("space");  // to fetch: 3 isn't there; the next one after it is 6
+  CHECK_EQ(r.catalogue.selected(), 6);
+  CHECK_EQ(r.catalogue.row(), 2);
+  r.keys("space");  // all again: kept
+  CHECK_EQ(r.catalogue.selected(), 6);
+  CHECK_EQ(r.catalogue.row(), 6);
+  r.keys("down down");  // Gamma, 7
+  r.keys("space space");  // to fetch: nothing after 7, so the last, 6
+  CHECK_EQ(r.catalogue.selected(), 6);
+  r.draw();
+  CHECK(r.catalogue.scroll() + r.catalogue.visibleRows() > r.catalogue.row());
+}
+
+TEST(cards_ui_cards_filter_letter_jump_stays_in_the_view) {
+  Rig r(true);
+  r.fillCatalogue();  // Alpha, Alto, beta, Dual, Empty, Fat, Fat wip, Gamma
+  r.keys("space");    // Alpha, Dual, Fat, Gamma
+  r.keys("a");        // Alto isn't in view: wraps back to Alpha
+  CHECK_EQ(r.catalogue.selected(), 0);
+  r.keys("b");  // beta isn't in view
+  CHECK_EQ(r.catalogue.selected(), 0);
+  r.keys("f");
+  CHECK_EQ(r.catalogue.selected(), 5);
+  r.keys("f");  // Fat wip isn't in view
+  CHECK_EQ(r.catalogue.selected(), 5);
+  r.keys("g");
+  CHECK_EQ(r.catalogue.selected(), 7);
+  r.keys("d");  // wraps past the end
+  CHECK_EQ(r.catalogue.selected(), 3);
+}
+
+TEST(cards_ui_cards_filter_page_keys_clamp_to_the_view) {
+  Rig r(true);
+  manyCards(r.cards, 40);  // every one on the SD card
+  for (int i = 0; i < 40; i += 2) r.cards.cardList[static_cast<size_t>(i)].onSd = 0;
+  r.draw();
+  r.keys("space space up");  // to fetch: the 20 even ones, from the first
+  r.draw();
+  CHECK_EQ(r.catalogue.rows(), 20);
+  const int page = r.catalogue.visibleRows();
+  r.keys("right");
+  CHECK_EQ(r.catalogue.row(), page);
+  CHECK_EQ(r.catalogue.selected(), 2 * page);
+  for (int i = 0; i < 10; ++i) r.keys("right");
+  CHECK_EQ(r.catalogue.row(), 19);
+  CHECK_EQ(r.catalogue.selected(), 38);
+  r.draw();
+  CHECK_EQ(r.catalogue.scroll(), 20 - page);
+  for (int i = 0; i < 10; ++i) r.keys("left");
+  CHECK_EQ(r.catalogue.row(), 0);
+  r.keys("up");
+  CHECK_EQ(r.catalogue.row(), 0);
+}
+
+TEST(cards_ui_cards_filter_empty_views_say_so_and_enter_does_nothing) {
+  Rig r(true);
+  r.cards.addCard("One", 'R', "1", "x", "", "", {{"One", 1000, false, false}});
+  r.cards.addCard("Two", 'R', "1", "x", "", "", {});
+  r.draw();
+  r.keys("space");  // none on the SD card
+  CHECK_EQ(r.catalogue.rows(), 0);
+  r.draw();
+  CHECK(hasInk(r.canvas, 40, 55, 200, 70));
+  CHECK(hasColor(r.canvas, 0, 66, 240, 90, ui::kTextDim));
+  CHECK(!hasInk(r.canvas, 0, 110, 240, 134));  // no hint line, no list
+  r.keys("enter down up a");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  r.keys("space");  // to fetch has One
+  CHECK_EQ(r.catalogue.rows(), 1);
+  r.cards.cardList[0].onSd = 1;
+  r.cards.cardList[0].bytes[0] = 1000;
+  r.ticks(50);  // two seconds and more
+  CHECK_EQ(r.catalogue.rows(), 0);
+  r.draw();
+  CHECK(hasInk(r.canvas, 20, 55, 220, 70));
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  r.keys("space");  // all
+  CHECK_EQ(r.catalogue.rows(), 2);
+  CHECK_EQ(r.catalogue.selected(), 0);
+}
+
+TEST(cards_ui_cards_filter_follows_the_sd_card_by_counter_and_by_tick) {
+  Rig r(true);
+  FakeNet net;
+  r.catalogue.setNet(&net);
+  r.cards.addCard("A", 'R', "1", "x", "", "", {{"A", 1000, false, false}});
+  r.cards.addCard("B", 'R', "1", "x", "", "", {{"B", 1000, false, false}});
+  r.cards.addCard("C", 'R', "1", "x", "", "", {{"C", 1000, false, false}});
+  r.draw();
+  r.keys("space space");  // to fetch: A, B, C
+  CHECK_EQ(r.catalogue.rows(), 3);
+  r.keys("down");  // B
+  // B arrives; the counter says so and the next draw drops it.
+  r.cards.cardList[1].onSd = 1;
+  ++net.changes;
+  r.draw();
+  CHECK_EQ(r.catalogue.rows(), 2);
+  CHECK_EQ(r.catalogue.selected(), 2);  // B went: the next one, C
+  // Without the counter, a tick within two seconds notices too.
+  r.cards.cardList[0].onSd = 1;
+  r.ticks(60);
+  CHECK_EQ(r.catalogue.rows(), 1);
+  CHECK_EQ(r.catalogue.selected(), 2);
+  // And the on-SD view gains them.
+  r.keys("space space");
+  CHECK_EQ(r.catalogue.rows(), 3 - 1);
+}
+
+TEST(cards_ui_cards_filter_is_ignored_unless_the_catalogue_is_ready) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.sd = false;
+  r.draw();
+  r.keys("space");
+  CHECK(r.catalogue.view() == CardsScreen::View::All);
+  r.cards.sd = true;
+  for (CatalogState state : {CatalogState::Missing, CatalogState::Building, CatalogState::Broken}) {
+    r.cards.catalogStatus.state = state;
+    r.draw();
+    r.keys("space");
+    CHECK(r.catalogue.view() == CardsScreen::View::All);
+  }
+  r.cards.catalogStatus.state = CatalogState::Ready;
+  r.draw();
+  r.keys("space");
+  CHECK(r.catalogue.view() == CardsScreen::View::OnSd);
+}
+
 // ---- Card ----
 
 TEST(cards_ui_card_begin_loads_and_picks_the_first_firmware_on_the_sd_card) {

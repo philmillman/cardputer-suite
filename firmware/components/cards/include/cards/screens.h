@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "cards/catalog.h"
 #include "cards/model.h"
 #include "cards/net_model.h"
 #include "ui/screen.h"
@@ -150,32 +151,64 @@ class CardScreen : public ui::Screen {
   bool hasAbout() const { return detail_.summary[0] != '\0'; }
 };
 
-// The catalogue: every card the Workshop Computer site lists. The first page.
+// The catalogue: every card the Workshop Computer site lists. The first page. Space cycles
+// the list between all of them, the ones with firmware on the SD card, and the ones with
+// firmware still to fetch.
 class CardsScreen : public ui::Screen {
  public:
+  enum class View : uint8_t { All, OnSd, ToFetch };
+
   CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
 
-  // With a network, the note for a missing catalogue points at the Network page.
+  // With a network, the note for a missing catalogue points at the Network page, and a fetch
+  // that finishes updates the filtered views at once.
   void setNet(NetModel* net) { net_ = net; }
 
-  const char* title() const override { return "Cards"; }
+  // The header has room for about 15 characters beside the page dots.
+  const char* title() const override {
+    switch (view_) {
+      case View::OnSd: return "On the SD card";
+      case View::ToFetch: return "To fetch";
+      default: return "Cards";
+    }
+  }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
 
-  int selected() const { return selected_; }
+  // The catalogue index of the selected card. In an empty view, the card selected before it.
+  int selected() const { return rows() > 0 ? indexAt(selected_) : anchor_; }
+  // Its position in the list as shown.
+  int row() const { return selected_; }
   int scroll() const { return scroll_; }
+  View view() const { return view_; }
+  // How many cards the current view lists.
+  int rows() const { return view_ == View::All ? readyCount() : listCount_; }
   // List rows the last draw had room for.
   int visibleRows() const { return visible_; }
 
  private:
   int readyCount() const;
+  int indexAt(int row) const { return view_ == View::All ? row : list_[row]; }
+  void rebuild(int count, int anchor);
+  void sync(int count);
+  void setView(View view);
 
   Model& model_;
   CardScreen& card_;
   NetModel* net_ = nullptr;
-  int selected_ = 0;
+  View view_ = View::All;
+  int selected_ = 0;  // a row of the view
   int scroll_ = 0;
   int visible_ = 8;
+  int anchor_ = 0;    // the catalogue index last selected
+  // The catalogue indexes in a filtered view, in order. Not used for All.
+  uint16_t list_[CatalogIndex::kMaxCards] = {};
+  int listCount_ = 0;
+  int builtCount_ = -1;       // the catalogue size the list was built for, -1 for no list
+  uint32_t builtChanges_ = 0;  // net_'s firmwareChanges() then
+  uint32_t lastTickMs_ = 0;
+  uint32_t builtMs_ = 0;
 };
 
 // The user's own UF2 files from the SD card. Enter on one opens the WriteScreen for it.

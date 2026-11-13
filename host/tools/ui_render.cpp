@@ -593,6 +593,13 @@ std::vector<CardsScenario> cardsScenarios() {
                               "down down",
       catalogue);
   add("cards_list_jump", "m", catalogue);
+  add("cards_list_on_sd", "space", catalogue);
+  add("cards_list_to_fetch", "space space", catalogue);
+  // Only cards with no firmware or all of it there: nothing left to fetch.
+  add("cards_list_filter_empty", "space space", [](FakeCards& c, FakeSystem&) {
+    c.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "", {{"Alpha Delay", 262144, true, false}});
+    c.addCard("Empty", 'R', "1", "Ed", "None yet.", "", {});
+  });
   add("cards_no_sd", "", [](FakeCards& c, FakeSystem&) { c.sd = false; });
   add("cards_missing", "", [](FakeCards&, FakeSystem&) {});
   add("cards_building", "", [](FakeCards& c, FakeSystem&) {
