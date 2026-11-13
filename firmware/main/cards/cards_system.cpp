@@ -48,7 +48,8 @@ void CardsSystem::status(ui::SystemStatus& out) const {
   static ui::BatteryMonitor battery;
   static int64_t batteryAt = -kBatteryIntervalUs;
   if (now - batteryAt >= kBatteryIntervalUs) {
-    // As the host, nothing on the port is charging it.
+    // There's no computer on the port to say it's powered. A Workshop Computer on the
+    // other end can power it all the same, which the monitor works out from the voltage.
     battery.update(platform::batteryMillivolts(), false);
     batteryAt = now;
   }

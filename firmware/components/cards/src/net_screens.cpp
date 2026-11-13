@@ -342,7 +342,7 @@ void NetworksScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app
 
 // ---- Network ----
 
-void NetworkScreen::build(ui::ListRow* rows) {
+int NetworkScreen::build(ui::ListRow* rows) {
   for (int i = 0; i < kRowCount; ++i) rows[i] = ui::ListRow{};
   const NetStatus status = net_.net();
 
@@ -353,6 +353,10 @@ void NetworkScreen::build(ui::ListRow* rows) {
     case NetState::Off:
       copyText(wifi.value, sizeof(wifi.value), "off");
       wifi.valueColor = ui::kTextDim;
+      break;
+    case NetState::On:
+      copyText(wifi.value, sizeof(wifi.value), "on, not joined");
+      wifi.valueColor = ui::kText;
       break;
     case NetState::Joining: {
       char name[sizeof(status.ssid)];
@@ -385,13 +389,16 @@ void NetworkScreen::build(ui::ListRow* rows) {
 
   rows[kUpdate].label = "Update the catalogue";
   rows[kUpdate].opens = true;
+  if (status.state == NetState::Off) return kOff;
   rows[kOff].label = "Turn WiFi off";
+  return kRowCount;
 }
 
 bool NetworkScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   ui::ListRow rows[kRowCount];
-  build(rows);
-  if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
+  const int count = build(rows);
+  selected_ = clampInt(selected_, 0, count - 1);
+  if (ui::moveSelection(key, rows, count, selected_)) return true;
   if (key.action != ui::Action::Enter) return false;
   switch (selected_) {
     case kJoin:
@@ -407,12 +414,10 @@ bool NetworkScreen::onKey(const ui::KeyAction& key, ui::App& app) {
       }
       break;
     case kOff:
-      if (net_.net().state == NetState::Off) {
-        app.toast("WiFi is already off");
-      } else {
-        net_.wifiOff();
-        app.toast("WiFi off");
-      }
+      net_.wifiOff();
+      app.toast("WiFi off");
+      // The row goes with the radio.
+      selected_ = kUpdate;
       break;
     default: break;
   }
@@ -422,11 +427,11 @@ bool NetworkScreen::onKey(const ui::KeyAction& key, ui::App& app) {
 void NetworkScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   (void)app;
   ui::ListRow rows[kRowCount];
-  build(rows);
-  selected_ = clampInt(selected_, 0, kRowCount - 1);
+  const int count = build(rows);
+  selected_ = clampInt(selected_, 0, count - 1);
   const Rect area = body.inset(2);
-  ui::drawList(canvas, area, rows, kRowCount, selected_, scroll_);
-  const int y = area.y + kRowCount * ui::kListRowHeight + 6;
+  ui::drawList(canvas, area, rows, count, selected_, scroll_);
+  const int y = area.y + count * ui::kListRowHeight + 6;
   if (body.bottom() - y >= 2 * detail::kLineStep) {
     drawWrapped(canvas, {ui::kMargin, y, body.w - 2 * ui::kMargin, body.bottom() - y},
                 "WiFi turns off by itself while a card is written", ui::kTextDim);

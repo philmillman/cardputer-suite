@@ -155,6 +155,8 @@ cards::NetStatus Worker::net() const {
       rssiAtMs_ = now;
     }
     out.rssi = rssi_;
+  } else if (platform::wifiStarted()) {
+    out.state = cards::NetState::On;
   }
   return out;
 }

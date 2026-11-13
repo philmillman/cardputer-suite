@@ -8,6 +8,7 @@ namespace cards {
 // WiFi, as the screens see it.
 enum class NetState : uint8_t {
   Off,
+  On,       // the radio is on with no network joined: after looking for networks, say
   Joining,
   Joined,
 };
