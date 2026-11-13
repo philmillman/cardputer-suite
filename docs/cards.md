@@ -241,13 +241,15 @@ thing it does. Nothing went wrong in this run, but until the current has been me
 treat it as unknown whether this is inside what the Computer is meant to give.
 
 With the switch off, the System page's Battery row read 4.15V. That's the voltage
-arriving from the Computer after the Cardputer's diode, not a current. From a computer or
-charger the same reading should be over 4.3V, which is the level the battery icon uses to
-tell "switched off, on USB" from a battery. So the Computer's 5V arrives about half a volt
-lower than usual, which fits a port that's being asked for about as much as it gives,
-though a drop in the adapter and cable, or a lower voltage at the Computer to begin with,
-would read the same. It also means the icon is wrong in this setup: at 4.15V it shows a
-nearly full battery, not the plug.
+arriving after the Cardputer's diode, not a current. It reads the same 4.15V from a Mac,
+through an OTG adapter and through a plain C-to-C cable, so the Computer's port gives the
+Cardputer what a computer's does, and there's no sign in the voltage of it being
+overloaded. The current still hasn't been measured.
+
+The reading also shows the battery icon can't tell "switched off, on USB" from a battery
+on this board. It looks for a reading over 4.3V, a level taken from the schematic and
+never measured, and 4.15V is where a full battery sits. So with the switch off the header
+shows a nearly full battery, not the plug, in both firmwares.
 
 **Written and running:** MLRws (a 240KB file) and The Bells (2.7MB), both picked from the
 catalogue on the Cardputer, both fetched over WiFi. The Computer was found in its boot
@@ -359,8 +361,9 @@ Cable first: measure before trusting it.
       and the Computer powers the Cardputer over it. The current hasn't been measured.)
 - [ ] Measure what the Cardputer draws from the Computer's port, with its switch off and
       with its battery charging, WiFi on and off, against the port's 150mA.
-- [ ] Switch off, plugged into a computer or charger: note the Battery row's voltage, to
-      compare with the 4.15V it reads from the Workshop Computer.
+- [x] Switch off, plugged into a computer or charger: note the Battery row's voltage, to
+      compare with the 4.15V it reads from the Workshop Computer. (The same 4.15V from a
+      Mac, with an OTG adapter and with a C-to-C cable.)
 - [ ] Only then a plain C-to-C cable. A Rev 1.1 Computer senses which end is the host and
       may put 5V on the cable. Note what VBUS reads and whether the Cardputer's battery
       icon changes.

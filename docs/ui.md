@@ -474,7 +474,10 @@ need long-name support, which this build adds; an older build only sees 8.3 name
   meanwhile; if the step is under 35mV the threshold needs lowering.
 - [ ] Connected to a computer, the bolt shows.
 - [ ] On USB with the side switch off, the plug shows, and the Battery row reads well over
-  4.3V. Switch it on while still plugged in: the bolt shows.
+  4.3V. Switch it on while still plugged in: the bolt shows. (Measured 13 November 2026 on
+  the Workshop Cardputer firmware, which shares this code: 4.15V with the switch off, from
+  a Mac and from a Workshop Computer. That's under 4.3V and no higher than a full battery,
+  so the plug doesn't show and the voltage alone can't tell the two apart.)
 
 ## Phase 4 checks on the board
 
