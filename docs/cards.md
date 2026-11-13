@@ -41,7 +41,10 @@ With the card already in, holding the boot button behind the top knob and tappin
 gets to the same waiting state.
 
 The Workshop System has to be switched on: it powers the Computer. The Cardputer doesn't
-put power on its USB port.
+put power on its USB port. With an OTG adapter at the Computer's end it goes the other
+way: the Computer powers the Cardputer, enough to run it with its battery switched off.
+[The first board run](#first-board-run-13-november-2026) has what's known about that, and
+what isn't.
 
 ## What it checks
 
@@ -157,7 +160,8 @@ card and an empty slot read.
 With WiFi, the Cardputer needs no computer at all: it fetches the catalogue itself, and
 each firmware the first time it's wanted.
 
-- **Join a network** on the Network page lists what's in range, strongest first. Pick
+- **Join a network** on the Network page lists what's in range, strongest first. Looking
+  turns the radio on, and "Turn WiFi off" appears on the page while it is. Pick
   one and type its password; Shift gives the symbols on the keycaps. The password shows as
   it's typed. A network that has worked is remembered, and joined again by itself when
   something needs the internet.
@@ -224,8 +228,15 @@ The logging build (`cards-diag`) first, for its serial log, then the full build 
 Workshop Computer.
 
 **The cable that worked:** a USB-C to A cable from the Cardputer, into an OTG adapter at
-the Computer's end. The voltage on it wasn't measured, and which way power flowed isn't
-known. A plain C-to-C cable hasn't been tried.
+the Computer's end. A plain C-to-C cable hasn't been tried.
+
+**The Computer powers the Cardputer over that cable.** With the Cardputer's side switch
+off, which disconnects its battery, it kept running from the Computer's USB port. The
+Computer's own documentation gives that port about 150mA before it draws too much from
+the module's voltage regulator. What the Cardputer takes from it hasn't been measured,
+with the switch off or with its battery charging from the port, and WiFi is the hungriest
+thing it does. Nothing went wrong in this run, but until the current has been measured,
+treat it as unknown whether this is inside what the Computer is meant to give.
 
 **Written and running:** MLRws (a 240KB file) and The Bells (2.7MB), both picked from the
 catalogue on the Cardputer, both fetched over WiFi. The Computer was found in its boot
@@ -257,13 +268,13 @@ spare.
 
 | Memory, full build, from its System page | Free | Lowest so far | Biggest block |
 |---|---|---|---|
-| WiFi not joined | 185KB | 165KB | 120KB |
+| WiFi off | 185KB | 165KB | 120KB |
+| WiFi off, later | 185KB | 177KB | 124KB |
 | WiFi joined | 136KB | 133KB | 72KB |
 
-Joining costs the same 49KB as on the logging build. If the radio was off for the first
-reading, the USB host accounts for the other 25KB against the logging build's 210KB. No
-reading was taken during a fetch on the full build; going by the logging build's 70KB dip,
-it would leave about 65KB. WiFi's buffers are left at ESP-IDF's defaults, since nothing
+WiFi costs the same 49KB as on the logging build, and the USB host accounts for the other
+25KB against the logging build's 210KB. No reading was taken during a fetch on the full
+build; going by the logging build's 70KB dip, it would leave about 65KB. WiFi's buffers are left at ESP-IDF's defaults, since nothing
 here says they need trimming.
 
 **How it fails, on the full build:**
@@ -331,8 +342,10 @@ Cable first: measure before trusting it.
 
 - [ ] With the OTG adapter and A-to-C cable that worked for the H4MIDI: no voltage on the
       Cardputer's side of VBUS that shouldn't be there, and nothing gets warm. (The link
-      and two writes worked with an OTG adapter at the Computer's end and a C-to-A cable.
-      The voltage still hasn't been measured.)
+      and two writes worked with an OTG adapter at the Computer's end and a C-to-A cable,
+      and the Computer powers the Cardputer over it. The current hasn't been measured.)
+- [ ] Measure what the Cardputer draws from the Computer's port, with its switch off and
+      with its battery charging, WiFi on and off, against the port's 150mA.
 - [ ] Only then a plain C-to-C cable. A Rev 1.1 Computer senses which end is the host and
       may put 5V on the cable. Note what VBUS reads and whether the Cardputer's battery
       icon changes.
