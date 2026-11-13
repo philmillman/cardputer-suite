@@ -164,14 +164,10 @@ class CardsScreen : public ui::Screen {
   // that finishes updates the filtered views at once.
   void setNet(NetModel* net) { net_ = net; }
 
-  // The header has room for about 15 characters beside the page dots.
-  const char* title() const override {
-    switch (view_) {
-      case View::OnSd: return "On the SD card";
-      case View::ToFetch: return "To fetch";
-      default: return "Cards";
-    }
-  }
+  // Says which cards are showing and how many, so two views that look alike can be told
+  // apart: "All cards 148", "On SD card 3", "Not on SD 137". The header has room for about
+  // 15 characters beside the page dots.
+  const char* title() const override;
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
   void tick(uint32_t nowMs, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
@@ -209,6 +205,7 @@ class CardsScreen : public ui::Screen {
   uint32_t builtChanges_ = 0;  // net_'s firmwareChanges() then
   uint32_t lastTickMs_ = 0;
   uint32_t builtMs_ = 0;
+  mutable char title_[20] = "";
 };
 
 // The user's own UF2 files from the SD card. Enter on one opens the WriteScreen for it.

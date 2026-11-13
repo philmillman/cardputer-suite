@@ -678,6 +678,20 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
 
 // ---- Cards ----
 
+const char* CardsScreen::title() const {
+  const char* name = "All cards";
+  if (view_ == View::OnSd) name = "On SD card";
+  if (view_ == View::ToFetch) name = "Not on SD";
+  // No number until there's a catalogue to count.
+  const int count = readyCount() > 0 ? rows() : -1;
+  if (count >= 0) {
+    std::snprintf(title_, sizeof(title_), "%s %d", name, count);
+  } else {
+    std::snprintf(title_, sizeof(title_), "%s", name);
+  }
+  return title_;
+}
+
 int CardsScreen::readyCount() const {
   if (!model_.sdCard()) return 0;
   const CatalogStatus status = model_.catalog();
