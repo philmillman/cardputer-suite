@@ -86,7 +86,22 @@ class FakeCards : public cards::Model {
     return linkStatus.link == cards::Link::BootRom && !jobStatus.running;
   }
 
+  bool startIdentify() override {
+    if (linkStatus.link != cards::Link::BootRom || jobStatus.running) return false;
+    ++identifies;
+    slotInfo.state = cards::SlotState::Reading;
+    return true;
+  }
+  cards::SlotInfo slot() const override { return slotInfo; }
+
   // Test helpers.
+  void setSlot(cards::SlotState state, const char* title = "", const char* firmware = "",
+               int sharing = 0) {
+    slotInfo.state = state;
+    std::snprintf(slotInfo.title, sizeof(slotInfo.title), "%s", title);
+    std::snprintf(slotInfo.firmware, sizeof(slotInfo.firmware), "%s", firmware);
+    slotInfo.cards = sharing;
+  }
   void setLink(cards::Link link, uint16_t vid = 0, uint16_t pid = 0) {
     linkStatus.link = link;
     linkStatus.vid = vid;
@@ -175,6 +190,8 @@ class FakeCards : public cards::Model {
   cards::WriteSource lastSource;
   int writesStarted = 0;
   int restarts = 0;
+  cards::SlotInfo slotInfo;
+  int identifies = 0;
   int scans = 0;
 };
 

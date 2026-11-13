@@ -20,6 +20,14 @@ The board starts in the mode used last. The mode menu (Fn+`` ` ``) switches mode
 restarts the board. Every mode ends with the same System page: USB role, volume,
 brightness, SD card, battery, the startup sound and the flasher.
 
+## Workshop Cardputer
+
+The repo also holds a second firmware for the same board, built separately: **Workshop
+Cardputer** browses the Music Thing Modular Workshop Computer's program cards and writes
+one to the card in a Computer over USB, from the SD card or fetched over WiFi.
+[docs/cards.md](docs/cards.md) has how it works, how to build it, and what's still to be
+checked on a board.
+
 ## Starting up
 
 After a moment of black screen, the red skull's lid cracks open, and the Bay Mud logo flies

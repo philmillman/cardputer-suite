@@ -937,6 +937,96 @@ void HelpScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
               ui::kTextDim);
 }
 
+// ---- Slot ----
+
+namespace {
+
+// Enter on the Computer page's row and on the SlotScreen: start a look, or say why not.
+void startLook(Model& model, ui::App& app) {
+  if (model.link().link != Link::BootRom) {
+    app.toast("No Computer connected");
+  } else if (!model.startIdentify()) {
+    app.toast("Busy, try again");
+  }
+}
+
+}  // namespace
+
+bool SlotScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  if (key.action == ui::Action::Back) {
+    app.pop();
+    return true;
+  }
+  if (key.action == ui::Action::Enter) {
+    startLook(model_, app);
+    return true;
+  }
+  return false;
+}
+
+void SlotScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  const SlotInfo info = model_.slot();
+  const int width = body.w - 2 * ui::kMargin;
+  const int mid = body.y + body.h / 2;
+  auto hint = [&](const char* text) {
+    canvas.text({body.x, body.bottom() - 12, body.w, 10}, text, ui::kTextDim, Font::Small,
+                Align::Center);
+  };
+  auto message = [&](const char* head, uint8_t color, const char* text) {
+    const int y = headline(canvas, body.y + 6, head, color);
+    drawWrapped(canvas, {ui::kMargin, y, width, body.bottom() - 14 - y}, text, ui::kText);
+    hint("Enter: look again");
+  };
+  switch (info.state) {
+    case SlotState::Reading: {
+      const int dots = 1 + static_cast<int>((app.now() / 400) % 3);
+      char text[32];
+      std::snprintf(text, sizeof(text), "Reading the card%.*s%.*s", dots, "...", 3 - dots, "   ");
+      centered(canvas, body, mid - 8, text, ui::kText);
+      break;
+    }
+    case SlotState::Known: {
+      int y = headline(canvas, body.y + 6, info.title, ui::kGood);
+      if (info.firmware[0]) {
+        line(canvas, ui::kMargin, y, info.firmware, ui::kText);
+        y += kLineStep;
+      }
+      if (info.cards > 1) {
+        char text[48];
+        std::snprintf(text, sizeof(text), "and %d other %s share this firmware", info.cards - 1,
+                      info.cards == 2 ? "card" : "cards");
+        line(canvas, ui::kMargin, y + 2, text, ui::kTextDim);
+      }
+      hint("Enter: look again");
+      break;
+    }
+    case SlotState::Unlisted:
+      message("Not a listed card", ui::kWarn,
+              "There's a firmware on it, but not one the catalogue knows. It may be your own, "
+              "or an older version.");
+      break;
+    case SlotState::Blank:
+      message("Blank, or no card", ui::kText,
+              "Nothing came back but empty space. A new card reads like this, and so does an "
+              "empty slot.");
+      break;
+    case SlotState::NoList:
+      message("No list to check", ui::kText,
+              "Update the catalogue on the Network page, or fill the SD card from a computer, "
+              "then look again.");
+      break;
+    case SlotState::Failed:
+      message("Computer stopped answering", ui::kBad,
+              "Reset the Computer with its slot empty, plug it in, put the card in, and look "
+              "again.");
+      break;
+    case SlotState::Unknown:
+      centered(canvas, body, mid - 8, "Nothing looked at yet", ui::kTextDim);
+      hint("Enter: look");
+      break;
+  }
+}
+
 // ---- Computer ----
 
 void ComputerScreen::build(ui::ListRow* rows) {
@@ -962,6 +1052,8 @@ void ComputerScreen::build(ui::ListRow* rows) {
   }
   rows[kHelp].label = "How to connect";
   rows[kHelp].opens = true;
+  rows[kSlot].label = "What's in the slot?";
+  rows[kSlot].opens = true;
   rows[kRestart].label = "Restart Computer";
 }
 
@@ -972,6 +1064,14 @@ bool ComputerScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (key.action != ui::Action::Enter) return false;
   if (selected_ == kHelp) {
     app.push(&help_);
+  } else if (selected_ == kSlot) {
+    if (model_.link().link != Link::BootRom) {
+      app.toast("No Computer connected");
+    } else if (model_.startIdentify()) {
+      app.push(&slot_);
+    } else {
+      app.toast("Busy, try again");
+    }
   } else if (selected_ == kRestart) {
     if (model_.link().link != Link::BootRom) {
       app.toast("No Computer connected");

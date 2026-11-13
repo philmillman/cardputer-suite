@@ -10,6 +10,8 @@
 #include <memory>
 #include <new>
 
+#include "cards/fingerprints.h"
+#include "cards/sha256.h"
 #include "cards_store.h"
 #include "esp_log.h"
 #include "platform/sd_card.h"
@@ -325,6 +327,92 @@ bool Worker::restartComputer() {
   return queue(Request::Restart);
 }
 
+bool Worker::startIdentify() {
+  if (!lock_ || link().link != cards::Link::BootRom) return false;
+  if (!queue(Request::Identify)) return false;
+  cards::SlotInfo reading;
+  reading.state = cards::SlotState::Reading;
+  setSlot(reading);
+  return true;
+}
+
+cards::SlotInfo Worker::slot() const {
+  if (!lock_) return cards::SlotInfo();
+  // What was found only holds while that Computer is still there.
+  const bool there = link().link == cards::Link::BootRom;
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  cards::SlotInfo copy = slot_;
+  xSemaphoreGive(lock_);
+  if (!there && copy.state != cards::SlotState::Failed &&
+      copy.state != cards::SlotState::Reading) {
+    copy = cards::SlotInfo();
+  }
+  return copy;
+}
+
+void Worker::setSlot(const cards::SlotInfo& info) {
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  slot_ = info;
+  xSemaphoreGive(lock_);
+}
+
+// Reads the first 16KB of the card, which is what the site's fingerprints are made from,
+// and looks its hash up. Reading changes nothing on the card.
+void Worker::identify() {
+  cards::SlotInfo info;
+  info.state = cards::SlotState::Failed;
+  // A sector is too much for the task's stack.
+  static uint8_t sector[cards::kSectorBytes];
+  cards::picoboot::Session session(transport_);
+  cards::Sha256 hash;
+  bool read = session.reset() && session.exitXip();
+  // Every byte the same is a blank card, or a slot with nothing in it.
+  bool blank = true;
+  uint8_t first = 0;
+  for (uint32_t offset = 0; read && offset < cards::kFingerprintBytes;
+       offset += cards::kSectorBytes) {
+    read = session.read(cards::kFlashBase + offset, sector, cards::kSectorBytes);
+    if (!read) break;
+    if (offset == 0) first = sector[0];
+    for (uint32_t i = 0; blank && i < cards::kSectorBytes; ++i) blank = sector[i] == first;
+    hash.update(sector, cards::kSectorBytes);
+  }
+  if (!read) {
+    ESP_LOGW(kTag, "reading the slot failed: status %lu",
+             static_cast<unsigned long>(session.lastStatus()));
+    setSlot(info);
+    return;
+  }
+  if (blank) {
+    info.state = cards::SlotState::Blank;
+    setSlot(info);
+    return;
+  }
+  uint8_t digest[cards::Sha256::kDigestBytes];
+  char hex[cards::Sha256::kHexLength + 1];
+  hash.finish(digest);
+  cards::Sha256::toHex(digest, hex);
+  char path[64];
+  std::snprintf(path, sizeof(path), "%s/%s", platform::kSdMountPoint, cards::kFingerprintsFile);
+  cards::FingerprintMatch match;
+  switch (cards::findFingerprint(path, hex, match)) {
+    case cards::FingerprintResult::Found:
+      info.state = cards::SlotState::Known;
+      std::memcpy(info.title, match.title, sizeof(info.title));
+      std::memcpy(info.firmware, match.firmware, sizeof(info.firmware));
+      info.cards = match.cards;
+      break;
+    case cards::FingerprintResult::NotListed:
+      info.state = cards::SlotState::Unlisted;
+      break;
+    default:
+      info.state = cards::SlotState::NoList;
+      break;
+  }
+  ESP_LOGI(kTag, "slot: %s, state %d", hex, static_cast<int>(info.state));
+  setSlot(info);
+}
+
 void Worker::onWriteProgress(cards::WritePhase phase, uint32_t done, uint32_t total) {
   // Done and Failed are set with the result, once the job is really over.
   if (phase == cards::WritePhase::Done || phase == cards::WritePhase::Failed) return;
@@ -385,6 +473,8 @@ void Worker::run() {
       download();
     } else if (request == Request::WifiOff) {
       platform::wifiStop();
+    } else if (request == Request::Identify) {
+      identify();
     }
   }
 }
