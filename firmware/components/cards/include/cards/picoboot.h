@@ -96,11 +96,15 @@ void decodeStatus(const uint8_t* in, Status& out);
 // Where the boot ROM puts the stack when it restarts into the card.
 constexpr uint32_t kRebootStack = 0x20042000;
 
-// How long each step may take. An erase of 64KB is well under a second on a healthy
-// card; these are for telling a stuck Computer from a slow one.
+// How long each step may take. The ROM erases 4KB at a time, about 45ms each and 400ms at
+// worst, so 64KB is under a second on a healthy card and a few seconds on a slow one.
+// These are for telling a stuck Computer from a slow one.
 constexpr uint32_t kCommandTimeoutMs = 2000;
 constexpr uint32_t kDataTimeoutMs = 2000;
 constexpr uint32_t kEraseTimeoutMs = 15000;
+// For the first erase, of one 4KB sector. With nothing in the slot the ROM can wait for
+// the missing card for ever, and this is how soon that's called.
+constexpr uint32_t kFirstEraseTimeoutMs = 3000;
 constexpr uint32_t kWriteTimeoutMs = 10000;
 constexpr uint32_t kRebootTimeoutMs = 1000;
 
@@ -111,24 +115,27 @@ class Session {
  public:
   explicit Session(Transport& transport) : transport_(transport) {}
 
-  // Clears whatever a previous conversation left half done.
+  // Clears whatever a previous conversation left half done, including an erase that's
+  // waiting on a card that isn't there.
   bool reset();
-  // Takes the flash out of its run-in-place mode, so it can be erased and written. Also
-  // needed after a read() and before the next erase or write.
+  // Takes the flash out of its run-in-place mode, so it can be erased and written. Once
+  // is enough: the ROM doesn't go back by itself.
   bool exitXip();
   // `address` and `size` are multiples of 4096.
-  bool erase(uint32_t address, uint32_t size);
+  bool erase(uint32_t address, uint32_t size, uint32_t timeoutMs = kEraseTimeoutMs);
   // `address` is a multiple of 256; `size` is a multiple of 256, up to 4096.
   bool write(uint32_t address, const uint8_t* data, uint32_t size);
   // `size` is a multiple of 64, up to 4096.
   bool read(uint32_t address, uint8_t* out, uint32_t size);
-  // Restarts the Computer into its card. It may drop off the bus before it answers, so
-  // this doesn't report failure.
-  void reboot(uint32_t delayMs = 500);
+  // Restarts the Computer into its card. True when the command went out; the Computer
+  // may drop off the bus before it answers, so the answer isn't waited on.
+  bool reboot(uint32_t delayMs = 500);
 
   // After a false: what the ROM said about the last command, or kUnknownError when it
-  // couldn't be asked.
+  // couldn't be asked or had nothing to say.
   uint32_t lastStatus() const { return lastStatus_; }
+  // After a false: the ROM could be asked, and said the command was still running.
+  bool lastBusy() const { return lastBusy_; }
 
  private:
   bool command(const uint8_t* bytes, const uint8_t* dataOut, uint8_t* dataIn, uint32_t size,
@@ -138,6 +145,7 @@ class Session {
   Transport& transport_;
   uint32_t token_ = 1;
   uint32_t lastStatus_ = kOk;
+  bool lastBusy_ = false;
 };
 
 }  // namespace picoboot

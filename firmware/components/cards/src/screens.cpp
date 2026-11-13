@@ -1,0 +1,620 @@
+#include "cards/screens.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "ui/app.h"
+#include "ui/screens.h"
+#include "ui/settings.h"
+#include "ui/theme.h"
+
+namespace cards {
+namespace {
+
+using ui::Align;
+using ui::Canvas;
+using ui::Font;
+using ui::Rect;
+
+constexpr int kLineStep = 10;  // a line of small text and the gap under it
+constexpr int kParagraphGap = 4;
+constexpr int kConfirmWrite = 1;
+constexpr int kConfirmRestart = 1;
+constexpr int kConfirmFlasher = 1;
+
+void copyText(char* out, size_t size, const char* text) {
+  std::snprintf(out, size, "%s", text ? text : "");
+}
+
+int clampInt(int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }
+
+// The text in lines of at most `area.w` pixels, broken at spaces.
+int wrap(Canvas& canvas, const Rect& area, const char* text, uint8_t color, bool center) {
+  const int charW = Canvas::charWidth(Font::Small);
+  const int maxChars = clampInt((area.w + 1) / charW, 1, 47);
+  const int height = Canvas::lineHeight(Font::Small);
+  int y = area.y;
+  const char* p = text;
+  while (*p) {
+    while (*p == ' ') ++p;
+    if (!*p) break;
+    if (y + height > area.bottom()) break;
+    const int remaining = static_cast<int>(std::strlen(p));
+    int length = remaining;
+    int next = remaining;
+    if (remaining > maxChars) {
+      // The last space that leaves the line no longer than the width, else break mid-word.
+      int cut = maxChars;
+      while (cut > 0 && p[cut] != ' ') --cut;
+      if (cut == 0) cut = maxChars;
+      length = cut;
+      next = cut;
+    }
+    while (length > 0 && p[length - 1] == ' ') --length;
+    char line[48];
+    std::snprintf(line, sizeof(line), "%.*s", length, p);
+    if (center) {
+      canvas.text({area.x, y, area.w, height}, line, color, Font::Small, Align::Center);
+    } else {
+      canvas.text(area.x, y, line, color, Font::Small);
+    }
+    y += kLineStep;
+    p += next;
+  }
+  return y;
+}
+
+// The large size when it fits the width, else the small one. Returns the y under it.
+int headline(Canvas& canvas, int y, const char* text, uint8_t color) {
+  const int width = Canvas::kWidth - 2 * ui::kMargin;
+  const bool big = Canvas::textWidth(text, Font::Medium) <= width;
+  const Font font = big ? Font::Medium : Font::Small;
+  canvas.text(ui::kMargin, y, text, color, font, width);
+  return y + Canvas::lineHeight(font) + (big ? 6 : 8);
+}
+
+// One line, cut to the width.
+void line(Canvas& canvas, int x, int y, const char* text, uint8_t color) {
+  canvas.text(x, y, text, color, Font::Small, Canvas::kWidth - ui::kMargin - x);
+}
+
+// The steps that put a Computer in its boot ROM, numbered. Returns the y under them.
+int drawSteps(Canvas& canvas, int y) {
+  static constexpr const char* kSteps[] = {
+      "Take the card out of the Computer",
+      "Tap the Computer's reset button",
+      "Plug the Computer into the Cardputer",
+  };
+  for (int i = 0; i < 3; ++i) {
+    char number[2] = {static_cast<char>('1' + i), '\0'};
+    canvas.text(ui::kMargin, y, number, ui::kAccent, Font::Small);
+    line(canvas, ui::kMargin + 10, y, kSteps[i], ui::kText);
+    y += 12;
+  }
+  return y;
+}
+
+// The names on the screen are ASCII only.
+void cleanName(char* text) {
+  for (char* c = text; *c; ++c) {
+    if (*c < 0x20 || *c > 0x7E) *c = '?';
+  }
+}
+
+// "name.uf2" -> "name".
+void withoutExtension(const char* fileName, char* out, size_t size) {
+  copyText(out, size, fileName);
+  const size_t n = std::strlen(out);
+  if (n > 4 && out[n - 4] == '.' && (out[n - 3] | 0x20) == 'u' && (out[n - 2] | 0x20) == 'f' &&
+      out[n - 1] == '2') {
+    out[n - 4] = '\0';
+  }
+  cleanName(out);
+}
+
+int directionOf(const ui::KeyAction& key) {
+  switch (key.action) {
+    case ui::Action::Inc:
+    case ui::Action::Right: return 1;
+    case ui::Action::Dec:
+    case ui::Action::Left: return -1;
+    default: return 0;
+  }
+}
+
+}  // namespace
+
+int drawWrapped(ui::Canvas& canvas, const ui::Rect& area, const char* text, uint8_t color) {
+  return wrap(canvas, area, text, color, false);
+}
+
+void formatBytes(uint32_t bytes, char* out, int size) {
+  const size_t n = static_cast<size_t>(size);
+  if (bytes < 1024) {
+    std::snprintf(out, n, "%uB", static_cast<unsigned>(bytes));
+    return;
+  }
+  const uint32_t kb = (bytes + 512) / 1024;
+  if (kb < 1000) {
+    std::snprintf(out, n, "%uK", static_cast<unsigned>(kb));
+    return;
+  }
+  // In tenths of a megabyte, rounded.
+  const uint64_t tenths = (static_cast<uint64_t>(bytes) * 10 + 524288) / 1048576;
+  if (tenths < 100) {
+    std::snprintf(out, n, "%u.%uM", static_cast<unsigned>(tenths / 10),
+                  static_cast<unsigned>(tenths % 10));
+  } else {
+    std::snprintf(out, n, "%uM", static_cast<unsigned>((tenths + 5) / 10));
+  }
+}
+
+// ---- Write ----
+
+void WriteScreen::begin(const WriteSource& source, const char* name, uint32_t bytes) {
+  source_ = source;
+  copyText(name_, sizeof(name_), name);
+  bytes_ = bytes;
+  step_ = model_.link().link == Link::BootRom ? Step::Insert : Step::Connect;
+  job_ = JobStatus{};
+}
+
+bool WriteScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  switch (step_) {
+    case Step::Working:
+      // Nothing may leave the screen while a card is half written.
+      return true;
+    case Step::Connect:
+      return false;
+    case Step::Insert:
+      if (key.action == ui::Action::Enter) {
+        app.confirm("Erase the card and write this?", this, kConfirmWrite);
+        return true;
+      }
+      return false;
+    case Step::Done:
+      if (key.action == ui::Action::Enter) {
+        app.pop();
+        return true;
+      }
+      return false;
+    case Step::Failed:
+      if (key.action == ui::Action::Enter) {
+        step_ = model_.link().link == Link::BootRom ? Step::Insert : Step::Connect;
+        return true;
+      }
+      return false;
+  }
+  return false;
+}
+
+void WriteScreen::tick(uint32_t nowMs, ui::App& app) {
+  (void)nowMs;
+  (void)app;
+  const bool ready = model_.link().link == Link::BootRom;
+  switch (step_) {
+    case Step::Connect:
+      if (ready) step_ = Step::Insert;
+      break;
+    case Step::Insert:
+      if (!ready) step_ = Step::Connect;
+      break;
+    case Step::Working:
+      job_ = model_.job();
+      if (!job_.running) step_ = job_.result.ok() ? Step::Done : Step::Failed;
+      break;
+    // The Computer leaves the bus when it restarts, so these don't follow the link.
+    case Step::Done:
+    case Step::Failed:
+      break;
+  }
+}
+
+void WriteScreen::onConfirm(int id, ui::App& app) {
+  if (id != kConfirmWrite) return;
+  if (model_.startWrite(source_)) {
+    job_ = model_.job();
+    step_ = Step::Working;
+  } else {
+    app.toast("Busy, try again");
+  }
+}
+
+void WriteScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  switch (step_) {
+    case Step::Connect: drawConnect(canvas, body, app); break;
+    case Step::Insert: drawInsert(canvas, body); break;
+    case Step::Working: drawWorking(canvas, body); break;
+    case Step::Done: drawDone(canvas, body); break;
+    case Step::Failed: drawFailed(canvas, body); break;
+  }
+}
+
+void WriteScreen::drawConnect(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  char title[48];
+  std::snprintf(title, sizeof(title), "Write: %s", name_);
+  line(canvas, ui::kMargin, body.y + 4, title, ui::kAccent);
+  int y = drawSteps(canvas, body.y + 20);
+
+  y += 6;
+  const LinkStatus link = model_.link();
+  if (link.link == Link::Other) {
+    // Forty characters, a little too long for one line.
+    drawWrapped(canvas, {ui::kMargin, y, body.w - 2 * ui::kMargin, 20},
+                "That isn't a Computer waiting for a card", ui::kWarn);
+  } else {
+    // One to three dots, a step every 400 ms, so it's clear the screen hasn't frozen.
+    const int dots = 1 + static_cast<int>((app.now() / 400) % 3);
+    char status[40];
+    std::snprintf(status, sizeof(status), "Waiting for the Computer%.*s", dots, "...");
+    line(canvas, ui::kMargin, y, status, ui::kText);
+  }
+  const Rect rest{ui::kMargin, body.bottom() - 24, body.w - 2 * ui::kMargin, 20};
+  drawWrapped(canvas, rest, "Nothing? Power the Workshop System off and on", ui::kTextDim);
+}
+
+void WriteScreen::drawInsert(ui::Canvas& canvas, const ui::Rect& body) {
+  int y = headline(canvas, body.y + 4, "Computer found", ui::kGood);
+  line(canvas, ui::kMargin, y + 4, "Put the card in the slot now.", ui::kText);
+  line(canvas, ui::kMargin, y + 16, "Don't press reset.", ui::kText);
+  char size[8];
+  formatBytes(bytes_, size, sizeof(size));
+  char info[56];
+  std::snprintf(info, sizeof(info), "%s  %s", name_, size);
+  line(canvas, ui::kMargin, y + 36, info, ui::kTextDim);
+  line(canvas, ui::kMargin, body.bottom() - 12, "Enter: write   `: cancel", ui::kTextDim);
+}
+
+void WriteScreen::drawWorking(ui::Canvas& canvas, const ui::Rect& body) {
+  // Drawn over the page beneath, so it covers all of the body.
+  canvas.fillRect(body, ui::kBg);
+  const char* phase = "Writing";
+  bool bar = true;
+  switch (job_.phase) {
+    case WritePhase::Checking:
+      phase = "Checking the file";
+      bar = false;
+      break;
+    case WritePhase::Writing: phase = "Writing"; break;
+    case WritePhase::Verifying: phase = "Checking the card"; break;
+    case WritePhase::Restarting:
+      phase = "Restarting the Computer";
+      bar = false;
+      break;
+    default: bar = false; break;
+  }
+  int y = headline(canvas, body.y + 4, phase, ui::kText);
+  y += 4;
+  if (bar) {
+    const int percent = job_.total > 0
+                            ? static_cast<int>(std::min<uint64_t>(
+                                  100, static_cast<uint64_t>(job_.done) * 100 / job_.total))
+                            : 0;
+    const Rect track{ui::kMargin, y, 190, 8};
+    ui::drawBar(canvas, track, static_cast<float>(percent) / 100.0f, ui::kAccent, ui::kLine);
+    char text[8];
+    std::snprintf(text, sizeof(text), "%d%%", percent);
+    canvas.text(track.right() + 8, y, text, ui::kText, Font::Small);
+  }
+  line(canvas, ui::kMargin, y + 18, name_, ui::kTextDim);
+  const Rect warn{ui::kMargin, body.bottom() - 24, body.w - 2 * ui::kMargin, 20};
+  drawWrapped(canvas, warn, "Keep the Computer plugged in and powered", ui::kWarn);
+}
+
+void WriteScreen::drawDone(ui::Canvas& canvas, const ui::Rect& body) {
+  int y = headline(canvas, body.y + 4, "Written and checked", ui::kGood);
+  line(canvas, ui::kMargin, y + 2, name_, ui::kText);
+  // The card is right either way; this is only about whether the Computer was told.
+  line(canvas, ui::kMargin, y + 20,
+       job_.result.restarted ? "The Computer has restarted into it."
+                             : "Tap the Computer's reset to start it.",
+       ui::kText);
+  line(canvas, ui::kMargin, y + 32, "You can unplug the cable now.", ui::kText);
+  line(canvas, ui::kMargin, body.bottom() - 12, "Enter: done", ui::kTextDim);
+}
+
+void WriteScreen::drawFailed(ui::Canvas& canvas, const ui::Rect& body) {
+  const WriteResult& r = job_.result;
+  const int width = body.w - 2 * ui::kMargin;
+  int y = headline(canvas, body.y + 4, writeErrorText(r.error), ui::kBad);
+  auto paragraph = [&](const char* text, uint8_t color = ui::kText) {
+    y = drawWrapped(canvas, {ui::kMargin, y, width, body.bottom() - 16 - y}, text, color) +
+        kParagraphGap;
+  };
+  constexpr const char* kAgain = "The card needs writing again before it will work.";
+  char text[80];
+  switch (r.error) {
+    case WriteError::File:
+      paragraph(uf2ErrorText(r.fileError));
+      if (r.cardTouched) {
+        // The SD card stopped reading after the write had begun.
+        paragraph("Check the SD card is pushed in.");
+        paragraph(kAgain);
+      } else {
+        paragraph("Nothing was written. Get the file again, or try another.");
+      }
+      break;
+    case WriteError::NoCard:
+      paragraph("Nothing in the slot answered. Start again from step 1, and put the card in "
+                "when asked.");
+      break;
+    case WriteError::TooSmall:
+      std::snprintf(text, sizeof(text), "This firmware needs a bigger card than the %uMB one in "
+                    "the slot.", static_cast<unsigned>(r.cardBytes >> 20));
+      paragraph(text);
+      paragraph(kAgain);
+      break;
+    case WriteError::Link:
+      paragraph("Check the card is in and the cable is firm, then start again.");
+      if (r.cardTouched) paragraph(kAgain);
+      std::snprintf(text, sizeof(text), "%s at %08lX", picoboot::statusText(r.deviceStatus),
+                    static_cast<unsigned long>(r.address));
+      paragraph(text, ui::kTextDim);
+      break;
+    case WriteError::Mismatch:
+      paragraph("The card didn't keep what was written. Push it in firmly and try again; if "
+                "it keeps happening the card may be worn out.");
+      std::snprintf(text, sizeof(text), "differs at %08lX", static_cast<unsigned long>(r.address));
+      paragraph(text, ui::kTextDim);
+      break;
+    case WriteError::None: break;
+  }
+  line(canvas, ui::kMargin, body.bottom() - 12, "Enter: try again   `: leave", ui::kTextDim);
+}
+
+// ---- Files ----
+
+bool FilesScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  const int count = model_.localCount();
+  selected_ = clampInt(selected_, 0, std::max(0, count - 1));
+  switch (key.action) {
+    case ui::Action::Up:
+      selected_ = std::max(0, selected_ - 1);
+      return true;
+    case ui::Action::Down:
+      selected_ = std::min(std::max(0, count - 1), selected_ + 1);
+      return true;
+    case ui::Action::Enter: {
+      LocalFile file;
+      if (!model_.localFile(selected_, file)) return true;
+      char name[LocalFile::kNameLength + 1];
+      withoutExtension(file.name, name, sizeof(name));
+      write_.begin({WriteSource::Kind::LocalFile, selected_, 0}, name, file.bytes);
+      app.push(&write_);
+      return true;
+    }
+    case ui::Action::Char:
+      if ((key.ch == 'r' || key.ch == 'R') && key.pressed) {
+        model_.scanLocal();
+        app.toast("Looked again");
+        return true;
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
+void FilesScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  if (!model_.sdCard()) {
+    const int mid = body.y + body.h / 2;
+    canvas.text({body.x, mid - 22, body.w, 16}, "No SD card", ui::kText, Font::Medium,
+                Align::Center);
+    canvas.text({body.x, mid + 2, body.w, 10}, "Put one in and restart", ui::kTextDim,
+                Font::Small, Align::Center);
+    return;
+  }
+  const int count = model_.localCount();
+  if (count == 0) {
+    const int mid = body.y + body.h / 2;
+    canvas.text({body.x, mid - 26, body.w, 16}, "No files yet", ui::kText, Font::Medium,
+                Align::Center);
+    wrap(canvas, {body.x + 20, mid, body.w - 40, 30},
+         "Copy .uf2 files to wscards/local on the SD card", ui::kTextDim, true);
+    return;
+  }
+  selected_ = clampInt(selected_, 0, count - 1);
+
+  // The hint takes the bottom of the body when there's room beside the list.
+  const Rect all = body.inset(2);
+  constexpr int kHintHeight = 10;
+  const bool hint = (all.h - kHintHeight) / ui::kListRowHeight >= std::min(count, 6);
+  const Rect area{all.x, all.y, all.w, hint ? all.h - kHintHeight : all.h};
+  const int visible = std::max(1, area.h / ui::kListRowHeight);
+
+  if (selected_ < scroll_) scroll_ = selected_;
+  if (selected_ >= scroll_ + visible) scroll_ = selected_ - visible + 1;
+  scroll_ = clampInt(scroll_, 0, std::max(0, count - visible));
+
+  // Only the rows in view are built, so the list costs the same stack at 64 files.
+  constexpr int kMaxVisible = 9;
+  const int shown = std::min({visible, count - scroll_, kMaxVisible});
+  ui::ListRow rows[kMaxVisible];
+  char names[kMaxVisible][LocalFile::kNameLength + 1];
+  const bool scrolls = count > visible;
+  const int labelChars = 28;
+  for (int i = 0; i < shown; ++i) {
+    LocalFile file;
+    model_.localFile(scroll_ + i, file);
+    withoutExtension(file.name, names[i], sizeof(names[i]));
+    if (static_cast<int>(std::strlen(names[i])) > labelChars) names[i][labelChars] = '\0';
+    rows[i].label = names[i];
+    formatBytes(file.bytes, rows[i].value, sizeof(rows[i].value));
+    rows[i].opens = true;
+  }
+  int local = 0;
+  ui::drawList(canvas, {area.x, area.y, area.w - (scrolls ? 5 : 0), area.h}, rows, shown,
+               selected_ - scroll_, local);
+  if (scrolls) {
+    const int trackH = visible * ui::kListRowHeight - 2;
+    const int thumbH = std::max(6, trackH * visible / count);
+    const int thumbY = area.y + (trackH - thumbH) * scroll_ / std::max(1, count - visible);
+    canvas.vline(area.right() - 1, area.y, trackH, ui::kPanelHi);
+    canvas.fillRect(area.right() - 2, thumbY, 2, thumbH, ui::kTextDim);
+  }
+  if (hint) {
+    line(canvas, ui::kMargin, area.bottom() + 2, "Enter: write to a card   R: look again",
+         ui::kTextDim);
+  }
+}
+
+// ---- Help ----
+
+void HelpScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  const int width = body.w - 2 * ui::kMargin;
+  int y = drawSteps(canvas, body.y + 4) + kParagraphGap;
+  y = drawWrapped(canvas, {ui::kMargin, y, width, body.bottom() - y},
+                  "Or with the card in: hold the button behind the top knob and tap reset.",
+                  ui::kText) +
+      kParagraphGap;
+  drawWrapped(canvas, {ui::kMargin, y, width, body.bottom() - y},
+              "Nothing happens? Power the Workshop System off and on with the cable in.",
+              ui::kTextDim);
+}
+
+// ---- Computer ----
+
+void ComputerScreen::build(ui::ListRow* rows) {
+  for (int i = 0; i < kRowCount; ++i) rows[i] = ui::ListRow{};
+  ui::ListRow& link = rows[kLink];
+  link.label = "Computer";
+  link.info = true;
+  const LinkStatus status = model_.link();
+  switch (status.link) {
+    case Link::None:
+      copyText(link.value, sizeof(link.value), "not connected");
+      link.valueColor = ui::kTextDim;
+      break;
+    case Link::Other:
+      std::snprintf(link.value, sizeof(link.value), "%04X:%04X not ready", status.vid,
+                    status.pid);
+      link.valueColor = ui::kWarn;
+      break;
+    case Link::BootRom:
+      copyText(link.value, sizeof(link.value), "ready for a card");
+      link.valueColor = ui::kGood;
+      break;
+  }
+  rows[kHelp].label = "How to connect";
+  rows[kHelp].opens = true;
+  rows[kRestart].label = "Restart Computer";
+}
+
+bool ComputerScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  ui::ListRow rows[kRowCount];
+  build(rows);
+  if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
+  if (key.action != ui::Action::Enter) return false;
+  if (selected_ == kHelp) {
+    app.push(&help_);
+  } else if (selected_ == kRestart) {
+    if (model_.link().link != Link::BootRom) {
+      app.toast("No Computer connected");
+    } else {
+      app.confirm("Start the card in the Computer?", this, kConfirmRestart);
+    }
+  }
+  return true;
+}
+
+void ComputerScreen::onConfirm(int id, ui::App& app) {
+  if (id != kConfirmRestart) return;
+  app.toast(model_.restartComputer() ? "Restarting the Computer" : "Couldn't restart it");
+}
+
+void ComputerScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  ui::ListRow rows[kRowCount];
+  build(rows);
+  selected_ = clampInt(selected_, 0, kRowCount - 1);
+  ui::drawList(canvas, body.inset(2), rows, kRowCount, selected_, scroll_);
+}
+
+// ---- System ----
+
+void SystemPage::build(ui::App& app, ui::ListRow* rows) {
+  const ui::SystemStatus& s = app.status();
+  for (int i = 0; i < kRowCount; ++i) rows[i] = ui::ListRow{};
+
+  ui::ListRow& brightness = rows[kBrightness];
+  brightness.label = "Brightness";
+  std::snprintf(brightness.value, sizeof(brightness.value), "%d%%", app.system().brightness());
+  brightness.bar = static_cast<float>(app.system().brightness()) / 100.0f;
+
+  ui::ListRow& sd = rows[kSdCard];
+  sd.label = "SD card";
+  copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
+  sd.opens = true;
+
+  ui::ListRow& battery = rows[kBattery];
+  battery.label = "Battery";
+  battery.info = true;
+  ui::formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
+
+  ui::ListRow& memory = rows[kMemory];
+  memory.label = "Memory";
+  memory.info = true;
+  std::snprintf(memory.value, sizeof(memory.value), "%luK free  min %luK",
+                static_cast<unsigned long>(s.freeHeap / 1024),
+                static_cast<unsigned long>(s.minFreeHeap / 1024));
+
+  ui::ListRow& block = rows[kBlock];
+  block.label = "Biggest block";
+  block.info = true;
+  if (s.largestFreeBlock > 0) {
+    std::snprintf(block.value, sizeof(block.value), "%luK",
+                  static_cast<unsigned long>(s.largestFreeBlock / 1024));
+  } else {
+    copyText(block.value, sizeof(block.value), "-");
+  }
+
+  ui::ListRow& flasher = rows[kFlasher];
+  flasher.label = "Flash mode";
+  copyText(flasher.value, sizeof(flasher.value), "restart");
+  flasher.valueColor = ui::kTextDim;
+  flasher.opens = true;
+
+  ui::ListRow& version = rows[kVersionRow];
+  version.label = "Firmware";
+  copyText(version.value, sizeof(version.value), kVersion);
+  version.valueColor = ui::kTextDim;
+  version.info = true;
+}
+
+bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
+  ui::ListRow rows[kRowCount];
+  build(app, rows);
+  if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
+  const int direction = directionOf(key);
+  if (direction != 0) {
+    if (selected_ == kBrightness) {
+      const int step = key.big ? 25 : 5;
+      app.system().setBrightness(static_cast<uint8_t>(
+          clampInt(app.system().brightness() + direction * step, ui::kMinBrightness, 100)));
+    }
+    return true;
+  }
+  if (key.action != ui::Action::Enter) return false;
+  if (selected_ == kSdCard) {
+    app.system().runSdTest();
+    app.toast("Testing SD card");
+  } else if (selected_ == kFlasher) {
+    app.confirm("Restart into the flasher?", this, kConfirmFlasher);
+  }
+  return true;
+}
+
+void SystemPage::onConfirm(int id, ui::App& app) {
+  if (id == kConfirmFlasher) app.system().rebootToFlasher();
+}
+
+void SystemPage::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  ui::ListRow rows[kRowCount];
+  build(app, rows);
+  ui::drawList(canvas, body.inset(2), rows, kRowCount, selected_, scroll_);
+}
+
+}  // namespace cards

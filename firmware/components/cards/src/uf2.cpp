@@ -39,6 +39,13 @@ bool hasMagics(const uint8_t* block) {
          le32(block + kOffMagicEnd) == kUf2MagicEnd;
 }
 
+// Not for the RP2040's flash: flagged as something else, or for another chip's family.
+bool isSkipped(const uint8_t* block) {
+  const uint32_t flags = le32(block + kOffFlags);
+  if (flags & kUf2FlagNotMainFlash) return true;
+  return (flags & kUf2FlagFamily) && le32(block + kOffFamily) != kUf2FamilyRp2040;
+}
+
 }  // namespace
 
 const char* uf2ErrorText(Uf2Error error) {
@@ -61,6 +68,9 @@ const char* uf2ErrorText(Uf2Error error) {
 // magics, family, payload size, address range and alignment, ascending order, then block
 // number and count. Skipped blocks only get the magics and block number checks, since the
 // rest of what they carry means nothing to us.
+//
+// Block numbers are checked a part at a time: a file can be several UF2s end to end, each
+// numbered from 0 with its own count.
 Uf2Error uf2Check(Reader& file, Uf2Info& info) {
   info = Uf2Info{};
   const uint32_t size = file.size();
@@ -72,17 +82,26 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
   uint8_t block[kUf2BlockBytes];
   uint32_t lastAddress = 0;
   uint32_t lastSector = 0;
+  uint32_t partNext = 0;   // the block number due next in this part
+  uint32_t partCount = 0;  // how many blocks this part says it has; 0 between parts
+  // A part is for one chip. A block for another chip in the middle of ours is a damaged
+  // file, not something to skip, or the card would be written with a hole in it.
+  bool partOurs = false;
+  bool partOther = false;
   for (uint32_t i = 0; i < blocks; ++i) {
     info.errorBlock = i;
     if (readBlock(file, block) != 1) return Uf2Error::Read;
     if (!hasMagics(block)) return Uf2Error::Magic;
+    if (partCount == 0) partOurs = partOther = false;
+    const bool skipped = isSkipped(block);
     const uint32_t flags = le32(block + kOffFlags);
-    const bool skipped = (flags & kUf2FlagNotMainFlash) != 0;
+    if (!(flags & kUf2FlagNotMainFlash)) {
+      if (!(flags & kUf2FlagFamily)) return Uf2Error::Family;
+      (skipped ? partOther : partOurs) = true;
+      if (partOurs && partOther) return Uf2Error::Family;
+    }
 
     if (!skipped) {
-      if (!(flags & kUf2FlagFamily) || le32(block + kOffFamily) != kUf2FamilyRp2040) {
-        return Uf2Error::Family;
-      }
       if (le32(block + kOffPayload) != kUf2PayloadBytes) return Uf2Error::Payload;
       const uint32_t address = le32(block + kOffAddress);
       // Compared as an offset so a page near 4GB can't wrap.
@@ -93,9 +112,15 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
       if (info.dataBlocks > 0 && address <= lastAddress) return Uf2Error::Order;
     }
 
-    if (le32(block + kOffBlockNo) != i || le32(block + kOffBlockCount) != blocks) {
+    if (partCount == 0) {
+      partCount = le32(block + kOffBlockCount);
+      partNext = 0;
+      if (partCount == 0) return Uf2Error::BlockNumber;
+    }
+    if (le32(block + kOffBlockNo) != partNext || le32(block + kOffBlockCount) != partCount) {
       return Uf2Error::BlockNumber;
     }
+    if (++partNext == partCount) partCount = 0;
     if (skipped) continue;
 
     const uint32_t address = le32(block + kOffAddress);
@@ -112,6 +137,11 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
     ++info.dataBlocks;
   }
 
+  // Stopping partway through a part is a download that was cut off.
+  if (partCount != 0) {
+    info.errorBlock = blocks;  // the one that should have come next
+    return Uf2Error::BlockNumber;
+  }
   info.errorBlock = 0;
   if (info.dataBlocks == 0) return Uf2Error::NoData;
   return Uf2Error::None;
@@ -129,7 +159,7 @@ int Uf2Sectors::readPage() {
     const int got = readBlock(file_, block);
     if (got <= 0) return got;
     if (!hasMagics(block)) return -1;
-    if (le32(block + kOffFlags) & kUf2FlagNotMainFlash) continue;
+    if (isSkipped(block)) continue;
     const uint32_t address = le32(block + kOffAddress);
     if (le32(block + kOffPayload) != kUf2PayloadBytes || address % kUf2PayloadBytes != 0 ||
         address < kFlashBase || address - kFlashBase > kFlashEnd - kFlashBase - kUf2PayloadBytes) {

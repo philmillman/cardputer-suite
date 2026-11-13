@@ -38,12 +38,12 @@ enum class Uf2Error : uint8_t {
   Read,         // the file couldn't be read
   Size,         // empty, or not a whole number of blocks
   Magic,        // a block without the three magic numbers
-  Family,       // not marked as for the RP2040
+  Family,       // a block that doesn't say which chip it's for
   Payload,      // a payload that isn't one 256-byte page
-  BlockNumber,  // block numbers out of step, or a block count that changes or is wrong
+  BlockNumber,  // block numbers out of step, or the file stops before its count
   Address,      // outside the card, or not on a page boundary
   Order,        // an address at or below the one before it
-  NoData,       // no block is for the flash
+  NoData,       // no block is for the RP2040's flash
 };
 
 // Short enough for a toast: "Not an RP2040 file".
@@ -51,7 +51,7 @@ const char* uf2ErrorText(Uf2Error error);
 
 struct Uf2Info {
   uint32_t fileBlocks = 0;    // every block in the file
-  uint32_t dataBlocks = 0;    // blocks for the flash
+  uint32_t dataBlocks = 0;    // blocks for the RP2040's flash
   uint32_t firstAddress = 0;  // of the lowest page
   uint32_t endAddress = 0;    // one past the highest page
   uint32_t sectors = 0;       // 4KB sectors holding at least one page
@@ -62,13 +62,17 @@ struct Uf2Info {
 // needs, because a card written wrong is a Computer that doesn't start:
 //   - the file is a whole number of 512-byte blocks, and not empty
 //   - every block has the three magic numbers
-//   - blocks flagged kUf2FlagNotMainFlash are skipped, and count for nothing below
-//   - every other block has kUf2FlagFamily and the family kUf2FamilyRp2040
+//   - block numbers count up from 0 to the count each block gives. A file may be several
+//     UF2s joined end to end, as the format allows, each counting from 0 again, but it
+//     can't stop partway through one
+//   - blocks flagged kUf2FlagNotMainFlash are skipped, and so is a whole part built for
+//     another chip's family: a file can carry a build for the RP2350 alongside. A part
+//     that mixes our family with another is damaged, and refused
+//   - every other block says its family, kUf2FamilyRp2040. One that names no family is
+//     refused, since there's no telling what it was built for
 //   - its payload is exactly kUf2PayloadBytes
 //   - its address is a multiple of 256 with the whole page inside kFlashBase..kFlashEnd
 //   - addresses only go up
-//   - block numbers count from 0 over every block in the file, and each block's number
-//     of blocks is the file's
 // Fills `info` as far as it got; errorBlock is the failing block's position in the file.
 Uf2Error uf2Check(Reader& file, Uf2Info& info);
 
