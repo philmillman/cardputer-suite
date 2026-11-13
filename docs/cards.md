@@ -5,20 +5,21 @@ firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
 laptop.
 
-**Status:** all six phases are built, and the main path works on a board: on 13 November
-2026 it joined WiFi, fetched the catalogue and firmwares, and wrote two cards that run.
-What failure looks like on real hardware hasn't been tried yet: an empty slot, a card too
-small, a pulled cable. [The first board run](#first-board-run-13-november-2026) has the
-details, and the checklists after it show what's left.
+**Status:** all six phases are built and work on a board. On 13 November 2026 it joined
+WiFi, fetched the catalogue and firmwares, wrote two cards that run, named the card in
+the slot, said so when the slot was empty, and recovered from a pulled cable.
+[The first board run](#first-board-run-13-november-2026) has the details, and the
+checklists after it show what's left: mostly a card too small for its firmware, your own
+files, and the voltage on the cable.
 
 | Phase | What it adds | State |
 |---|---|---|
-| 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Two cards written on a board. Failure cases: desktop tests only |
+| 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Two cards written on a board; an empty slot and a pulled cable handled. A card too small: desktop tests only |
 | 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | The link and a write work on a board. Your own files not tried |
 | 3 | The official catalogue of cards, and a script that fills the SD card from it | The index is built on a board. The fetch script: desktop only |
 | 4 | Browsing the catalogue on the Cardputer | Used on a board to pick and write two cards |
 | 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | Works on a board |
-| 6 | Naming the card that's in the slot | Built, not yet on a board |
+| 6 | Naming the card that's in the slot | Named one card on a board |
 
 ## How writing a card works
 
@@ -61,8 +62,10 @@ firmware leaves empty, which is what the Workshop Computer site's flasher does. 
 past the firmware's end is touched.
 
 If a write fails partway, the card is left half written and won't run until a write
-succeeds. Start again from the empty slot. A failed write also ends the conversation with
-the Computer, so it has to be reset before the next try, which the empty-slot steps do.
+succeeds. A failed write also ends the conversation with the Computer. After a pulled
+cable, plugging it back in is enough: the Computer is still waiting, and Enter on the
+Cardputer starts the write again. If the Computer itself stopped answering, start again
+from the empty slot.
 
 ## Your own files
 
@@ -211,9 +214,9 @@ Piers Finlayson).
 The desktop tests run the writer against a pretend boot ROM (`host/tests/fake_picoboot.h`)
 that refuses anything out of order. The pretend ROM follows the real one's source
 (`pico-bootrom-rp2040`) where that was read: the command layouts, the one-byte answer
-after a read, and an erase that never finishes when the slot is empty. What a real empty
-slot reads as, and whether a 2MB card really repeats itself past 2MB, are still to be
-seen on the board.
+after a read, and an erase that never finishes when the slot is empty. On the board an
+empty slot is reported as no card, though which of the two ways it got there wasn't
+noted. Whether a 2MB card really repeats itself past 2MB is still to be seen.
 
 ## First board run, 13 November 2026
 
@@ -250,15 +253,33 @@ card put in after the Computer was already waiting.
 WiFi takes about 48KB, and an HTTPS download another 60 to 70KB at its peak. The worker
 task had 6.9KB of its 12KB stack spare at its lowest, so a TLS handshake uses about 5.4KB
 of it. The check before WiFi starts, for 110KB free and a 32KB block, passed with room to
-spare. The full build's own figures, with the USB host running as well, haven't been read
-off its System page yet. WiFi's buffers are left at ESP-IDF's defaults, since nothing here
-says they need trimming.
+spare.
+
+| Memory, full build, from its System page | Free | Lowest so far | Biggest block |
+|---|---|---|---|
+| WiFi not joined | 185KB | 165KB | 120KB |
+| WiFi joined | 136KB | 133KB | 72KB |
+
+Joining costs the same 49KB as on the logging build. If the radio was off for the first
+reading, the USB host accounts for the other 25KB against the logging build's 210KB. No
+reading was taken during a fetch on the full build; going by the logging build's 70KB dip,
+it would leave about 65KB. WiFi's buffers are left at ESP-IDF's defaults, since nothing
+here says they need trimming.
+
+**How it fails, on the full build:**
+
+- **Empty slot:** starting a write with nothing in the slot says there's no card.
+- **Cable pulled during a write:** the write stops. With the cable back in, Enter writes
+  the card successfully, without resetting the Computer.
+- **What's in the slot:** MLRws, put in with the Computer waiting in its boot ROM, was
+  named correctly.
 
 No crash or restart in either build.
 
 ## Phase 6 checks on the board
 
-- [ ] Three cards written from the catalogue are each named correctly.
+- [ ] Three cards written from the catalogue are each named correctly. (One so far:
+      MLRws.)
 - [ ] A card holding your own build says it isn't a listed card.
 - [ ] An empty slot says blank, or no card. Note whether it's quick, or whether the
       Computer has to be reset afterwards.
@@ -297,7 +318,7 @@ With an SD card filled by `fetch_cards.py`:
 - [ ] A letter jumps to a card. `,` and `/` move a screenful.
 - [ ] A card's page reads well, and About scrolls.
 - [x] A catalogue card writes to a real card and runs.
-- [ ] System page: free memory with the catalogue open.
+- [x] System page: free memory with the catalogue open.
 
 ## Phase 2 checks on the board
 
@@ -327,13 +348,15 @@ Then a write:
 - [ ] Files, Enter on the file: the steps show, then "Computer found".
 - [x] Card in, Enter, Yes: it writes, checks the card, and the Computer starts the new
       firmware.
-- [ ] The same with the slot left empty: it should say there's no card within about three
-      seconds. Note what it says and how long it took.
+- [x] The same with the slot left empty: it should say there's no card within about three
+      seconds. Note what it says and how long it took. (It says there's no card. How long
+      it took wasn't noted.)
 - [ ] A firmware bigger than 2MB on a 2MB card: it should stop at once saying the card is
       too small.
-- [ ] Pull the cable during a write: it fails cleanly. Start again from the empty slot and
-      the second write succeeds.
+- [x] Pull the cable during a write: it fails cleanly. Start again from the empty slot and
+      the second write succeeds. (Plugging the cable back in and pressing Enter was
+      enough.)
 - [ ] Tab during a write does nothing.
-- [ ] System page: note free memory, the lowest it has been, and the biggest block.
+- [x] System page: note free memory, the lowest it has been, and the biggest block.
 - [ ] Fn+b restarts into the flasher, and the Bay Mud app flashes and runs with its
       settings intact.
