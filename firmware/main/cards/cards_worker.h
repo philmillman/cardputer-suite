@@ -48,6 +48,8 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   bool startWrite(const cards::WriteSource& source) override;
   cards::JobStatus job() const override;
   bool restartComputer() override;
+  bool startIdentify() override;
+  cards::SlotInfo slot() const override;
 
   // WiFi, in cards_net.cpp.
   cards::NetStatus net() const override;
@@ -72,6 +74,7 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
     Update,
     Download,
     WifiOff,
+    Identify,
   };
 
   static void taskEntry(void* self);
@@ -80,6 +83,8 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   void write();
   void loadCatalog();
   void findFirmwareOnSd();
+  void identify();
+  void setSlot(const cards::SlotInfo& info);
   void setCatalog(cards::CatalogState state, uint32_t done = 0, uint32_t total = 0);
   bool queue(Request request);
 
@@ -113,6 +118,9 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   cards::CardDetail detail_;
   cards::CatalogStatus catalog_;
   uint8_t onSd_[cards::CatalogIndex::kMaxCards] = {};
+
+  // What was last found in the Computer's slot. Under lock_.
+  cards::SlotInfo slot_;
 
   // WiFi. All under lock_ apart from where it says.
   cards::NetJob net_;

@@ -201,6 +201,21 @@ class HelpScreen : public ui::Screen {
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
 };
 
+// Reads the card in the Computer's slot and says which one it is. Pushed over the Computer
+// page; each draw shows what Model::slot() has got to. It changes nothing on the card, so it
+// isn't an overlay.
+class SlotScreen : public ui::Screen {
+ public:
+  explicit SlotScreen(Model& model) : model_(model) {}
+
+  const char* title() const override { return "Card in the slot"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  Model& model_;
+};
+
 // What's on the other end of the cable, and what can be done to it.
 class ComputerScreen : public ui::Screen {
  public:
@@ -212,13 +227,14 @@ class ComputerScreen : public ui::Screen {
   void onConfirm(int id, ui::App& app) override;
 
  private:
-  enum Row { kLink, kHelp, kRestart, kRowCount };
+  enum Row { kLink, kHelp, kSlot, kRestart, kRowCount };
   void build(ui::ListRow* rows);
 
   Model& model_;
   int selected_ = kHelp;
   int scroll_ = 0;
   HelpScreen help_;
+  SlotScreen slot_{model_};
 };
 
 // Brightness, SD card, battery, memory, and the way back to the ESP32's own flasher.

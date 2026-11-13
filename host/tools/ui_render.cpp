@@ -673,7 +673,23 @@ std::vector<CardsScenario> cardsScenarios() {
   add("cards_computer_none", "tab tab", none);
   add("cards_computer_other", "tab tab", other);
   add("cards_computer_ready", "tab tab", boot);
-  add("cards_computer_restart_ask", "tab tab down enter", boot);
+  add("cards_computer_restart_ask", "tab tab down down enter", boot);
+  {
+    const char* kSlot = "tab tab down enter";
+    using cards::SlotState;
+    auto slot = [&](const char* name, SlotState state, const char* title, const char* fw,
+                    int sharing) {
+      add(name, kSlot, boot, [=](FakeCards& c) { c.setSlot(state, title, fw, sharing); });
+    };
+    add("cards_slot_reading", kSlot, boot);
+    slot("cards_slot_known", SlotState::Known, "Chord Blimey", "chord_blimey_v1.2", 0);
+    slot("cards_slot_known_shared", SlotState::Known, "Wobbling Moon Sequencer Deluxe",
+         "wobbling_moon_v0.9", 3);
+    slot("cards_slot_unlisted", SlotState::Unlisted, "", "", 0);
+    slot("cards_slot_blank", SlotState::Blank, "", "", 0);
+    slot("cards_slot_no_list", SlotState::NoList, "", "", 0);
+    slot("cards_slot_failed", SlotState::Failed, "", "", 0);
+  }
   add("cards_help", "tab tab enter", none);
   add("cards_system", "tab tab tab tab", [](FakeCards& c, FakeSystem& f) {
     fillFiles(c);

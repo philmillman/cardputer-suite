@@ -15,7 +15,7 @@ Computer yet; the first board checks are at the end of this page.
 | 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop tests only |
 | 4 | Browsing the catalogue on the Cardputer | Built, not yet on a board |
 | 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | Built, not yet on a board |
-| 6 | Naming the card that's in the slot | |
+| 6 | Naming the card that's in the slot | Built, not yet on a board |
 
 ## How writing a card works
 
@@ -114,7 +114,7 @@ after it, which is why the check takes a file in several rising runs.
 |---|---|
 | Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card |
 | Files | Your own `.uf2` files |
-| Computer | Whether a Computer is connected and ready, how to connect one, and a way to restart it |
+| Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
 | System | Brightness, SD card test, battery, free memory, and Flash mode |
 
@@ -134,6 +134,17 @@ something else is plugged in.
 Keys are the Bay Mud app's: `;` and `.` move up and down, Enter opens, `` ` `` or Del goes
 back, Tab changes page. Fn+b, or Flash mode on the System page, restarts the Cardputer
 into its own flasher, which is how to put the Bay Mud app back.
+
+## What's in the slot?
+
+On the Computer page, with a Computer waiting for a card and a card in its slot, "What's
+in the slot?" names the card. The site publishes a fingerprint for every firmware it
+lists, the SHA-256 of the first 16KB of the card, in `fingerprints.json`. The Cardputer
+reads those 16KB back, which changes nothing on the card, and looks the hash up.
+
+It says so when the card holds something the site doesn't list, such as your own build or
+an older version, and when nothing came back but empty space, which is how both a blank
+card and an empty slot read.
 
 ## WiFi
 
@@ -200,6 +211,14 @@ that refuses anything out of order. The pretend ROM follows the real one's sourc
 after a read, and an erase that never finishes when the slot is empty. What a real empty
 slot reads as, and whether a 2MB card really repeats itself past 2MB, are still to be
 seen on the board.
+
+## Phase 6 checks on the board
+
+- [ ] Three cards written from the catalogue are each named correctly.
+- [ ] A card holding your own build says it isn't a listed card.
+- [ ] An empty slot says blank, or no card. Note whether it's quick, or whether the
+      Computer has to be reset afterwards.
+- [ ] After looking, a write to the same card still works without replugging.
 
 ## Phase 5 checks on the board
 

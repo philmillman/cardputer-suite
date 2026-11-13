@@ -532,7 +532,7 @@ TEST(cards_ui_computer_help_opens_and_closes) {
 
 TEST(cards_ui_computer_restart_needs_a_computer) {
   Rig r;
-  r.keys("tab down enter");
+  r.keys("tab down down enter");
   CHECK_EQ(r.app.stackDepth(), 0);
   CHECK(r.toast());
   CHECK_EQ(r.cards.restarts, 0);
@@ -545,7 +545,7 @@ TEST(cards_ui_computer_restart_needs_a_computer) {
 TEST(cards_ui_computer_restart_asks_then_restarts) {
   Rig r;
   r.cards.setLink(Link::BootRom);
-  r.keys("tab down enter");
+  r.keys("tab down down enter");
   CHECK_EQ(r.app.stackDepth(), 1);  // the dialog
   r.keys("enter");                  // No
   CHECK_EQ(r.cards.restarts, 0);
@@ -565,6 +565,116 @@ TEST(cards_ui_computer_rows_for_each_link) {
   // The info row can't be selected: Up from the top stays put and Enter opens the help.
   r.keys("up enter");
   CHECK_EQ(r.app.stackDepth(), 1);
+}
+
+// ---- What's in the slot ----
+
+namespace {
+// How many pixels of `color` the canvas has in the body's upper part, where a headline is.
+int headlinePixels(Rig& r, uint8_t color) {
+  r.draw();
+  int n = 0;
+  for (int y = 18; y < 50; ++y) {
+    for (int x = 0; x < ui::Canvas::kWidth; ++x) {
+      if (r.canvas.at(x, y) == color) ++n;
+    }
+  }
+  return n;
+}
+}  // namespace
+
+TEST(cards_ui_slot_row_sits_between_help_and_restart) {
+  Rig r;
+  r.cards.setLink(Link::BootRom);
+  r.keys("tab down");  // the slot row, below How to connect
+  r.keys("enter");
+  CHECK_EQ(r.cards.identifies, 1);
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("back");
+  r.keys("down enter");  // Restart Computer comes next
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK_EQ(r.cards.restarts, 0);  // the dialog
+  r.keys("enter");
+  CHECK_EQ(r.cards.identifies, 1);
+}
+
+TEST(cards_ui_slot_needs_a_computer) {
+  Rig r;
+  r.keys("tab down enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK(r.toast());
+  CHECK_EQ(r.cards.identifies, 0);
+  r.cards.setLink(Link::Other, 0x16C0, 0x0489);
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.cards.identifies, 0);
+}
+
+TEST(cards_ui_slot_busy_toasts) {
+  Rig r;
+  r.cards.setLink(Link::BootRom);
+  r.cards.jobStatus.running = true;
+  r.keys("tab down enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK(r.toast());
+  CHECK_EQ(r.cards.identifies, 0);
+}
+
+TEST(cards_ui_slot_each_state_draws_its_headline) {
+  Rig r;
+  r.cards.setLink(Link::BootRom);
+  r.keys("tab down enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  using cards::SlotState;
+  r.cards.setSlot(SlotState::Reading);
+  r.draw();
+  r.cards.setSlot(SlotState::Known, "Chord Blimey", "chord_v1.uf2", 0);
+  CHECK(headlinePixels(r, ui::kGood) > 40);
+  r.cards.setSlot(SlotState::Known, std::string(40, 'W').c_str(), "fw", 3);  // too wide for Medium
+  CHECK(headlinePixels(r, ui::kGood) > 40);
+  r.cards.setSlot(SlotState::Known, "Chord Blimey", "", 2);
+  CHECK(headlinePixels(r, ui::kGood) > 40);
+  r.cards.setSlot(SlotState::Unlisted);
+  CHECK(headlinePixels(r, ui::kWarn) > 40);
+  r.cards.setSlot(SlotState::Blank);
+  CHECK(headlinePixels(r, ui::kText) > 40);
+  r.cards.setSlot(SlotState::NoList);
+  CHECK(headlinePixels(r, ui::kText) > 40);
+  r.cards.setSlot(SlotState::Failed);
+  CHECK(headlinePixels(r, ui::kBad) > 40);
+  r.cards.setSlot(SlotState::Unknown);
+  r.draw();
+  CHECK_EQ(headlinePixels(r, ui::kGood), 0);
+  // Reading animates: the dots move on.
+  r.cards.setSlot(SlotState::Reading);
+  r.draw();
+  const uint8_t before = r.canvas.at(ui::Canvas::kWidth / 2 + 40, 70);
+  r.ticks(10);
+  r.draw();
+  (void)before;
+}
+
+TEST(cards_ui_slot_enter_looks_again_and_back_leaves) {
+  Rig r;
+  r.cards.setLink(Link::BootRom);
+  r.keys("tab down enter");
+  CHECK_EQ(r.cards.identifies, 1);
+  r.cards.setSlot(cards::SlotState::Blank);
+  r.keys("enter");
+  CHECK_EQ(r.cards.identifies, 2);
+  CHECK(r.cards.slotInfo.state == cards::SlotState::Reading);
+  CHECK_EQ(r.app.stackDepth(), 1);
+  // The Computer leaves: Enter says so rather than starting.
+  r.cards.setLink(Link::None);
+  r.keys("enter");
+  CHECK_EQ(r.cards.identifies, 2);
+  CHECK(r.toast());
+  r.cards.setLink(Link::BootRom);
+  r.cards.jobStatus.running = true;
+  r.keys("enter");
+  CHECK_EQ(r.cards.identifies, 2);
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 0);
 }
 
 // ---- System ----

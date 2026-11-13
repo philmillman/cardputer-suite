@@ -55,6 +55,24 @@ struct CatalogStatus {
   int cards = 0;  // when Ready
 };
 
+// What's on the card in the Computer's slot, as far as has been found out.
+enum class SlotState : uint8_t {
+  Unknown,   // not looked at yet
+  Reading,
+  Known,     // a card the site lists; see title and firmware
+  Unlisted,  // something is on it, and it isn't one the site lists
+  Blank,     // every byte the same: a blank card, or no card at all
+  NoList,    // there's no list of cards on the SD card to look it up in
+  Failed,    // the Computer stopped answering
+};
+
+struct SlotInfo {
+  SlotState state = SlotState::Unknown;
+  char title[kCardTitleLength + 1] = "";
+  char firmware[kFirmwareNameLength + 1] = "";
+  int cards = 0;  // how many cards share this firmware, when more than one
+};
+
 // The job the worker is on, or the last one it finished.
 struct JobStatus {
   JobKind kind = JobKind::None;
@@ -104,6 +122,12 @@ class Model {
   // Tells a Computer in its boot ROM to start its card. False when there isn't one, or a
   // job is running.
   virtual bool restartComputer() = 0;
+
+  // Reads the start of the card in the slot and looks it up, without changing it. False
+  // when there's no Computer in its boot ROM, or a job is running. slot() says how it
+  // went, and goes back to Unknown when the Computer leaves.
+  virtual bool startIdentify() = 0;
+  virtual SlotInfo slot() const = 0;
 };
 
 }  // namespace cards
