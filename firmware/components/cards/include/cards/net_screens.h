@@ -83,11 +83,13 @@ class NetworkScreen : public ui::Screen {
   NetJobScreen& jobScreen() { return job_; }
   NetworksScreen& networksScreen() { return networks_; }
   int selected() const { return selected_; }
-  // The rows, in the order they are on the screen.
+  // The rows, in the order they are on the screen. The last is only there while the
+  // radio is on: there's nothing to turn off otherwise.
   enum Row { kStatus, kJoin, kUpdate, kOff, kRowCount };
 
  private:
-  void build(ui::ListRow* rows);
+  // Fills `rows` and returns how many there are.
+  int build(ui::ListRow* rows);
 
   NetModel& net_;
   NetJobScreen job_;

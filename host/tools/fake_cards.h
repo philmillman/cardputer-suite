@@ -284,6 +284,8 @@ class FakeNet : public cards::NetModel {
     networks.push_back(n);
   }
   void setSaved(const char* ssid) { std::snprintf(status.saved, sizeof(status.saved), "%s", ssid); }
+  // The radio on with no network joined, as after a scan.
+  void setOn() { status.state = cards::NetState::On; }
   void setJoined(const char* ssid, int rssi) {
     status.state = cards::NetState::Joined;
     status.rssi = rssi;

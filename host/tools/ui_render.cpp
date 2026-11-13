@@ -728,6 +728,10 @@ std::vector<CardsScenario> cardsScenarios() {
     n.setSaved("Studio WiFi");
   };
   addNet("cards_net_off", kNetwork, [](FakeNet& n) { n.setSaved("Studio WiFi"); });
+  addNet("cards_net_on", kNetwork, [](FakeNet& n) {
+    n.setSaved("Studio WiFi");
+    n.setOn();
+  });
   addNet("cards_net_joined", kNetwork, [](FakeNet& n) {
     n.setSaved("Studio WiFi");
     n.setJoined("Studio WiFi", -55);

@@ -1909,19 +1909,44 @@ TEST(cards_ui_net_page_update_when_busy_toasts) {
   CHECK(r.toast());
 }
 
-TEST(cards_ui_net_page_turn_off) {
+TEST(cards_ui_net_page_offers_to_turn_wifi_off_only_when_its_on) {
   NetRig r;
   r.toNetwork();
-  r.keys("down down enter");  // already off
+  // Off: the last row is Update, and Enter there starts an update, not a toast about
+  // WiFi being off already.
+  r.keys("down down down");
+  CHECK_EQ(r.network.selected(), NetworkScreen::kUpdate);
   CHECK_EQ(r.net.offs, 0);
-  CHECK(r.toast());
+
+  // On with nothing joined, as after looking for networks: the radio is using memory,
+  // so it can be turned off.
+  for (const bool joined : {false, true}) {
+    NetRig on;
+    on.toNetwork();
+    if (joined) {
+      on.net.setJoined("Studio WiFi", -50);
+    } else {
+      on.net.setOn();
+    }
+    on.keys("down down down enter");
+    CHECK_EQ(on.network.selected(), NetworkScreen::kUpdate);  // the row went when it did
+    CHECK_EQ(on.net.offs, 1);
+    CHECK(on.net.status.state == cards::NetState::Off);
+    CHECK(on.toast());
+    CHECK_EQ(on.net.updates, 0);
+  }
+}
+
+TEST(cards_ui_net_page_selection_follows_the_row_going) {
+  // WiFi going off by itself, as it does for a write, takes the last row away.
+  NetRig r;
+  r.toNetwork();
   r.net.setJoined("Studio WiFi", -50);
-  r.now += 3000;
-  r.tick();
-  r.keys("enter");
-  CHECK_EQ(r.net.offs, 1);
-  CHECK(r.net.status.state == cards::NetState::Off);
-  CHECK(r.toast());
+  r.keys("down down down");
+  CHECK_EQ(r.network.selected(), NetworkScreen::kOff);
+  r.net.status.state = cards::NetState::Off;
+  r.draw();
+  CHECK_EQ(r.network.selected(), NetworkScreen::kUpdate);
 }
 
 TEST(cards_ui_net_page_the_status_row_cant_be_selected) {
@@ -1929,6 +1954,7 @@ TEST(cards_ui_net_page_the_status_row_cant_be_selected) {
   r.toNetwork();
   r.keys("up up up");
   CHECK_EQ(r.network.selected(), NetworkScreen::kJoin);
+  r.net.setOn();
   r.keys("down down down down down");
   CHECK_EQ(r.network.selected(), NetworkScreen::kOff);
 }
@@ -2374,7 +2400,7 @@ TEST(cards_ui_net_every_page_and_screen_draws_over_every_state) {
   // A smoke test: nothing here may crash or draw out of the canvas.
   NetRig r;
   using cards::NetState;
-  for (NetState state : {NetState::Off, NetState::Joining, NetState::Joined}) {
+  for (NetState state : {NetState::Off, NetState::On, NetState::Joining, NetState::Joined}) {
     r.net.status.state = state;
     for (const char* script : {"tab tab tab", "enter", "back", "down enter", "back"}) {
       r.keys(script);
