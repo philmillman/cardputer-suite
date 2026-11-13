@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "cards/model.h"
+#include "cards/net_model.h"
+#include "ui/keys.h"
 
 // Stands in for the Workshop Cardputer's board in the desktop renderer and the UI tests.
 // A started write stays "running" until the test calls finish().
@@ -174,4 +176,126 @@ class FakeCards : public cards::Model {
   int writesStarted = 0;
   int restarts = 0;
   int scans = 0;
+};
+
+// The keys that type `text` on the Cardputer: a symbol or capital is its unshifted key with
+// Shift held.
+inline std::vector<ui::RawKey> typedKeys(const char* text) {
+  static const char kShifted[] = "!@#$%^&*()_+{}|:\"<>?";
+  static const char kBase[] = "1234567890-=[]\\;',./";
+  std::vector<ui::RawKey> keys;
+  for (const char* p = text; *p; ++p) {
+    ui::RawKey k;
+    k.key = *p;
+    if (*p >= 'A' && *p <= 'Z') {
+      k.key = static_cast<char>(*p - 'A' + 'a');
+      k.shift = true;
+    } else if (const char* at = *p ? std::strchr(kShifted, *p) : nullptr) {
+      k.key = kBase[at - kShifted];
+      k.shift = true;
+    }
+    keys.push_back(k);
+    k.pressed = false;
+    keys.push_back(k);
+  }
+  return keys;
+}
+
+// Stands in for WiFi. A started job stays "running" until the test calls finish().
+class FakeNet : public cards::NetModel {
+ public:
+  cards::NetStatus net() const override { return status; }
+  cards::NetJob netJob() const override { return jobStatus; }
+
+  bool startScan() override {
+    if (busy) return false;
+    ++scans;
+    begin(cards::NetJobKind::Scan, "");
+    if (instantScan) finish(scanError);
+    return true;
+  }
+  int networkCount() const override { return static_cast<int>(networks.size()); }
+  bool network(int index, cards::Network& out) const override {
+    if (index < 0 || index >= networkCount()) return false;
+    out = networks[static_cast<size_t>(index)];
+    return true;
+  }
+  bool startJoin(const char* ssid, const char* password) override {
+    if (busy) return false;
+    ++joins;
+    lastSsid = ssid ? ssid : "<null>";
+    lastPassword = password ? password : "<null>";
+    begin(cards::NetJobKind::Join, ssid);
+    return true;
+  }
+  void wifiOff() override {
+    ++offs;
+    status.state = cards::NetState::Off;
+  }
+  bool startUpdate() override {
+    if (busy) return false;
+    ++updates;
+    begin(cards::NetJobKind::Update, "");
+    return true;
+  }
+  bool startDownload(const cards::WriteSource& source) override {
+    if (busy) return false;
+    ++downloads;
+    lastSource = source;
+    begin(cards::NetJobKind::Download, downloadName.c_str());
+    return true;
+  }
+  uint32_t firmwareChanges() const override { return changes; }
+
+  // Test helpers.
+  void progress(uint32_t done, uint32_t total) {
+    jobStatus.done = done;
+    jobStatus.total = total;
+  }
+  void finish(cards::NetError error = cards::NetError::None, int httpStatus = 0,
+              bool unchanged = false) {
+    jobStatus.running = false;
+    jobStatus.error = error;
+    jobStatus.httpStatus = httpStatus;
+    jobStatus.unchanged = unchanged;
+  }
+  void addNetwork(const char* ssid, int rssi, bool open = false) {
+    cards::Network n;
+    std::snprintf(n.ssid, sizeof(n.ssid), "%s", ssid);
+    n.rssi = static_cast<int8_t>(rssi);
+    n.open = open;
+    networks.push_back(n);
+  }
+  void setSaved(const char* ssid) { std::snprintf(status.saved, sizeof(status.saved), "%s", ssid); }
+  void setJoined(const char* ssid, int rssi) {
+    status.state = cards::NetState::Joined;
+    status.rssi = rssi;
+    std::snprintf(status.ssid, sizeof(status.ssid), "%s", ssid);
+  }
+
+  cards::NetStatus status;
+  cards::NetJob jobStatus;
+  std::vector<cards::Network> networks;
+  int scans = 0;
+  int joins = 0;
+  int updates = 0;
+  int downloads = 0;
+  int offs = 0;
+  std::string lastSsid;
+  std::string lastPassword;
+  cards::WriteSource lastSource;
+  std::string downloadName = "Firmware";  // what a started download is called
+  uint32_t changes = 0;
+  bool busy = false;  // every start...() says no
+  // A scan is over as soon as it starts, with this result, so a test needn't call finish().
+  bool instantScan = false;
+  cards::NetError scanError = cards::NetError::None;
+
+ private:
+  void begin(cards::NetJobKind kind, const char* name) {
+    jobStatus = cards::NetJob{};
+    jobStatus.kind = kind;
+    jobStatus.running = true;
+    std::snprintf(jobStatus.name, sizeof(jobStatus.name), "%s", name ? name : "");
+  }
 };

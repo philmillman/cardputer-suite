@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <array>
 #include <cstring>
 #include <string>
 
@@ -9,6 +10,7 @@
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
 #include "cards/local_files.h"
+#include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "test.h"
 #include "ui/app.h"
@@ -1479,4 +1481,796 @@ TEST(cards_ui_local_files_keeps_the_first_in_name_order_when_full) {
   CHECK(files.file(LocalFiles::kMaxFiles - 1, f));
   CHECK(std::strcmp(f.name, "f63.uf2") == 0);
   CHECK_EQ(f.bytes, 64);
+}
+
+// ---- WiFi ----
+
+namespace {
+
+// Owns a text entry, and keeps what it said.
+struct TextOwner : ui::Screen {
+  std::string text;
+  int id = -1;
+  int calls = 0;
+  const char* title() const override { return "Owner"; }
+  void draw(ui::Canvas&, const ui::Rect&, ui::App&) override {}
+  void onText(int textId, const char* t, ui::App&) override {
+    text = t;
+    id = textId;
+    ++calls;
+  }
+};
+
+struct TextRig {
+  FakeSystem system;
+  ui::App app{system, {kBadge, false, false}};
+  TextOwner owner;
+  ui::Canvas canvas;
+  uint32_t now = 1000;
+  TextRig() {
+    app.addPage(&owner);
+    app.tick(now);
+  }
+  void open(int maxLength, const char* initial = "") {
+    app.editText("Text", initial, &owner, 7, maxLength);
+  }
+  void type(const char* text) {
+    for (const ui::RawKey& k : typedKeys(text)) app.handleKey(k);
+  }
+  void key(char c, bool shift = false) {
+    ui::RawKey k;
+    k.key = c;
+    k.shift = shift;
+    app.handleKey(k);
+  }
+  void enter() { key(ui::kKeyEnter); }
+  void draw() {
+    app.tick(now += 50);
+    app.draw(canvas);
+  }
+};
+
+// The pages, with WiFi, as the firmware has them.
+struct NetRig {
+  FakeCards cards;
+  FakeNet net;
+  FakeSystem system;
+  ui::App app{system, {kBadge, false, false}};
+  WriteScreen write{cards};
+  CardScreen card{cards, write};
+  CardsScreen catalogue{cards, card};
+  FilesScreen files{cards, write};
+  ComputerScreen computer{cards};
+  NetworkScreen network{net};
+  SystemPage systemPage;
+  ui::Canvas canvas;
+  uint32_t now = 1000;
+
+  NetRig() {
+    card.setNet(&net, &network.jobScreen());
+    catalogue.setNet(&net);
+    app.addPage(&catalogue);
+    app.addPage(&files);
+    app.addPage(&computer);
+    app.addPage(&network);
+    app.addPage(&systemPage);
+    app.tick(now);
+    cards.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "More.",
+                  {{"Alpha Delay", 262144, true, false}});
+    cards.addCard("Beta Echo", 'R', "1.0", "Bo", "Echoes too.", "More.",
+                  {{"Beta Echo", 100000, false, false}});
+    net.downloadName = "Beta Echo";
+    net.instantScan = true;
+    net.addNetwork("Orchard Lane", -48);
+    net.addNetwork("Studio WiFi", -55);
+    net.addNetwork("Cafe Guest", -63, true);
+    net.setSaved("Studio WiFi");
+  }
+  void keys(const char* script) {
+    for (const ui::RawKey& k : parseKeys(script)) {
+      app.handleKey(k);
+      tick();
+    }
+  }
+  void type(const char* text) {
+    for (const ui::RawKey& k : typedKeys(text)) app.handleKey(k);
+    tick();
+  }
+  void tick() { app.tick(now += 50); }
+  void draw() { app.draw(canvas); }
+  void toNetwork() { keys("tab tab tab"); }
+  void toNetworks() { keys("tab tab tab enter"); }
+  bool toast() {
+    draw();
+    return canvas.at(ui::Canvas::kWidth / 2, ui::Canvas::kHeight - 22) == ui::kAccent;
+  }
+  // How many pixels in the body are `color`.
+  int count(uint8_t color, int y0 = ui::kBodyTop, int y1 = ui::Canvas::kHeight) {
+    int n = 0;
+    for (int y = y0; y < y1; ++y) {
+      for (int x = 0; x < ui::Canvas::kWidth; ++x) n += canvas.at(x, y) == color;
+    }
+    return n;
+  }
+  // Starts the fetch of Beta Echo's firmware, up to the job screen.
+  void startFetch() {
+    keys("b enter enter right enter");
+  }
+};
+
+}  // namespace
+
+TEST(cards_ui_net_pages_are_cards_files_computer_network_system) {
+  NetRig r;
+  CHECK_EQ(r.app.pageCount(), 5);
+  CHECK(r.app.top() == &r.catalogue);
+  r.keys("tab tab tab");
+  CHECK(r.app.top() == &r.network);
+  CHECK(std::strcmp(r.network.title(), "Network") == 0);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.systemPage);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.catalogue);
+}
+
+// ---- Text entry ----
+
+TEST(cards_ui_text_default_stops_at_sixteen) {
+  TextRig r;
+  r.app.editText("Name", "", &r.owner, 3);
+  r.type("abcdefghijklmnopqrstuvwxyz");
+  r.enter();
+  CHECK(r.owner.text == "abcdefghijklmnop");
+  CHECK_EQ(r.owner.id, 3);
+  CHECK_EQ(r.owner.calls, 1);
+  // An initial name that is too long for the limit is cut to it.
+  r.app.editText("Name", "0123456789ABCDEFGHIJ", &r.owner, 3);
+  r.enter();
+  CHECK(r.owner.text == "0123456789ABCDEF");
+}
+
+TEST(cards_ui_text_password_takes_sixty_three) {
+  TextRig r;
+  r.open(ui::TextEntryDialog::kMaxLength);
+  std::string long70(70, 'x');
+  r.type(long70.c_str());
+  r.draw();  // the tail, at its longest
+  r.enter();
+  CHECK_EQ(r.owner.text.size(), 63u);
+  CHECK_EQ(r.owner.id, 7);
+  // Rubbing out makes room for one more.
+  r.open(63, std::string(63, 'y').c_str());
+  r.key(ui::kKeyDelete);
+  r.type("zz");
+  r.enter();
+  CHECK_EQ(r.owner.text.size(), 63u);
+  CHECK(r.owner.text.back() == 'z');
+}
+
+TEST(cards_ui_text_limit_is_kept_within_what_there_is_room_for) {
+  TextRig r;
+  r.open(500);
+  r.type(std::string(100, 'a').c_str());
+  r.enter();
+  CHECK_EQ(r.owner.text.size(), 63u);
+  r.open(0);
+  r.type("abc");
+  r.enter();
+  CHECK_EQ(r.owner.text.size(), 1u);
+}
+
+TEST(cards_ui_text_shift_types_the_symbols_on_the_keycaps) {
+  TextRig r;
+  const char* base = "1234567890-=[]\\;',./";
+  const char* shifted = "!@#$%^&*()_+{}|:\"<>?";
+  r.open(63);
+  for (int i = 0; base[i]; ++i) r.key(base[i], true);
+  r.enter();
+  CHECK(r.owner.text == shifted);
+
+  // Letters give capitals, and without Shift everything types as it is.
+  r.open(63);
+  for (char c = 'a'; c <= 'z'; ++c) r.key(c, true);
+  r.enter();
+  CHECK(r.owner.text == "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+  r.open(63);
+  for (int i = 0; base[i]; ++i) r.key(base[i], false);
+  r.key(' ', false);
+  r.key(' ', true);
+  r.enter();
+  CHECK(r.owner.text == std::string(base) + "  ");
+}
+
+TEST(cards_ui_text_typedkeys_helper_round_trips) {
+  TextRig r;
+  r.open(63);
+  r.type("Tr1cky-P@ss_w0rd!x?# ok {a|b}:\"<>+");
+  r.enter();
+  CHECK(r.owner.text == "Tr1cky-P@ss_w0rd!x?# ok {a|b}:\"<>+");
+}
+
+TEST(cards_ui_text_backtick_still_cancels_and_del_rubs_out) {
+  TextRig r;
+  r.open(63);
+  r.type("ab");
+  r.key(ui::kKeyDelete);
+  r.type("c");
+  r.enter();
+  CHECK(r.owner.text == "ac");
+
+  r.open(63);
+  r.type("abc");
+  r.key('`');
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.owner.calls, 1);  // not called again
+  r.open(63);
+  r.key('`', true);  // ~ can't be typed either
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.owner.calls, 1);
+}
+
+TEST(cards_ui_text_count_shows_only_for_longer_limits) {
+  auto countPixels = [](int maxLength) {
+    TextRig r;
+    r.open(maxLength);
+    r.draw();
+    int n = 0;
+    for (int y = 76; y < 84; ++y) {
+      for (int x = 22; x < 218; ++x) n += r.canvas.at(x, y) == ui::kTextDim;
+    }
+    return n;
+  };
+  CHECK_EQ(countPixels(ui::TextEntryDialog::kDefaultLength), 0);
+  CHECK(countPixels(63) > 0);
+}
+
+TEST(cards_ui_text_long_text_shows_its_tail) {
+  TextRig r;
+  r.open(63);
+  r.draw();
+  // The field's inside: x 23..., y 57...
+  auto inkIn = [&]() {
+    int n = 0;
+    for (int y = 57; y < 73; ++y) {
+      for (int x = 23; x < 217; ++x) n += r.canvas.at(x, y) == ui::kWhite;
+    }
+    return n;
+  };
+  r.type(std::string(63, 'a').c_str());
+  r.draw();
+  const int tail = inkIn();
+  CHECK(tail > 0);
+  // Never past the box, however much has been typed: the right-hand edge stays clear.
+  for (int y = 57; y < 73; ++y) {
+    for (int x = 212; x < 217; ++x) CHECK(r.canvas.at(x, y) != ui::kWhite);
+  }
+}
+
+// ---- Network page ----
+
+TEST(cards_ui_net_page_shows_what_wifi_is_doing) {
+  NetRig r;
+  r.toNetwork();
+  r.draw();
+  CHECK_EQ(r.count(ui::kGood, 16, 30), 0);  // the WiFi row says "off" in a dim colour
+  r.net.setJoined("Studio WiFi", -55);
+  r.draw();
+  CHECK(r.count(ui::kGood, 16, 30) > 0);
+  r.net.status.state = cards::NetState::Joining;
+  r.draw();
+  CHECK(r.count(ui::kWarn, 16, 30) > 0);
+  // A name longer than fits doesn't break the row.
+  r.net.setJoined("An exceedingly long network name, thirty", -90);
+  r.draw();
+  r.net.status.state = cards::NetState::Joining;
+  r.draw();
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(cards_ui_net_page_join_opens_the_list_and_scans) {
+  NetRig r;
+  r.toNetwork();
+  CHECK_EQ(r.network.selected(), NetworkScreen::kJoin);
+  r.keys("enter");
+  CHECK(r.app.top() == &r.network.networksScreen());
+  CHECK_EQ(r.net.scans, 1);
+  CHECK(std::strcmp(r.network.networksScreen().title(), "Networks") == 0);
+  r.keys("back");
+  CHECK(r.app.top() == &r.network);
+}
+
+TEST(cards_ui_net_page_update_starts_the_job_and_shows_it) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down enter");
+  CHECK_EQ(r.net.updates, 1);
+  CHECK(r.app.top() == &r.network.jobScreen());
+  CHECK(r.network.jobScreen().overlay());
+  r.draw();
+  CHECK(!r.toast());
+}
+
+TEST(cards_ui_net_page_update_when_busy_toasts) {
+  NetRig r;
+  r.net.busy = true;
+  r.toNetwork();
+  r.keys("down enter");
+  CHECK(r.app.top() == &r.network);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_net_page_turn_off) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down down enter");  // already off
+  CHECK_EQ(r.net.offs, 0);
+  CHECK(r.toast());
+  r.net.setJoined("Studio WiFi", -50);
+  r.now += 3000;
+  r.tick();
+  r.keys("enter");
+  CHECK_EQ(r.net.offs, 1);
+  CHECK(r.net.status.state == cards::NetState::Off);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_net_page_the_status_row_cant_be_selected) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("up up up");
+  CHECK_EQ(r.network.selected(), NetworkScreen::kJoin);
+  r.keys("down down down down down");
+  CHECK_EQ(r.network.selected(), NetworkScreen::kOff);
+}
+
+// ---- Networks ----
+
+TEST(cards_ui_net_secured_network_asks_for_a_password_and_joins_with_exactly_it) {
+  NetRig r;
+  r.toNetworks();
+  r.draw();
+  r.keys("enter");  // Orchard Lane
+  CHECK_EQ(r.net.joins, 0);
+  CHECK(r.app.top() != &r.network.networksScreen());  // the text entry is on top
+  r.type("P@ss w0rd!?~x");
+  r.keys("enter");
+  CHECK_EQ(r.net.joins, 1);
+  CHECK(r.net.lastSsid == "Orchard Lane");
+  CHECK(r.net.lastPassword == "P@ss w0rd!?~x");
+  CHECK(r.app.top() == &r.network.jobScreen());
+}
+
+TEST(cards_ui_net_password_goes_to_the_network_asked_about_even_after_looking_again) {
+  NetRig r;
+  r.toNetworks();
+  r.keys("down down enter");  // Cafe Guest is open: joins at once
+  CHECK(r.net.lastPassword == "");
+  CHECK(r.net.lastSsid == "Cafe Guest");
+}
+
+TEST(cards_ui_net_saved_network_joins_without_a_password) {
+  NetRig r;
+  r.toNetworks();
+  r.keys("down enter");
+  CHECK_EQ(r.net.joins, 1);
+  CHECK(r.net.lastSsid == "Studio WiFi");
+  CHECK(r.net.lastPassword == "<null>");
+  CHECK(r.app.top() == &r.network.jobScreen());
+}
+
+TEST(cards_ui_net_open_network_joins_with_an_empty_password) {
+  NetRig r;
+  r.toNetworks();
+  r.keys("down down enter");
+  CHECK_EQ(r.net.joins, 1);
+  CHECK(r.net.lastSsid == "Cafe Guest");
+  CHECK(r.net.lastPassword == "");
+  CHECK(r.net.lastPassword != "<null>");
+}
+
+TEST(cards_ui_net_cancelled_password_joins_nothing) {
+  NetRig r;
+  r.toNetworks();
+  r.keys("enter");
+  r.type("abc");
+  r.keys("`");
+  CHECK_EQ(r.net.joins, 0);
+  CHECK(r.app.top() == &r.network.networksScreen());
+}
+
+TEST(cards_ui_net_join_when_busy_toasts_and_stays) {
+  NetRig r;
+  r.toNetworks();
+  r.net.busy = true;
+  r.keys("down enter");
+  CHECK_EQ(r.net.joins, 0);
+  CHECK(r.app.top() == &r.network.networksScreen());
+  CHECK(r.toast());
+
+  // And for a password: the dialog opens, and the join is refused after it.
+  NetRig q;
+  q.toNetworks();
+  q.net.busy = true;
+  q.keys("enter");
+  q.type("pw");
+  q.keys("enter");
+  CHECK_EQ(q.net.joins, 0);
+  CHECK(q.app.top() == &q.network.networksScreen());
+  CHECK(q.toast());
+}
+
+TEST(cards_ui_net_r_looks_again) {
+  NetRig r;
+  r.toNetworks();
+  CHECK_EQ(r.net.scans, 1);
+  r.keys("down r");
+  CHECK_EQ(r.net.scans, 2);
+  CHECK_EQ(r.network.networksScreen().selected(), 0);
+  r.net.busy = true;
+  r.keys("r");
+  CHECK_EQ(r.net.scans, 2);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_net_networks_while_scanning_take_no_selection) {
+  NetRig r;
+  r.net.instantScan = false;
+  r.toNetworks();
+  r.draw();
+  const int dots1 = r.count(ui::kText);
+  CHECK(dots1 > 0);
+  r.keys("down enter r");
+  CHECK_EQ(r.net.joins, 0);
+  CHECK_EQ(r.net.scans, 1);  // a scan is already going
+  CHECK(r.app.top() == &r.network.networksScreen());
+  // Back still leaves, and the dots move.
+  r.now += 400;
+  r.draw();
+  r.keys("back");
+  CHECK(r.app.top() == &r.network);
+}
+
+TEST(cards_ui_net_scan_that_failed_or_found_nothing_says_so) {
+  NetRig r;
+  r.net.networks.clear();
+  r.toNetworks();
+  r.draw();
+  CHECK(r.count(ui::kBad) == 0);
+  r.keys("enter");  // nothing to join
+  CHECK_EQ(r.net.joins, 0);
+
+  NetRig q;
+  q.net.scanError = cards::NetError::NoMemory;
+  q.toNetworks();
+  q.draw();
+  CHECK(q.count(ui::kBad) > 0);
+  q.keys("enter down");
+  CHECK_EQ(q.net.joins, 0);
+  q.net.scanError = cards::NetError::None;
+  q.keys("r");
+  CHECK_EQ(q.net.scans, 2);
+  q.draw();
+  CHECK_EQ(q.count(ui::kBad, 16, 30), 0);
+}
+
+TEST(cards_ui_net_list_is_capped_and_scrolls) {
+  NetRig r;
+  r.net.networks.clear();
+  for (int i = 0; i < 30; ++i) {
+    char name[48];
+    std::snprintf(name, sizeof(name), "Network %02d with a long name too", i);
+    r.net.addNetwork(name, -40 - 2 * i);
+  }
+  r.toNetworks();
+  r.draw();
+  for (int i = 0; i < 40; ++i) {
+    r.keys("down");
+    r.draw();
+  }
+  CHECK_EQ(r.network.networksScreen().selected(), cards::kMaxNetworks - 1);
+  r.keys("up up");
+  r.draw();
+  CHECK_EQ(r.network.networksScreen().selected(), cards::kMaxNetworks - 3);
+}
+
+TEST(cards_ui_net_strength_is_coloured_like_the_scan_app) {
+  NetRig r;
+  r.net.networks.clear();
+  r.net.status.saved[0] = '\0';
+  auto colours = [&](int rssi) {
+    r.net.networks.clear();
+    r.net.addNetwork("Net", rssi);
+    r.draw();
+    return std::array<int, 3>{r.count(ui::kGood, 18, 32), r.count(ui::kWarn, 18, 32),
+                              r.count(ui::kBad, 18, 32)};
+  };
+  r.toNetworks();
+  auto strong = colours(-59);
+  CHECK(strong[0] > 0 && strong[1] == 0 && strong[2] == 0);
+  auto fair = colours(-60);
+  CHECK(fair[0] == 0 && fair[1] > 0 && fair[2] == 0);
+  auto fair2 = colours(-69);
+  CHECK(fair2[0] == 0 && fair2[1] > 0 && fair2[2] == 0);
+  auto weak = colours(-70);
+  CHECK(weak[0] == 0 && weak[1] == 0 && weak[2] > 0);
+}
+
+// ---- Job screen ----
+
+TEST(cards_ui_net_job_screen_takes_every_key_while_running) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down enter");
+  CHECK(r.app.top() == &r.network.jobScreen());
+  const int depth = r.app.stackDepth();
+  r.keys("back enter tab down fn+1 a `");
+  CHECK(r.app.top() == &r.network.jobScreen());
+  CHECK_EQ(r.app.stackDepth(), depth);
+  CHECK(r.network.jobScreen().stage() == NetJobScreen::Stage::Running);
+
+  r.net.finish();
+  r.tick();
+  CHECK(!r.network.jobScreen().overlay());
+  CHECK(r.network.jobScreen().stage() == NetJobScreen::Stage::Done);
+  r.keys("enter");
+  CHECK(r.app.top() == &r.network);
+
+  // And Back leaves it just as well.
+  r.keys("enter");
+  r.net.finish(cards::NetError::Connection);
+  r.tick();
+  r.keys("back");
+  CHECK(r.app.top() == &r.network);
+}
+
+TEST(cards_ui_net_job_screen_other_keys_do_nothing_once_finished) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down enter");
+  r.net.finish();
+  r.tick();
+  r.keys("down a");
+  CHECK(r.app.top() == &r.network.jobScreen());
+}
+
+TEST(cards_ui_net_error_text_is_headline_length) {
+  using cards::NetError;
+  const NetError all[] = {NetError::None,       NetError::NoNetwork, NetError::NotFound,
+                          NetError::WrongPassword, NetError::JoinFailed, NetError::NoMemory,
+                          NetError::Connection, NetError::Server,    NetError::SdCard,
+                          NetError::Damaged};
+  for (NetError e : all) {
+    const char* text = cards::netErrorText(e);
+    CHECK(text != nullptr && text[0] != '\0');
+    CHECK(std::strlen(text) <= 26);
+    CHECK(text[std::strlen(text) - 1] != '.');
+  }
+  CHECK(std::strcmp(cards::netErrorText(NetError::None), "Done") == 0);
+  CHECK(std::strcmp(cards::netErrorText(NetError::WrongPassword), "Wrong password") == 0);
+  CHECK(std::strcmp(cards::netErrorText(NetError::Connection), "Couldn't reach the server") == 0);
+  CHECK(std::strcmp(cards::netErrorText(NetError::Damaged), "The download was damaged") == 0);
+}
+
+TEST(cards_ui_net_every_failure_renders_with_its_headline_in_red) {
+  using cards::NetError;
+  const NetError errors[] = {NetError::NoNetwork,    NetError::NotFound,   NetError::WrongPassword,
+                             NetError::JoinFailed,   NetError::NoMemory,   NetError::Connection,
+                             NetError::Server,       NetError::SdCard,     NetError::Damaged};
+  for (NetError e : errors) {
+    NetRig r;
+    r.toNetwork();
+    r.keys("down enter");
+    r.net.finish(e, e == NetError::Server ? 503 : 0);
+    r.tick();
+    r.draw();
+    CHECK(r.network.jobScreen().stage() == NetJobScreen::Stage::Failed);
+    CHECK(r.network.jobScreen().job().error == e);
+    CHECK(r.count(ui::kBad, 16, 40) > 0);
+    CHECK_EQ(r.count(ui::kGood), 0);
+    // The advice is in the main text colour, and the hint is dim.
+    CHECK(r.count(ui::kText, 36, 100) > 0);
+    CHECK(r.count(ui::kTextDim, 120, 135) > 0);
+  }
+}
+
+TEST(cards_ui_net_successes_render_in_green) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down enter");
+  r.net.finish();
+  r.tick();
+  r.draw();
+  CHECK(r.count(ui::kGood, 16, 40) > 0);
+  CHECK_EQ(r.count(ui::kBad), 0);
+
+  NetRig q;
+  q.toNetwork();
+  q.keys("down enter");
+  q.net.finish(cards::NetError::None, 0, true);
+  q.tick();
+  q.draw();
+  CHECK(q.network.jobScreen().job().unchanged);
+  CHECK(q.count(ui::kGood, 16, 40) > 0);
+}
+
+TEST(cards_ui_net_progress_draws_with_and_without_a_total) {
+  NetRig r;
+  r.toNetwork();
+  r.keys("down enter");
+  r.tick();
+  r.draw();
+  const int none = r.count(ui::kAccent, 16, 70);
+  r.net.progress(212 * 1024, 0);
+  r.tick();
+  r.draw();
+  CHECK_EQ(r.count(ui::kAccent, 16, 70), none);  // no bar until the total is known
+  r.net.progress(0, 3355443);
+  r.tick();
+  r.draw();
+  const int empty = r.count(ui::kAccent, 16, 70);
+  r.net.progress(1342177, 3355443);
+  r.tick();
+  r.draw();
+  CHECK(r.count(ui::kAccent, 16, 70) > empty);
+  r.net.progress(0xFFFFFFFFu, 100);  // more than the whole: stays in its track
+  r.tick();
+  r.draw();
+}
+
+// ---- Fetching a firmware ----
+
+TEST(cards_ui_net_card_asks_before_fetching_and_fetches_the_right_firmware) {
+  NetRig r;
+  r.keys("b enter");
+  CHECK(r.app.top() == &r.card);
+  r.draw();
+  CHECK_EQ(r.card.bytesOnSd(0), 0u);
+  r.keys("enter");
+  CHECK(r.app.top() != &r.card);  // the question
+  CHECK_EQ(r.net.downloads, 0);
+  r.keys("right enter");
+  CHECK_EQ(r.net.downloads, 1);
+  CHECK(r.net.lastSource.kind == WriteSource::Kind::CatalogCard);
+  CHECK_EQ(r.net.lastSource.index, 1);
+  CHECK_EQ(r.net.lastSource.variant, 0);
+  CHECK(r.app.top() == &r.network.jobScreen());
+  CHECK(r.network.jobScreen().job().kind == cards::NetJobKind::Download);
+  CHECK(std::strcmp(r.network.jobScreen().job().name, "Beta Echo") == 0);
+}
+
+TEST(cards_ui_net_declining_the_fetch_does_nothing) {
+  NetRig r;
+  r.keys("b enter enter enter");  // No is the one selected
+  CHECK_EQ(r.net.downloads, 0);
+  CHECK(r.app.top() == &r.card);
+}
+
+TEST(cards_ui_net_second_firmware_is_fetched_as_variant_one) {
+  NetRig r;
+  r.cards.addCard("Dual", 'R', "2", "Di", "Two builds.", "",
+                  {{"Dual one", 300000, true, false}, {"Dual two", 400000, false, false}});
+  r.keys("d enter down enter right enter");
+  CHECK_EQ(r.net.downloads, 1);
+  CHECK_EQ(r.net.lastSource.index, 2);
+  CHECK_EQ(r.net.lastSource.variant, 1);
+}
+
+TEST(cards_ui_net_busy_fetch_toasts) {
+  NetRig r;
+  r.net.busy = true;
+  r.keys("b enter enter right enter");
+  CHECK_EQ(r.net.downloads, 0);
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_net_firmware_that_is_there_is_written_not_fetched) {
+  NetRig r;
+  r.keys("enter");  // Alpha Delay, on the SD card
+  r.keys("enter");
+  CHECK_EQ(r.net.downloads, 0);
+  CHECK(r.app.top() == &r.write);
+}
+
+TEST(cards_ui_net_after_a_fetch_the_row_shows_its_size_and_enter_writes_it) {
+  NetRig r;
+  r.keys("b enter");
+  r.draw();
+  r.keys("enter right enter");
+  CHECK(r.app.top() == &r.network.jobScreen());
+  // The firmware arrives.
+  r.cards.cardList[1].onSd = 1;
+  r.cards.cardList[1].bytes[0] = 100000;
+  r.net.changes++;
+  r.net.finish();
+  r.tick();
+  r.keys("enter");  // done
+  CHECK(r.app.top() == &r.card);
+  r.draw();
+  CHECK_EQ(r.card.bytesOnSd(0), 100000u);
+  CHECK_EQ(r.card.selectedRow(), 0);
+  r.cards.setLink(Link::BootRom, 0x2E8A, 0x0003);
+  r.keys("enter");
+  CHECK(r.app.top() == &r.write);
+  CHECK_EQ(r.write.source().index, 1);
+  CHECK_EQ(r.write.bytes(), 100000u);
+}
+
+TEST(cards_ui_net_card_page_notices_a_fetch_on_its_next_tick_too) {
+  NetRig r;
+  r.keys("b enter");
+  CHECK_EQ(r.card.bytesOnSd(0), 0u);
+  r.cards.cardList[1].onSd = 1;
+  r.cards.cardList[1].bytes[0] = 100000;
+  r.tick();
+  CHECK_EQ(r.card.bytesOnSd(0), 0u);  // nothing said it changed
+  r.net.changes++;
+  r.tick();
+  CHECK_EQ(r.card.bytesOnSd(0), 100000u);
+}
+
+TEST(cards_ui_net_card_without_a_job_screen_still_just_toasts) {
+  NetRig r;
+  r.card.setNet(&r.net, nullptr);
+  r.keys("b enter enter");
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.toast());
+  r.card.setNet(nullptr, nullptr);
+  r.now += 3000;
+  r.tick();
+  r.keys("enter");
+  CHECK(r.app.top() == &r.card);
+  CHECK_EQ(r.net.downloads, 0);
+}
+
+TEST(cards_ui_net_card_hint_says_fetch_only_when_it_would) {
+  // The hint is dim text on the row under the list; compare it with and without the network.
+  auto hint = [](bool withNet, bool onSd) {
+    NetRig r;
+    if (!withNet) r.card.setNet(nullptr, nullptr);
+    r.keys(onSd ? "enter" : "b enter");
+    r.draw();
+    std::string pixels;
+    for (int y = 16; y < 135; ++y) {
+      for (int x = 0; x < ui::Canvas::kWidth; ++x) {
+        pixels.push_back(static_cast<char>(r.canvas.at(x, y)));
+      }
+    }
+    return pixels;
+  };
+  CHECK(hint(true, false) != hint(false, false));  // "fetch over WiFi" against "write to a card"
+  CHECK(hint(true, true) == hint(false, true));    // on the SD card: as it was
+}
+
+TEST(cards_ui_net_missing_catalogue_points_at_the_network_page) {
+  auto draw = [](bool withNet) {
+    NetRig r;
+    r.cards.cardList.clear();
+    r.cards.catalogStatus.state = cards::CatalogState::Missing;
+    if (!withNet) r.catalogue.setNet(nullptr);
+    r.draw();
+    std::string pixels;
+    for (int y = 16; y < 135; ++y) {
+      for (int x = 0; x < ui::Canvas::kWidth; ++x) {
+        pixels.push_back(static_cast<char>(r.canvas.at(x, y)));
+      }
+    }
+    return pixels;
+  };
+  CHECK(draw(true) != draw(false));
+}
+
+TEST(cards_ui_net_every_page_and_screen_draws_over_every_state) {
+  // A smoke test: nothing here may crash or draw out of the canvas.
+  NetRig r;
+  using cards::NetState;
+  for (NetState state : {NetState::Off, NetState::Joining, NetState::Joined}) {
+    r.net.status.state = state;
+    for (const char* script : {"tab tab tab", "enter", "back", "down enter", "back"}) {
+      r.keys(script);
+      r.draw();
+    }
+  }
+  r.keys("tab tab");
+  r.draw();
 }

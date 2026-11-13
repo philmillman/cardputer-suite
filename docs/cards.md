@@ -14,7 +14,7 @@ Computer yet; the first board checks are at the end of this page.
 | 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | Built, not yet on a board |
 | 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop tests only |
 | 4 | Browsing the catalogue on the Cardputer | Built, not yet on a board |
-| 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | |
+| 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | Built, not yet on a board |
 | 6 | Naming the card that's in the slot | |
 
 ## How writing a card works
@@ -115,14 +115,15 @@ after it, which is why the check takes a file in several rising runs.
 | Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card |
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, and a way to restart it |
+| Network | WiFi: joining a network, updating the catalogue, turning it off |
 | System | Brightness, SD card test, battery, free memory, and Flash mode |
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. A card's page shows who made it, its version and what it does, then
 its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
 this card" opens its longer description. A firmware that needs a 16MB card says so, here
-and again before it's written. One that isn't on the SD card can't be written yet; that
-waits for WiFi, or run the fetch script again.
+and again before it's written. Enter on one that isn't on the SD card offers to fetch it
+over WiFi.
 
 The first start after the SD card is filled spends a few seconds reading the catalogue,
 with a bar on the Cards page. After that it opens straight away.
@@ -133,6 +134,37 @@ something else is plugged in.
 Keys are the Bay Mud app's: `;` and `.` move up and down, Enter opens, `` ` `` or Del goes
 back, Tab changes page. Fn+b, or Flash mode on the System page, restarts the Cardputer
 into its own flasher, which is how to put the Bay Mud app back.
+
+## WiFi
+
+With WiFi, the Cardputer needs no computer at all: it fetches the catalogue itself, and
+each firmware the first time it's wanted.
+
+- **Join a network** on the Network page lists what's in range, strongest first. Pick
+  one and type its password; Shift gives the symbols on the keycaps. The password shows as
+  it's typed. A network that has worked is remembered, and joined again by itself when
+  something needs the internet.
+- **Update the catalogue** asks the site whether it has a newer `cards.json` and fetches
+  it if so, then reads it in. When nothing has changed it says so in a moment, without
+  fetching anything.
+- **Fetching a firmware**: on a card's page, Enter on a firmware that isn't on the SD card
+  asks to fetch it. It's checked against the catalogue's SHA-256 as it arrives and only
+  kept if it matches. Then Enter on it writes it, as for one that was already there.
+
+WiFi is off until something asks for it, and turns off again while a card is written. A
+write wants the memory, and has no use for the radio.
+
+The `` ` `` key cancels text entry, so a password with a backtick or a `~` in it can't be
+typed.
+
+The WiFi code follows M5Stack's own Cardputer-ADV firmware
+([M5Cardputer-UserDemo](https://github.com/m5stack/M5Cardputer-UserDemo/tree/CardputerADV),
+`main/hal/hal.cpp`): the same start-up sequence, the same blocking scan sorted by signal,
+and ESP-IDF's default WiFi settings. It adds what Espressif's station example has and
+M5Stack's leaves out, a few retries and a reason when a join fails. Downloads follow
+Espressif's `esp_http_client` example, checked against the built-in certificate bundle.
+The settings are in `firmware/sdkconfig.defaults.cards`, and deliberately don't trim
+WiFi's memory until the board has shown what it uses.
 
 ## Building
 
@@ -168,6 +200,28 @@ that refuses anything out of order. The pretend ROM follows the real one's sourc
 after a read, and an erase that never finishes when the slot is empty. What a real empty
 slot reads as, and whether a 2MB card really repeats itself past 2MB, are still to be
 seen on the board.
+
+## Phase 5 checks on the board
+
+None of the WiFi code has run. Use `cards-diag` first for the logs (it has no USB host, so
+it can't write a card), then `cards`.
+
+- [ ] Join a network: the list shows, the password types with its symbols, it joins, and
+      the Network page shows its name. A wrong password says so; so does a network that
+      has gone.
+- [ ] After a restart, Update the catalogue joins the remembered network by itself.
+- [ ] Update with no catalogue on the SD card: it fetches about 3MB and the Cards page
+      fills. Update again: "Already up to date", quickly.
+- [ ] Fetch a small firmware from a card's page, then write it to a card.
+- [ ] Fetch a big one, a few megabytes: note how long it takes.
+- [ ] From the `cards-diag` log: free memory before WiFi starts, the lowest it reaches
+      during an update and a fetch, and the worker's spare stack. These decide whether
+      `sdkconfig.defaults.cards` needs to trim WiFi's buffers, and whether the memory
+      check before WiFi starts (110KB free and a 32KB block, a first guess) is right.
+- [ ] In `cards`, with a Computer plugged in and ready: HOST stays green while WiFi is on,
+      and a write works straight after a fetch.
+- [ ] Pull the SD card during a fetch, and switch the router off during one: each fails
+      with a message, leaves no half file behind, and the next fetch works.
 
 ## Phase 4 checks on the board
 

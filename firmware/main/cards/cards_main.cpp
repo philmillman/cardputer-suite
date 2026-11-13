@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "../app/crash_log.h"
+#include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "cards_store.h"
 #include "cards_system.h"
@@ -45,6 +46,7 @@ cards::CardScreen gCardScreen(gWorker, gWriteScreen);
 cards::CardsScreen gCardsPage(gWorker, gCardScreen);
 cards::FilesScreen gFilesPage(gWorker, gWriteScreen);
 cards::ComputerScreen gComputerPage(gWorker);
+cards::NetworkScreen gNetworkPage(gWorker);
 cards::SystemPage gSystemPage;
 
 // Kept across a reset, so after a crash the next start can say how far it got.
@@ -144,10 +146,16 @@ extern "C" void app_main(void) {
 
   setStage("worker");
   report("Worker", gWorker.begin());
+  gSystem.setWorker(&gWorker);
   gApp.addPage(&gCardsPage);
   gApp.addPage(&gFilesPage);
   gApp.addPage(&gComputerPage);
+  gApp.addPage(&gNetworkPage);
   gApp.addPage(&gSystemPage);
+  // A card's page can fetch its firmware, and shows the fetch on the Network page's
+  // progress screen.
+  gCardScreen.setNet(&gWorker, &gNetworkPage.jobScreen());
+  gCardsPage.setNet(&gWorker);
 
   // Last, so a Computer already plugged in enumerates once everything else has its share
   // of the heap and the SD card has been read, as it would if it were plugged in later.

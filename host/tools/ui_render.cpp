@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "fake_cards.h"
 #include "fake_seq.h"
@@ -419,6 +420,8 @@ struct CardsPages {
   cards::CardsScreen catalogue{model, card};
   cards::FilesScreen files{model, write};
   cards::ComputerScreen computer{model};
+  FakeNet net;
+  cards::NetworkScreen network{net};
   cards::SystemPage system;
 };
 
@@ -428,6 +431,13 @@ struct CardsScenario {
   std::function<void(FakeCards&, FakeSystem&)> setUp;
   // After the keys, before the frame: moves a job along or changes the link.
   std::function<void(FakeCards&)> after;
+  // WiFi scenarios: the screens that fetch things are given the network, as the firmware
+  // does, and this sets it up and moves its job along.
+  bool wifi = false;
+  std::function<void(FakeNet&)> netSetUp;
+  std::function<void(FakeNet&)> netAfter;
+  // Typed after the keys, a character at a time with Shift where it needs it.
+  const char* typed = nullptr;
 };
 
 // Makes the fake system look like the board in host mode with the cable's state.
@@ -552,7 +562,8 @@ std::vector<CardsScenario> cardsScenarios() {
   auto add = [&](const char* name, const char* keys,
                  std::function<void(FakeCards&, FakeSystem&)> setUp,
                  std::function<void(FakeCards&)> after = nullptr) {
-    list.push_back({name, keys, std::move(setUp), std::move(after)});
+    list.push_back(
+        {name, keys, std::move(setUp), std::move(after), false, nullptr, nullptr, nullptr});
   };
   auto files = [](FakeCards& c, FakeSystem&) { fillFiles(c); };
   auto computer = [](cards::Link link) {
@@ -664,12 +675,91 @@ std::vector<CardsScenario> cardsScenarios() {
   add("cards_computer_ready", "tab tab", boot);
   add("cards_computer_restart_ask", "tab tab down enter", boot);
   add("cards_help", "tab tab enter", none);
-  add("cards_system", "tab tab tab", [](FakeCards& c, FakeSystem& f) {
+  add("cards_system", "tab tab tab tab", [](FakeCards& c, FakeSystem& f) {
     fillFiles(c);
     f.s.largestFreeBlock = 96 * 1024;
     f.s.freeHeap = 212 * 1024;
     f.s.minFreeHeap = 180 * 1024;
   });
+  // ---- WiFi ----
+  using NetSetUp = std::function<void(FakeNet&)>;
+  auto addNet = [&](const char* name, const char* keys, NetSetUp setUp, NetSetUp after = nullptr,
+                    const char* typed = nullptr,
+                    std::function<void(FakeCards&, FakeSystem&)> cardsSetUp = nullptr) {
+    CardsScenario scenario{name, keys, cardsSetUp ? cardsSetUp : [](FakeCards&, FakeSystem&) {},
+                           nullptr, true, std::move(setUp), std::move(after), typed};
+    list.push_back(std::move(scenario));
+  };
+  using cards::NetError;
+  const char* kNetwork = "tab tab tab";
+  // The networks in range, some of them invented. The saved one is second.
+  auto inRange = [](FakeNet& n) {
+    n.instantScan = true;
+    n.addNetwork("Orchard Lane", -48);
+    n.addNetwork("Studio WiFi", -55);
+    n.addNetwork("Cafe Guest", -63, true);
+    n.addNetwork("Upstairs neighbour's router", -67);
+    n.addNetwork("BT-7K2P9X", -71);
+    n.addNetwork("Hotspot 5G", -78);
+    n.addNetwork("Printer-Direct", -86);
+    n.setSaved("Studio WiFi");
+  };
+  // As above, with the saved one first, so Enter joins it without a password.
+  auto savedFirst = [](FakeNet& n) {
+    n.instantScan = true;
+    n.addNetwork("Studio WiFi", -55);
+    n.addNetwork("Orchard Lane", -48);
+    n.setSaved("Studio WiFi");
+  };
+  addNet("cards_net_off", kNetwork, [](FakeNet& n) { n.setSaved("Studio WiFi"); });
+  addNet("cards_net_joined", kNetwork, [](FakeNet& n) {
+    n.setSaved("Studio WiFi");
+    n.setJoined("Studio WiFi", -55);
+  });
+  addNet("cards_net_networks_scanning", "tab tab tab enter", inRange);
+  addNet("cards_net_networks", "tab tab tab enter down", inRange);
+  addNet("cards_net_networks_none", "tab tab tab enter",
+         [](FakeNet& n) { n.instantScan = true; });
+  addNet("cards_net_networks_failed", "tab tab tab enter", [](FakeNet& n) {
+    n.instantScan = true;
+    n.scanError = NetError::NoMemory;
+  });
+  addNet("cards_net_password", "tab tab tab enter enter", inRange, nullptr,
+         "Tr1cky-P@ss_w0rd!x?#");
+  addNet("cards_net_joining", "tab tab tab enter enter", savedFirst);
+  addNet("cards_net_joined_done", "tab tab tab enter enter", savedFirst, [](FakeNet& n) {
+    n.setJoined("Studio WiFi", -55);
+    n.finish();
+  });
+  addNet("cards_net_join_wrong_password", "tab tab tab enter enter", savedFirst,
+         [](FakeNet& n) { n.finish(NetError::WrongPassword); });
+  addNet("cards_net_join_not_found", "tab tab tab enter enter", savedFirst,
+         [](FakeNet& n) { n.finish(NetError::NotFound); });
+  const char* kUpdate = "tab tab tab down enter";
+  const uint32_t kCatalogue = 3355443;  // 3.2M
+  addNet("cards_net_updating", kUpdate, [](FakeNet&) {},
+         [=](FakeNet& n) { n.progress(kCatalogue * 4 / 10, kCatalogue); });
+  addNet("cards_net_updated", kUpdate, [](FakeNet&) {}, [](FakeNet& n) { n.finish(); });
+  addNet("cards_net_up_to_date", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::None, 0, true); });
+  addNet("cards_net_update_no_network", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::NoNetwork); });
+  addNet("cards_net_update_connection", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::Connection); });
+  // Enter on Copper Loop's firmware, which isn't on the SD card, and Yes.
+  const char* kFetch = "c c enter enter right enter";
+  auto copper = [](FakeNet& n) { n.downloadName = "Copper Loop"; };
+  addNet("cards_net_fetching", kFetch, copper,
+         [](FakeNet& n) { n.progress(240 * 1024, 400 * 1024); }, nullptr, catalogue);
+  addNet("cards_net_fetched", kFetch, copper, [](FakeNet& n) { n.finish(); }, nullptr, catalogue);
+  addNet("cards_net_fetch_damaged", kFetch, copper,
+         [](FakeNet& n) { n.finish(NetError::Damaged); }, nullptr, catalogue);
+  addNet("cards_net_fetch_sd", kFetch, copper, [](FakeNet& n) { n.finish(NetError::SdCard); },
+         nullptr, catalogue);
+  addNet("cards_net_fetch_server", kFetch, copper,
+         [](FakeNet& n) { n.finish(NetError::Server, 404); }, nullptr, catalogue);
+  addNet("cards_card_fetch_ask", "c c enter enter", copper, nullptr, nullptr, catalogue);
+  addNet("cards_missing_with_wifi", "", [](FakeNet&) {});
   return list;
 }
 
@@ -684,11 +774,17 @@ int renderCards(const std::string& outDir, int scale) {
     static ui::Canvas canvas;
     CardsPages pages;
     if (scenario.setUp) scenario.setUp(pages.model, system);
+    if (scenario.wifi) {
+      pages.card.setNet(&pages.net, &pages.network.jobScreen());
+      pages.catalogue.setNet(&pages.net);
+    }
+    if (scenario.netSetUp) scenario.netSetUp(pages.net);
     syncCardsSystem(pages.model, system);
     ui::App app(system, {cards::kBadge, false, false});
     app.addPage(&pages.catalogue);
     app.addPage(&pages.files);
     app.addPage(&pages.computer);
+    app.addPage(&pages.network);
     app.addPage(&pages.system);
     uint32_t now = 1000;
     app.tick(now);
@@ -697,7 +793,15 @@ int renderCards(const std::string& outDir, int scale) {
       now += 50;
       app.tick(now);
     }
+    if (scenario.typed) {
+      for (const ui::RawKey& key : typedKeys(scenario.typed)) {
+        app.handleKey(key);
+        now += 50;
+        app.tick(now);
+      }
+    }
     if (scenario.after) scenario.after(pages.model);
+    if (scenario.netAfter) scenario.netAfter(pages.net);
     syncCardsSystem(pages.model, system);
     for (int i = 0; i < 3; ++i) {
       now += 50;

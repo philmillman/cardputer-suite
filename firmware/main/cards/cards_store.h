@@ -11,8 +11,18 @@ struct Settings {
   uint8_t brightness = 50;  // percent
 };
 
+// The WiFi network joined last, kept as M5Stack's own firmware keeps it: in NVS, saved
+// once a join has worked.
+struct WifiLogin {
+  char ssid[33] = "";
+  char password[64] = "";
+};
+
 esp_err_t storeBegin();
 Settings loadSettings();
 esp_err_t saveSettings(const Settings& settings);
+// False when no network has been remembered.
+bool loadWifi(WifiLogin& out);
+esp_err_t saveWifi(const WifiLogin& login);
 
 }  // namespace wscards

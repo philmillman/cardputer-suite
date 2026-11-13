@@ -29,6 +29,15 @@ namespace cards {
 // their nearest ASCII (curly quotes, dashes, accented letters) or '?', because that's all
 // the screen's font has. A line break inside the summary is written as the two characters
 // \n. Fields are cut to the lengths below.
+// Where the site publishes them.
+constexpr const char* kCatalogUrl = "https://computer.musicthing.co.uk/cards.json";
+constexpr const char* kFingerprintsUrl =
+    "https://computer.musicthing.co.uk/firmware-fingerprints.json";
+// The ETag the catalogue came with, kept beside it, so the site can be asked whether it
+// has anything newer without sending three megabytes to find out.
+constexpr const char* kCatalogEtagFile = "wscards/cards.etag";
+constexpr const char* kFingerprintsFile = "wscards/fingerprints.json";
+
 constexpr int kIndexVersion = 1;
 constexpr const char* kIndexMagic = "wscards-index";
 constexpr const char* kCatalogFile = "wscards/cards.json";

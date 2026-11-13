@@ -7,6 +7,7 @@
 #include "cards/io.h"
 #include "cards/local_files.h"
 #include "cards/model.h"
+#include "cards/net_model.h"
 #include "cards/picoboot.h"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
@@ -26,9 +27,11 @@ class UsbTransport : public cards::Transport {
 
 // The board behind the screens. Writing a card takes from seconds to minutes and blocks
 // on USB, so it runs on a task of its own; the UI starts a job and watches job().
-class Worker : public cards::Model, private cards::WriteObserver {
+class Worker : public cards::Model, public cards::NetModel, private cards::WriteObserver {
  public:
   esp_err_t begin();
+  // The least stack the worker task has had spare, in bytes, for the System page.
+  int stackFree() const;
 
   cards::LinkStatus link() const override;
   bool sdCard() const override;
@@ -46,8 +49,30 @@ class Worker : public cards::Model, private cards::WriteObserver {
   cards::JobStatus job() const override;
   bool restartComputer() override;
 
+  // WiFi, in cards_net.cpp.
+  cards::NetStatus net() const override;
+  cards::NetJob netJob() const override;
+  bool startScan() override;
+  int networkCount() const override;
+  bool network(int index, cards::Network& out) const override;
+  bool startJoin(const char* ssid, const char* password) override;
+  void wifiOff() override;
+  bool startUpdate() override;
+  bool startDownload(const cards::WriteSource& source) override;
+  uint32_t firmwareChanges() const override;
+
  private:
-  enum class Request : uint8_t { None, Write, Restart, Catalog };
+  enum class Request : uint8_t {
+    None,
+    Write,
+    Restart,
+    Catalog,
+    Scan,
+    Join,
+    Update,
+    Download,
+    WifiOff,
+  };
 
   static void taskEntry(void* self);
   static void onCatalogProgress(uint32_t done, uint32_t total, void* self);
@@ -57,6 +82,18 @@ class Worker : public cards::Model, private cards::WriteObserver {
   void findFirmwareOnSd();
   void setCatalog(cards::CatalogState state, uint32_t done = 0, uint32_t total = 0);
   bool queue(Request request);
+
+  // Network jobs, on the worker task.
+  bool queueNet(Request request, cards::NetJobKind kind, const char* name);
+  void finishNet(cards::NetError error, int httpStatus = 0, bool unchanged = false);
+  void netProgress(uint32_t done, uint32_t total);
+  bool startRadio(cards::NetError& error);
+  bool join(const char* ssid, const char* password, bool remember, cards::NetError& error);
+  bool joinRemembered(cards::NetError& error);
+  void scan();
+  void joinJob();
+  void update();
+  void download();
   void onWriteProgress(cards::WritePhase phase, uint32_t done, uint32_t total) override;
 
   TaskHandle_t task_ = nullptr;
@@ -76,6 +113,22 @@ class Worker : public cards::Model, private cards::WriteObserver {
   cards::CardDetail detail_;
   cards::CatalogStatus catalog_;
   uint8_t onSd_[cards::CatalogIndex::kMaxCards] = {};
+
+  // WiFi. All under lock_ apart from where it says.
+  cards::NetJob net_;
+  cards::Network networks_[cards::kMaxNetworks];
+  int networkCount_ = 0;
+  char savedSsid_[33] = "";
+  char joiningSsid_[33] = "";  // while a join is going on, whichever job asked for it
+  // What the job that's queued was asked for.
+  char joinSsid_[33] = "";
+  char joinPassword_[cards::kMaxPassword + 1] = "";
+  bool joinUseSaved_ = false;
+  cards::WriteSource downloadSource_;
+  uint32_t firmwareChanges_ = 0;
+  // Signal strength is asked for every couple of seconds at most; only the UI task does.
+  mutable int rssi_ = 0;
+  mutable uint32_t rssiAtMs_ = 0;
 
   // Only the worker task touches these. The writer holds two 4KB sectors, so it lives
   // here and not on the task's stack.
