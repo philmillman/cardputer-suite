@@ -5,16 +5,19 @@ firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
 laptop.
 
-**Status:** being built, a phase at a time. Nothing here has been run against a real
-Computer yet; the first board checks are at the end of this page.
+**Status:** all six phases are built, and the main path works on a board: on 13 November
+2026 it joined WiFi, fetched the catalogue and firmwares, and wrote two cards that run.
+What failure looks like on real hardware hasn't been tried yet: an empty slot, a card too
+small, a pulled cable. [The first board run](#first-board-run-13-november-2026) has the
+details, and the checklists after it show what's left.
 
 | Phase | What it adds | State |
 |---|---|---|
-| 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Done, desktop tests only |
-| 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | Built, not yet on a board |
-| 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop tests only |
-| 4 | Browsing the catalogue on the Cardputer | Built, not yet on a board |
-| 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | Built, not yet on a board |
+| 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Two cards written on a board. Failure cases: desktop tests only |
+| 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | The link and a write work on a board. Your own files not tried |
+| 3 | The official catalogue of cards, and a script that fills the SD card from it | The index is built on a board. The fetch script: desktop only |
+| 4 | Browsing the catalogue on the Cardputer | Used on a board to pick and write two cards |
+| 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | Works on a board |
 | 6 | Naming the card that's in the slot | Built, not yet on a board |
 
 ## How writing a card works
@@ -212,6 +215,47 @@ after a read, and an erase that never finishes when the slot is empty. What a re
 slot reads as, and whether a 2MB card really repeats itself past 2MB, are still to be
 seen on the board.
 
+## First board run, 13 November 2026
+
+The logging build (`cards-diag`) first, for its serial log, then the full build with a
+Workshop Computer.
+
+**The cable that worked:** a USB-C to A cable from the Cardputer, into an OTG adapter at
+the Computer's end. The voltage on it wasn't measured, and which way power flowed isn't
+known. A plain C-to-C cable hasn't been tried.
+
+**Written and running:** MLRws (a 240KB file) and The Bells (2.7MB), both picked from the
+catalogue on the Cardputer, both fetched over WiFi. The Computer was found in its boot
+ROM with the empty-slot steps, and each card was erased, written, read back and started.
+So the boot protocol as taken from the site's flasher holds on the real ROM, including a
+card put in after the Computer was already waiting.
+
+**From the logging build's log:**
+
+| What | Result |
+|---|---|
+| WiFi scan and join | Joined first try at -28dBm |
+| Catalogue, 3.29MB | Fetched in 11 seconds, about 300KB/s, certificate checked |
+| Reading the catalogue into the index | 148 cards, 157 firmwares, about 4 seconds |
+| A 240KB firmware | Fetched in about 1 second, hash matched |
+| A 1.9MB firmware | Fetched in about 8 seconds, hash matched |
+
+| Memory, logging build (no USB host) | Free |
+|---|---|
+| Before WiFi starts | 210KB, biggest block 147KB |
+| WiFi on and joined | 160KB |
+| Lowest during the catalogue update | 99KB |
+| Lowest during a firmware fetch | 90KB |
+
+WiFi takes about 48KB, and an HTTPS download another 60 to 70KB at its peak. The worker
+task had 6.9KB of its 12KB stack spare at its lowest, so a TLS handshake uses about 5.4KB
+of it. The check before WiFi starts, for 110KB free and a 32KB block, passed with room to
+spare. The full build's own figures, with the USB host running as well, haven't been read
+off its System page yet. WiFi's buffers are left at ESP-IDF's defaults, since nothing here
+says they need trimming.
+
+No crash or restart in either build.
+
 ## Phase 6 checks on the board
 
 - [ ] Three cards written from the catalogue are each named correctly.
@@ -222,18 +266,18 @@ seen on the board.
 
 ## Phase 5 checks on the board
 
-None of the WiFi code has run. Use `cards-diag` first for the logs (it has no USB host, so
-it can't write a card), then `cards`.
+Use `cards-diag` for the logs (it has no USB host, so it can't write a card), then
+`cards`.
 
-- [ ] Join a network: the list shows, the password types with its symbols, it joins, and
+- [x] Join a network: the list shows, the password types with its symbols, it joins, and
       the Network page shows its name. A wrong password says so; so does a network that
       has gone.
 - [ ] After a restart, Update the catalogue joins the remembered network by itself.
-- [ ] Update with no catalogue on the SD card: it fetches about 3MB and the Cards page
+- [x] Update with no catalogue on the SD card: it fetches about 3MB and the Cards page
       fills. Update again: "Already up to date", quickly.
-- [ ] Fetch a small firmware from a card's page, then write it to a card.
-- [ ] Fetch a big one, a few megabytes: note how long it takes.
-- [ ] From the `cards-diag` log: free memory before WiFi starts, the lowest it reaches
+- [x] Fetch a small firmware from a card's page, then write it to a card.
+- [x] Fetch a big one, a few megabytes: note how long it takes.
+- [x] From the `cards-diag` log: free memory before WiFi starts, the lowest it reaches
       during an update and a fetch, and the worker's spare stack. These decide whether
       `sdkconfig.defaults.cards` needs to trim WiFi's buffers, and whether the memory
       check before WiFi starts (110KB free and a 32KB block, a first guess) is right.
@@ -252,33 +296,36 @@ With an SD card filled by `fetch_cards.py`:
       the SD card.
 - [ ] A letter jumps to a card. `,` and `/` move a screenful.
 - [ ] A card's page reads well, and About scrolls.
-- [ ] A catalogue card writes to a real card and runs.
+- [x] A catalogue card writes to a real card and runs.
 - [ ] System page: free memory with the catalogue open.
 
 ## Phase 2 checks on the board
 
-These decide whether the approach works at all, so they come before the catalogue and
-WiFi are built on it. Flash `cards`, with a small `.uf2` in `wscards/local` on the SD
-card. Simple MIDI from the Workshop Computer repo is a good one.
+These were the ones that decided whether the approach works at all, and it does: the
+link and a write are ticked below. The rest are how it fails, and writing your own files.
+Flash `cards`, with a small `.uf2` in `wscards/local` on the SD card. Simple MIDI from the
+Workshop Computer repo is a good one.
 
 Cable first: measure before trusting it.
 
 - [ ] With the OTG adapter and A-to-C cable that worked for the H4MIDI: no voltage on the
-      Cardputer's side of VBUS that shouldn't be there, and nothing gets warm.
+      Cardputer's side of VBUS that shouldn't be there, and nothing gets warm. (The link
+      and two writes worked with an OTG adapter at the Computer's end and a C-to-A cable.
+      The voltage still hasn't been measured.)
 - [ ] Only then a plain C-to-C cable. A Rev 1.1 Computer senses which end is the host and
       may put 5V on the cable. Note what VBUS reads and whether the Cardputer's battery
       icon changes.
 
 Then the link:
 
-- [ ] Empty slot, tap reset, plug in: the header's HOST goes green and the Computer page
+- [x] Empty slot, tap reset, plug in: the header's HOST goes green and the Computer page
       says it's ready.
 - [ ] A Computer running a card, plugged in: HOST is amber or grey, never green.
 
 Then a write:
 
 - [ ] Files, Enter on the file: the steps show, then "Computer found".
-- [ ] Card in, Enter, Yes: it writes, checks the card, and the Computer starts the new
+- [x] Card in, Enter, Yes: it writes, checks the card, and the Computer starts the new
       firmware.
 - [ ] The same with the slot left empty: it should say there's no card within about three
       seconds. Note what it says and how long it took.
