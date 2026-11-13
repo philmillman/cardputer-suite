@@ -64,11 +64,13 @@ class ConfirmDialog : public Screen {
   bool yes_ = false;
 };
 
-// Types a short name. Every plain key types, Shift gives capitals, Del rubs out, Enter
-// confirms and ` cancels.
+// Types a short text: a name, or with a longer limit a WiFi password. Every plain key types,
+// Shift gives capitals and the symbols on the keycaps, Del rubs out, Enter confirms and `
+// cancels.
 class TextEntryDialog : public Screen {
  public:
-  static constexpr int kMaxLength = 16;
+  static constexpr int kDefaultLength = 16;
+  static constexpr int kMaxLength = 63;
 
   const char* title() const override { return "Name"; }
   bool overlay() const override { return true; }
@@ -76,11 +78,14 @@ class TextEntryDialog : public Screen {
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
 
-  void open(const char* prompt, const char* initial, Screen* owner, int id);
+  // `maxLength` is how many characters can be typed, up to kMaxLength.
+  void open(const char* prompt, const char* initial, Screen* owner, int id,
+            int maxLength = kDefaultLength);
 
  private:
   char prompt_[32] = "";
   char text_[kMaxLength + 1] = "";
+  int maxLength_ = kDefaultLength;
   Screen* owner_ = nullptr;
   int id_ = 0;
 };

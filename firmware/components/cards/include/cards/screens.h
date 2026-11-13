@@ -2,10 +2,13 @@
 #include <cstdint>
 
 #include "cards/model.h"
+#include "cards/net_model.h"
 #include "ui/screen.h"
 #include "ui/widgets.h"
 
 namespace cards {
+
+class NetJobScreen;
 
 constexpr const char* kProductName = "Workshop Cardputer";
 constexpr const char* kVersion = "0.1.0-dev";
@@ -100,9 +103,18 @@ class CardScreen : public ui::Screen {
   // Call before pushing. Reads the card's details from the SD card.
   void begin(int index);
 
+  // Lets Enter on a firmware that isn't on the SD card fetch it over WiFi, showing the job
+  // on `job`. Either may be null, which leaves it as a note that it isn't there.
+  void setNet(NetModel* net, NetJobScreen* job) {
+    net_ = net;
+    netJob_ = job;
+  }
+
   const char* title() const override { return "Card"; }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
 
   int index() const { return index_; }
   bool loaded() const { return loaded_; }
@@ -110,10 +122,20 @@ class CardScreen : public ui::Screen {
   const AboutScreen& about() const { return about_; }
   // List rows the last draw had room for; 0 before the first draw.
   int visibleRows() const { return visibleRows_; }
+  // A firmware's size on the SD card as last read, 0 if it isn't there.
+  uint32_t bytesOnSd(int row) const {
+    return row >= 0 && row < kMaxFirmwares ? bytes_[row] : 0;
+  }
 
  private:
+  void readSizes();
+
   Model& model_;
   WriteScreen& write_;
+  NetModel* net_ = nullptr;
+  NetJobScreen* netJob_ = nullptr;
+  uint32_t changes_ = 0;  // net_'s firmwareChanges() when the sizes were read
+  int fetchRow_ = 0;      // the firmware the dialog asked about
   AboutScreen about_;
   int index_ = -1;
   bool loaded_ = false;
@@ -133,6 +155,9 @@ class CardsScreen : public ui::Screen {
  public:
   CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
 
+  // With a network, the note for a missing catalogue points at the Network page.
+  void setNet(NetModel* net) { net_ = net; }
+
   const char* title() const override { return "Cards"; }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
@@ -147,6 +172,7 @@ class CardsScreen : public ui::Screen {
 
   Model& model_;
   CardScreen& card_;
+  NetModel* net_ = nullptr;
   int selected_ = 0;
   int scroll_ = 0;
   int visible_ = 8;

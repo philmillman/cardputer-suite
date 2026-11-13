@@ -5,8 +5,8 @@ if(BAYMUD_TARGET STREQUAL "app")
   set(srcs "app/app_main.cpp" "app/board_system.cpp" "app/crash_log.cpp" "app/engine.cpp"
            "app/storage.cpp")
 elseif(BAYMUD_TARGET STREQUAL "cards")
-  set(srcs "cards/cards_main.cpp" "cards/cards_store.cpp" "cards/cards_system.cpp"
-           "cards/cards_worker.cpp" "app/crash_log.cpp")
+  set(srcs "cards/cards_main.cpp" "cards/cards_net.cpp" "cards/cards_store.cpp"
+           "cards/cards_system.cpp" "cards/cards_worker.cpp" "app/crash_log.cpp")
 else()
   set(srcs "bringup.cpp")
 endif()

@@ -10,16 +10,20 @@
 #include <memory>
 #include <new>
 
+#include "cards_store.h"
 #include "esp_log.h"
 #include "platform/sd_card.h"
 #include "platform/usb_picoboot.h"
+#include "platform/wifi.h"
 
 namespace wscards {
 namespace {
 
 constexpr const char* kTag = "worker";
-// uf2Check and the FAT driver under it each want a 512-byte block and more on the stack.
-constexpr uint32_t kStackBytes = 8192;
+// uf2Check and the FAT driver under it each want a 512-byte block and more on the stack,
+// and a TLS handshake, which runs on whichever task asked for the download, wants more
+// than both: Espressif's HTTPS example gives its task 8KB for that alone.
+constexpr uint32_t kStackBytes = 12288;
 // Below the USB tasks, so a transfer's answer is never kept waiting by the writer.
 constexpr UBaseType_t kPriority = 5;
 
@@ -82,6 +86,8 @@ esp_err_t Worker::begin() {
   catalogLock_ = xSemaphoreCreateMutex();
   if (!lock_ || !catalogLock_) return ESP_ERR_NO_MEM;
   scanLocal();
+  WifiLogin login;
+  if (loadWifi(login)) std::memcpy(savedSsid_, login.ssid, sizeof(savedSsid_));
   if (xTaskCreatePinnedToCore(taskEntry, "cards", kStackBytes, this, kPriority, &task_, 1) !=
       pdPASS) {
     return ESP_ERR_NO_MEM;
@@ -91,9 +97,13 @@ esp_err_t Worker::begin() {
   return ESP_OK;
 }
 
+int Worker::stackFree() const {
+  return task_ ? static_cast<int>(uxTaskGetStackHighWaterMark(task_)) : -1;
+}
+
 bool Worker::queue(Request request) {
   xSemaphoreTake(lock_, portMAX_DELAY);
-  const bool free = !status_.running && request_ == Request::None;
+  const bool free = !status_.running && !net_.running && request_ == Request::None;
   if (free) request_ = request;
   xSemaphoreGive(lock_);
   if (free) xTaskNotifyGive(task_);
@@ -287,7 +297,7 @@ bool Worker::startWrite(const cards::WriteSource& source) {
     if (!found || fileBytes(path) == 0) return false;
   }
   xSemaphoreTake(lock_, portMAX_DELAY);
-  const bool free = !status_.running && request_ == Request::None;
+  const bool free = !status_.running && !net_.running && request_ == Request::None;
   if (free) {
     std::memcpy(path_, path, sizeof(path_));
     status_ = cards::JobStatus();
@@ -326,6 +336,8 @@ void Worker::onWriteProgress(cards::WritePhase phase, uint32_t done, uint32_t to
 }
 
 void Worker::write() {
+  // The radio off while a card is written: its memory back, and nothing else going on.
+  platform::wifiStop();
   cards::WriteResult result;
   if (!file_.open(path_)) {
     result.error = cards::WriteError::File;
@@ -363,6 +375,16 @@ void Worker::run() {
       if (session.reset()) session.reboot();
     } else if (request == Request::Catalog) {
       loadCatalog();
+    } else if (request == Request::Scan) {
+      scan();
+    } else if (request == Request::Join) {
+      joinJob();
+    } else if (request == Request::Update) {
+      update();
+    } else if (request == Request::Download) {
+      download();
+    } else if (request == Request::WifiOff) {
+      platform::wifiStop();
     }
   }
 }

@@ -141,9 +141,27 @@ void ConfirmDialog::draw(Canvas& canvas, const Rect& body, App& app) {
 
 // ---- Text entry ----
 
-void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id) {
+namespace {
+
+// What Shift gives on a US keyboard, which is what the Cardputer's keycaps show. Only the
+// keys the Cardputer has. ` is Cancel, so it and ~ can't be typed.
+char shifted(char c) {
+  if (c >= 'a' && c <= 'z') return static_cast<char>(c - 'a' + 'A');
+  static constexpr char kPairs[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+  for (int i = 0; kPairs[i] && kPairs[i + 1]; i += 2) {
+    if (kPairs[i] == c) return kPairs[i + 1];
+  }
+  return c;
+}
+
+}  // namespace
+
+void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id,
+                           int maxLength) {
   copyText(prompt_, sizeof(prompt_), prompt);
+  maxLength_ = clampInt(maxLength, 1, kMaxLength);
   copyText(text_, sizeof(text_), initial);
+  text_[maxLength_] = '\0';
   owner_ = owner;
   id_ = id;
 }
@@ -166,13 +184,13 @@ bool TextEntryDialog::onKey(const KeyAction& key, App& app) {
       break;
   }
   // On a play view only Char reports releases, and only presses type.
-  if (!key.pressed || length >= static_cast<size_t>(kMaxLength)) return true;
+  if (!key.pressed || length >= static_cast<size_t>(maxLength_)) return true;
   char c = 0;
   if (key.action == Action::Char) c = key.ch;
   if (key.action == Action::Inc) c = '=';
   if (key.action == Action::Dec) c = '-';
-  if (c >= 'a' && c <= 'z' && key.shift) c = static_cast<char>(c - 'a' + 'A');
   if (c >= 0x20 && c <= 0x7E) {
+    if (key.shift) c = shifted(c);
     text_[length] = c;
     text_[length + 1] = '\0';
   }
@@ -186,9 +204,20 @@ void TextEntryDialog::draw(Canvas& canvas, const Rect& body, App& app) {
   const Rect field{box.x + 8, box.y + 22, box.w - 16, 18};
   canvas.fillRect(field, kBg);
   canvas.rect(field, kLine);
-  const int w = canvas.text(field.x + 5, field.y + 5, text_, kWhite);
+  // Room for the text, leaving a character's width for the cursor.
+  const int fit = (field.w - 5 - 4 - 2) / Canvas::charWidth(Font::Small);
+  const int length = static_cast<int>(std::strlen(text_));
+  // Past the end of the box, the tail, so what's being typed stays in view.
+  const char* shown = length > fit ? text_ + (length - fit) : text_;
+  const int w = canvas.text(field.x + 5, field.y + 5, shown, kWhite);
   // A blinking cursor.
   if ((app.now() / 400) % 2 == 0) canvas.fillRect(field.x + 6 + w, field.y + 4, 2, 10, kAccent);
+  if (maxLength_ > kDefaultLength) {
+    char count[12];
+    std::snprintf(count, sizeof(count), "%d/%d", length, maxLength_);
+    canvas.text({field.x, field.bottom() + 2, field.w, 8}, count, kTextDim, Font::Small,
+                Align::Right);
+  }
   canvas.text({box.x, box.bottom() - 16, box.w, 10}, "Enter saves   ` cancels", kTextDim,
               Font::Small, Align::Center);
 }

@@ -44,8 +44,9 @@ void App::confirm(const char* question, Screen* owner, int id) {
   push(&dialog_);
 }
 
-void App::editText(const char* prompt, const char* initial, Screen* owner, int id) {
-  textEntry_.open(prompt, initial, owner, id);
+void App::editText(const char* prompt, const char* initial, Screen* owner, int id,
+                   int maxLength) {
+  textEntry_.open(prompt, initial, owner, id, maxLength);
   push(&textEntry_);
 }
 

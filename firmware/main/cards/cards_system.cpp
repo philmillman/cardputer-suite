@@ -1,5 +1,7 @@
 #include "cards_system.h"
 
+#include "cards_worker.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -36,6 +38,7 @@ void CardsSystem::status(ui::SystemStatus& out) const {
   out.hostErrors = usb.errors;
 
   out.stackUi = static_cast<int>(uxTaskGetStackHighWaterMark(nullptr));
+  if (worker_) out.stackSequencer = worker_->stackFree();
   out.freeHeap = esp_get_free_heap_size();
   out.minFreeHeap = esp_get_minimum_free_heap_size();
   out.largestFreeBlock = static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT));

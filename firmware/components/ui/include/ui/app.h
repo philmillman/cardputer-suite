@@ -51,7 +51,9 @@ class App {
   // On yes, calls owner->onConfirm(id).
   void confirm(const char* question, Screen* owner, int id);
   // On Enter, calls owner->onText(id, text).
-  void editText(const char* prompt, const char* initial, Screen* owner, int id);
+  // At most `maxLength` characters can be typed.
+  void editText(const char* prompt, const char* initial, Screen* owner, int id,
+                int maxLength = TextEntryDialog::kDefaultLength);
   void openModeMenu();
   void toast(const char* text, uint32_t durationMs = 1500);
 

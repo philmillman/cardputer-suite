@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "cards/net_screens.h"
+#include "screen_util.h"
 #include "ui/app.h"
 #include "ui/screens.h"
 #include "ui/settings.h"
@@ -18,17 +20,18 @@ using ui::Canvas;
 using ui::Font;
 using ui::Rect;
 
-constexpr int kLineStep = 10;  // a line of small text and the gap under it
-constexpr int kParagraphGap = 4;
+using detail::centered;
+using detail::clampInt;
+using detail::copyText;
+using detail::headline;
+using detail::kLineStep;
+using detail::kParagraphGap;
+using detail::line;
+using detail::scrollMark;
 constexpr int kConfirmWrite = 1;
+constexpr int kConfirmFetch = 1;
 constexpr int kConfirmRestart = 1;
 constexpr int kConfirmFlasher = 1;
-
-void copyText(char* out, size_t size, const char* text) {
-  std::snprintf(out, size, "%s", text ? text : "");
-}
-
-int clampInt(int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); }
 
 // The text in lines of at most `area.w` pixels, broken at spaces.
 int wrap(Canvas& canvas, const Rect& area, const char* text, uint8_t color, bool center) {
@@ -64,20 +67,6 @@ int wrap(Canvas& canvas, const Rect& area, const char* text, uint8_t color, bool
     p += next;
   }
   return y;
-}
-
-// The large size when it fits the width, else the small one. Returns the y under it.
-int headline(Canvas& canvas, int y, const char* text, uint8_t color) {
-  const int width = Canvas::kWidth - 2 * ui::kMargin;
-  const bool big = Canvas::textWidth(text, Font::Medium) <= width;
-  const Font font = big ? Font::Medium : Font::Small;
-  canvas.text(ui::kMargin, y, text, color, font, width);
-  return y + Canvas::lineHeight(font) + (big ? 6 : 8);
-}
-
-// One line, cut to the width.
-void line(Canvas& canvas, int x, int y, const char* text, uint8_t color) {
-  canvas.text(x, y, text, color, Font::Small, Canvas::kWidth - ui::kMargin - x);
 }
 
 // The steps that put a Computer in its boot ROM, numbered. Returns the y under them.
@@ -154,23 +143,6 @@ int countLines(const char* text, int maxChars) {
   int length;
   while (nextLine(text, maxChars, start, length)) ++n;
   return n;
-}
-
-// Centred in the body, in the large size when it fits and the small one when not.
-void centered(Canvas& canvas, const Rect& body, int y, const char* text, uint8_t color) {
-  const bool big = Canvas::textWidth(text, Font::Medium) <= body.w - 2 * ui::kMargin;
-  const Font font = big ? Font::Medium : Font::Small;
-  canvas.text({body.x, y, body.w, Canvas::lineHeight(font)}, text, color, font, Align::Center);
-}
-
-// A scroll mark down the right edge of `area`, `visible` rows of `rowHeight` of `count`.
-void scrollMark(Canvas& canvas, const Rect& area, int visible, int rowHeight, int count,
-                int scroll) {
-  const int trackH = visible * rowHeight - 2;
-  const int thumbH = std::max(6, trackH * visible / std::max(1, count));
-  const int thumbY = area.y + (trackH - thumbH) * scroll / std::max(1, count - visible);
-  canvas.vline(area.right() - 1, area.y, trackH, ui::kPanelHi);
-  canvas.fillRect(area.right() - 2, thumbY, 2, thumbH, ui::kTextDim);
 }
 
 constexpr int kHintHeight = 10;
@@ -524,6 +496,7 @@ void CardScreen::begin(int index) {
   scroll_ = 0;
   visibleRows_ = 0;
   for (uint32_t& b : bytes_) b = 0;
+  changes_ = net_ ? net_->firmwareChanges() : 0;
   if (!loaded_) return;
   detail_.firmwareCount = clampInt(detail_.firmwareCount, 0, kMaxFirmwares);
   int firstOnSd = -1;
@@ -538,6 +511,34 @@ void CardScreen::begin(int index) {
   }
 }
 
+// Looks at the SD card again, keeping the selection.
+void CardScreen::readSizes() {
+  if (!net_) return;
+  const uint32_t changes = net_->firmwareChanges();
+  if (changes == changes_) return;
+  changes_ = changes;
+  if (!loaded_) return;
+  for (int i = 0; i < detail_.firmwareCount; ++i) {
+    bytes_[i] = model_.firmwareBytes(detail_.firmwares[i].sha256);
+  }
+}
+
+void CardScreen::tick(uint32_t nowMs, ui::App& app) {
+  (void)nowMs;
+  (void)app;
+  readSizes();
+}
+
+void CardScreen::onConfirm(int id, ui::App& app) {
+  if (id != kConfirmFetch || !net_ || !netJob_) return;
+  if (net_->startDownload({WriteSource::Kind::CatalogCard, index_, fetchRow_})) {
+    netJob_->begin();
+    app.push(netJob_);
+  } else {
+    app.toast("Busy, try again");
+  }
+}
+
 bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (!loaded_) return false;
   const int count = rowCount();
@@ -549,7 +550,12 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (detail_.firmwareCount > 0 && selected_ < detail_.firmwareCount) {
     const int row = selected_;
     if (bytes_[row] == 0) {
-      app.toast("Not on the SD card yet");
+      if (net_ && netJob_) {
+        fetchRow_ = row;
+        app.confirm("Fetch it over WiFi now?", this, kConfirmFetch);
+      } else {
+        app.toast("Not on the SD card yet");
+      }
       return true;
     }
     write_.begin({WriteSource::Kind::CatalogCard, index_, row}, detail_.title, bytes_[row],
@@ -564,6 +570,7 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
 
 void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   (void)app;
+  readSizes();  // so a fetch that just ended shows before the next tick
   if (!loaded_) {
     const int mid = body.y + body.h / 2;
     centered(canvas, body, mid - 22, "Can't read this card", ui::kText);
@@ -661,8 +668,11 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
                 ui::kWarn, Font::Small, Align::Left);
   }
   if (hint) {
-    line(canvas, ui::kMargin, area.bottom() + 2,
-         detail_.firmwareCount > 0 ? "Enter: write to a card" : "Enter: open", ui::kTextDim);
+    const char* text = detail_.firmwareCount > 0 ? "Enter: write to a card" : "Enter: open";
+    if (net_ && netJob_ && selected_ < detail_.firmwareCount && bytes_[selected_] == 0) {
+      text = "Enter: fetch over WiFi";
+    }
+    line(canvas, ui::kMargin, area.bottom() + 2, text, ui::kTextDim);
   }
 }
 
@@ -746,7 +756,8 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   }
   if (count == 0) {
     message("No catalogue yet", ui::kText,
-            "On a computer, run fetch_cards.py to fill the SD card");
+            net_ ? "Update it on the Network page, or fill the SD card from a computer"
+                 : "On a computer, run fetch_cards.py to fill the SD card");
     return;
   }
   selected_ = clampInt(selected_, 0, count - 1);

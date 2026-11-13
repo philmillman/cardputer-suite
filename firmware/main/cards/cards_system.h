@@ -36,8 +36,12 @@ class CardsSystem : public ui::SystemModel {
   // Saves a couple of seconds after the last change. Call from the UI loop.
   void saveIfDue(uint32_t nowMs);
   void setSdStatus(const char* text);
+  // The worker task, for its spare stack, which goes in the status where the Bay Mud app
+  // puts its sequencer task's.
+  void setWorker(const class Worker* worker) { worker_ = worker; }
 
  private:
+  const class Worker* worker_ = nullptr;
   Settings& settings_;
   platform::Display& display_;
   bool dirty_ = false;
