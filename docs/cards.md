@@ -128,7 +128,8 @@ after it, which is why the check takes a file in several rising runs.
 | System | Brightness, SD card test, battery, free memory, and Flash mode |
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
-card starting with it. A card's page shows who made it, its version and what it does, then
+card starting with it. Space changes which cards show: all of them, the ones with firmware
+on the SD card, or the ones still to fetch. The page's title says which. A card's page shows who made it, its version and what it does, then
 its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
 this card" opens its longer description. A firmware that needs a 16MB card says so, here
 and again before it's written. Enter on one that isn't on the SD card offers to fetch it
@@ -327,6 +328,8 @@ With an SD card filled by `fetch_cards.py`:
 - [ ] The list scrolls smoothly through all the cards, and the squares match what's on
       the SD card.
 - [ ] A letter jumps to a card. `,` and `/` move a screenful.
+- [ ] Space goes from all cards, to those on the SD card, to those to fetch, and back. A
+      card fetched from its page leaves "To fetch".
 - [ ] A card's page reads well, and About scrolls.
 - [x] A catalogue card writes to a real card and runs.
 - [x] System page: free memory with the catalogue open.

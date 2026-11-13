@@ -684,38 +684,109 @@ int CardsScreen::readyCount() const {
   return status.state == CatalogState::Ready ? std::max(0, status.cards) : 0;
 }
 
-bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+void CardsScreen::rebuild(int count, int anchor) {
+  listCount_ = 0;
+  const int limit = std::min<int>(count, CatalogIndex::kMaxCards);
+  for (int i = 0; i < limit; ++i) {
+    CardEntry entry;
+    if (!model_.card(i, entry) || entry.firmwares == 0) continue;
+    const bool onSd = model_.cardOnSd(i) != 0;
+    if (onSd == (view_ == View::OnSd)) list_[listCount_++] = static_cast<uint16_t>(i);
+  }
+  // Keep the card, or the nearest one after it, or the last.
+  int row = 0;
+  while (row < listCount_ && list_[row] < anchor) ++row;
+  selected_ = listCount_ > 0 ? std::min(row, listCount_ - 1) : 0;
+  anchor_ = anchor;
+  builtCount_ = count;
+  builtChanges_ = net_ ? net_->firmwareChanges() : 0;
+  builtMs_ = lastTickMs_;
+}
+
+// Brings the list up to date with the catalogue and the SD card, keeping the selection.
+void CardsScreen::sync(int count) {
+  if (count == 0) {
+    builtCount_ = -1;
+    return;
+  }
+  if (view_ == View::All) return;
+  const uint32_t changes = net_ ? net_->firmwareChanges() : 0;
+  if (count != builtCount_ || changes != builtChanges_) {
+    rebuild(count, listCount_ > 0 && selected_ < listCount_ ? list_[selected_] : anchor_);
+  }
+}
+
+void CardsScreen::setView(View view) {
   const int count = readyCount();
-  if (count == 0) return false;
-  selected_ = clampInt(selected_, 0, count - 1);
+  sync(count);
+  const int anchor = selected();
+  view_ = view;
+  if (view == View::All) {
+    selected_ = clampInt(anchor, 0, count - 1);
+    anchor_ = selected_;
+  } else {
+    rebuild(count, anchor);
+  }
+}
+
+// What's on the SD card changes when a fetch ends, and the page doesn't hear of every one.
+void CardsScreen::tick(uint32_t nowMs, ui::App& app) {
+  (void)app;
+  lastTickMs_ = nowMs;
+  const int count = readyCount();
+  if (view_ == View::All || count == 0) return;
+  if (nowMs - builtMs_ >= 2000) {
+    rebuild(count, listCount_ > 0 && selected_ < listCount_ ? list_[selected_] : anchor_);
+  }
+}
+
+bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  const int all = readyCount();
+  if (all == 0) return false;
+  sync(all);
+  const int count = rows();
+  if (count > 0) {
+    selected_ = clampInt(selected_, 0, count - 1);
+  } else {
+    selected_ = 0;
+  }
   const int page = std::max(1, visible_);
   switch (key.action) {
-    case ui::Action::Up: selected_ = std::max(0, selected_ - 1); return true;
-    case ui::Action::Down: selected_ = std::min(count - 1, selected_ + 1); return true;
-    case ui::Action::Left: selected_ = std::max(0, selected_ - page); return true;
-    case ui::Action::Right: selected_ = std::min(count - 1, selected_ + page); return true;
+    case ui::Action::Up: selected_ = std::max(0, selected_ - 1); break;
+    case ui::Action::Down: selected_ = std::max(0, std::min(count - 1, selected_ + 1)); break;
+    case ui::Action::Left: selected_ = std::max(0, selected_ - page); break;
+    case ui::Action::Right: selected_ = std::max(0, std::min(count - 1, selected_ + page)); break;
     case ui::Action::Enter:
-      card_.begin(selected_);
-      app.push(&card_);
+      if (count > 0) {
+        card_.begin(indexAt(selected_));
+        app.push(&card_);
+      }
       return true;
     case ui::Action::Char: {
       if (!key.pressed) return false;
+      if (key.ch == ' ') {
+        setView(view_ == View::All ? View::OnSd
+                                   : view_ == View::OnSd ? View::ToFetch : View::All);
+        return true;
+      }
       const char want = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
       if (!std::isalnum(static_cast<unsigned char>(want))) return false;
       for (int step = 1; step <= count; ++step) {
-        const int i = (selected_ + step) % count;
+        const int r = (selected_ + step) % count;
         CardEntry entry;
-        if (!model_.card(i, entry)) continue;
+        if (!model_.card(indexAt(r), entry)) continue;
         if (std::tolower(static_cast<unsigned char>(entry.title[0])) == want) {
-          selected_ = i;
+          selected_ = r;
           break;
         }
       }
-      return true;
+      break;
     }
     default:
       return false;
   }
+  if (count > 0) anchor_ = indexAt(selected_);
+  return true;
 }
 
 void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
@@ -760,7 +831,20 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
                  : "On a computer, run fetch_cards.py to fill the SD card");
     return;
   }
-  selected_ = clampInt(selected_, 0, count - 1);
+  sync(count);
+  const int rowsInView = rows();
+  if (rowsInView == 0) {
+    const bool onSd = view_ == View::OnSd;
+    centered(canvas, body, mid - 14,
+             onSd ? "None on the SD card yet" : "Every card is on the SD card", ui::kText);
+    canvas.text({body.x, mid + 4, body.w, 10}, "Space: show all", ui::kTextDim, Font::Small,
+                Align::Center);
+    selected_ = 0;
+    scroll_ = 0;
+    return;
+  }
+  selected_ = clampInt(selected_, 0, rowsInView - 1);
+  anchor_ = indexAt(selected_);
 
   const Rect all = body.inset(2);
   const Rect area{all.x, all.y, all.w, all.h - kHintHeight};
@@ -768,18 +852,18 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   visible_ = visible;
   if (selected_ < scroll_) scroll_ = selected_;
   if (selected_ >= scroll_ + visible) scroll_ = selected_ - visible + 1;
-  scroll_ = clampInt(scroll_, 0, std::max(0, count - visible));
+  scroll_ = clampInt(scroll_, 0, std::max(0, rowsInView - visible));
 
   // Only the rows in view are built.
   constexpr int kMaxVisible = 9;
-  const int shown = std::min({visible, count - scroll_, kMaxVisible});
+  const int shown = std::min({visible, rowsInView - scroll_, kMaxVisible});
   ui::ListRow rows[kMaxVisible];
   char labels[kMaxVisible][CardEntry::kTitleLength + 3];
   uint8_t onSd[kMaxVisible];
   uint8_t firmwares[kMaxVisible];
   for (int i = 0; i < shown; ++i) {
     CardEntry entry;
-    if (!model_.card(scroll_ + i, entry)) entry = CardEntry{};
+    if (!model_.card(indexAt(scroll_ + i), entry)) entry = CardEntry{};
     std::snprintf(labels[i], sizeof(labels[i]), "  %s", entry.title);
     rows[i].label = labels[i];
     rows[i].opens = true;
@@ -800,10 +884,10 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
                     entry.needs16mb && word[0] ? " " : "", entry.needs16mb ? "16MB" : "");
       if (!word[0] && entry.needs16mb) rows[i].valueColor = ui::kTextDim;
     }
-    onSd[i] = model_.cardOnSd(scroll_ + i);
+    onSd[i] = model_.cardOnSd(indexAt(scroll_ + i));
     firmwares[i] = entry.firmwares;
   }
-  const bool scrolls = count > visible;
+  const bool scrolls = rowsInView > visible;
   const Rect list{area.x, area.y, area.w - (scrolls ? 5 : 0), area.h};
   int local = 0;
   // The two spaces in each label leave room for the marker.
@@ -821,8 +905,8 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
       canvas.rect(x, y, 5, 5, ui::kTextDim);
     }
   }
-  if (scrolls) scrollMark(canvas, area, visible, ui::kListRowHeight, count, scroll_);
-  line(canvas, ui::kMargin, area.bottom() + 2, "Enter: open   A-Z: jump", ui::kTextDim);
+  if (scrolls) scrollMark(canvas, area, visible, ui::kListRowHeight, rowsInView, scroll_);
+  line(canvas, ui::kMargin, area.bottom() + 2, "Enter: open   A-Z: jump   Space: show", ui::kTextDim);
 }
 
 // ---- Files ----
