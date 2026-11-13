@@ -224,6 +224,41 @@ after a read, and an erase that never finishes when the slot is empty. On the bo
 empty slot is reported as no card, though which of the two ways it got there wasn't
 noted. Whether a 2MB card really repeats itself past 2MB is still to be seen.
 
+## Why it's a separate firmware
+
+Workshop Cardputer could be a fourth mode of the Bay Mud app, since nearly all of it is
+in shared components. It isn't, because of what WiFi costs the modes that never use it.
+Measured on 13 November 2026:
+
+| The Bay Mud app, built three ways | Internal RAM the image takes | Extra |
+|---|---|---|
+| As it is | 200KB | |
+| With WiFi, HTTPS and the Computer's USB link linked in, never run | 249KB | 50KB |
+| The same, with WiFi's speed-ups, access point, enterprise and IPv6 support off | 231KB | 31KB |
+
+That's taken from every mode's free memory, whether or not the mode starts WiFi. About
+27KB of the 50KB is WiFi code kept in RAM for speed, and the rest is data its libraries
+hold from the start.
+
+| Free memory in the app as it is, from its own log | While running | Lowest since start-up | Biggest block |
+|---|---|---|---|
+| Guitar Synth | 66KB | 40KB | 21KB |
+| Sequencer | 61KB | 30KB | 21KB |
+
+Start-up is the tight moment. With 50KB less, both modes would run out before they were
+up. With 31KB less, the Sequencer still would, and Guitar Synth would have 9KB left at
+its lowest. So one image needs 30 to 50KB found in the audio modes first, which is the
+same wall Bluetooth MIDI met (`docs/bluetooth-midi-notes.md`).
+
+A way round it that keeps the feel of a fourth mode: two images in two app partitions.
+Changing mode already restarts the board, so the mode menu could restart into the other
+image, and neither would pay for the other's memory. The partition table already has the
+boot-choice partition that needs, and both images fit in the 4MB the app has now. Not
+built.
+
+The builds for this are on the local branch `claude/cards-mode-memory-experiment`, not
+for merging.
+
 ## First board run, 13 November 2026
 
 The logging build (`cards-diag`) first, for its serial log, then the full build with a
