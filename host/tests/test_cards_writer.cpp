@@ -478,3 +478,21 @@ TEST(cards_writer_progress_counts_what_it_skips) {
   }
   CHECK_EQ(last, 51);
 }
+
+TEST(cards_writer_settings_page_first_in_the_file) {
+  // As Duo MIDI and Krell are built: the last 16KB of a 2MB card first, then the program.
+  const uint32_t top = 0x1FC000;
+  const std::vector<uint8_t> settings = uf2test::pattern(16384, 32);
+  const std::vector<uint8_t> program = uf2test::pattern(100 * 1024, 33);
+  const std::vector<uint8_t> file =
+      uf2test::Uf2File().image(kFlashBase + top, settings).image(kFlashBase, program).bytes();
+  faketest::FakeComputer computer;
+  const WriteResult result = writeFile(computer, file);
+  CHECK(result.ok());
+  CHECK(flashHas(computer, 0, program));
+  CHECK(flashHas(computer, top, settings));
+  // Blank in between, as the site's flasher leaves it.
+  CHECK(flashIs(computer, 100 * 1024, top, 0xFF));
+  // The program went on first, so an empty slot would have been caught on it.
+  CHECK_EQ(computer.log[1].address, kFlashBase);
+}

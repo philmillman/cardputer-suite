@@ -12,7 +12,7 @@ Computer yet; the first board checks are at the end of this page.
 |---|---|---|
 | 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Done, desktop tests only |
 | 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | Built, not yet on a board |
-| 3 | The official catalogue of cards, and a script that fills the SD card from it | |
+| 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop only: nothing on the Cardputer reads it yet |
 | 4 | Browsing the catalogue on the Cardputer | |
 | 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | |
 | 6 | Naming the card that's in the slot | |
@@ -65,6 +65,48 @@ the Computer, so it has to be reset before the next try, which the empty-slot st
 
 Put `.uf2` files in `wscards/local` on the SD card. They show on the Files page; Enter
 on one starts the steps above. `R` looks at the folder again.
+
+## The catalogue
+
+The Workshop Computer site publishes every program card in one file,
+[cards.json](https://computer.musicthing.co.uk/cards.json), with each firmware's download
+address and SHA-256. Nothing from it is kept in this repo: the firmwares belong to their
+authors, under the licences the catalogue lists.
+
+A script fills the SD card from it. From `host/`:
+
+```bash
+python3 tools/fetch_cards.py /Volumes/SDCARD
+```
+
+It takes the catalogue and every firmware, about 130MB, checking each file against its
+hash and skipping ones already there. `--no-firmware` takes the catalogue alone,
+`--only "simple midi"` takes matching cards, and `--dry-run` shows what it would do.
+
+| On the SD card | What it is |
+|---|---|
+| `wscards/cards.json` | The catalogue, as downloaded |
+| `wscards/fingerprints.json` | For naming the card in the slot, later |
+| `wscards/index.txt` | Made by the Cardputer from `cards.json`: one short record a card |
+| `wscards/uf2/<sha256>.uf2` | Each firmware, named by its hash |
+| `wscards/local/` | Your own files |
+
+`cards.json` is 3MB, most of it panel drawings, which is more than the Cardputer can
+hold. It reads the file through once in small pieces and writes `index.txt`, about 140KB
+of plain text, then keeps only each card's title and place in memory. The format is at
+the top of `firmware/components/cards/include/cards/catalog.h`. The screen's font is
+plain ASCII, so accents and curly quotes are folded to their nearest plain character.
+
+The firmware's own file check can be run over a folder of real firmwares, to find any it
+would refuse before a card does:
+
+```bash
+make cards-check DIR=/Volumes/SDCARD/wscards/uf2
+```
+
+All 157 firmwares in the catalogue of 13 November 2026 pass. Two of them, Duo MIDI and
+Krell, put a settings page at the top of the card first in the file and the program
+after it, which is why the check takes a file in several rising runs.
 
 ## Pages
 

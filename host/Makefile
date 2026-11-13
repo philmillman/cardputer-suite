@@ -13,7 +13,7 @@ LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tool
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting manual clean
+.PHONY: all test render bench ui sting manual clean cards-check
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -34,6 +34,16 @@ $(BUILD)/ui_render: $(LIB_SRC) tools/ui_render.cpp $(LIB_HDR)
 
 test: $(BUILD)/run_tests
 	./$(BUILD)/run_tests
+
+$(BUILD)/cards_check: $(LIB_SRC) tools/cards_check.cpp $(LIB_HDR)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/cards_check.cpp -o $@
+
+# Runs the firmware's own UF2 check over every .uf2 under DIR, to see which real files it
+# would refuse. Fill a folder with tools/fetch_cards.py first:
+#   make cards-check DIR=/Volumes/SDCARD/wscards/uf2
+cards-check: $(BUILD)/cards_check
+	./$(BUILD)/cards_check $(DIR)
 
 clean:
 	rm -rf $(BUILD) out

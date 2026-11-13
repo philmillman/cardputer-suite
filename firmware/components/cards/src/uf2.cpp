@@ -58,15 +58,16 @@ const char* uf2ErrorText(Uf2Error error) {
     case Uf2Error::Payload: return "Odd block size";
     case Uf2Error::BlockNumber: return "File cut short";
     case Uf2Error::Address: return "Outside the card";
-    case Uf2Error::Order: return "Blocks out of order";
+    case Uf2Error::Order: return "Pieces overlap";
     case Uf2Error::NoData: return "Nothing to write";
   }
   return "Unknown error";
 }
 
 // When one block is wrong in several ways, the first of these that applies is reported:
-// magics, family, payload size, address range and alignment, ascending order, then block
-// number and count. Skipped blocks only get the magics and block number checks, since the
+// magics, family, payload size, address range and alignment, too many runs, then block
+// number and count. Runs that overlap are found at the end, once they're all known, and
+// reported at the block where the later one in the file starts. Skipped blocks only get the magics and block number checks, since the
 // rest of what they carry means nothing to us.
 //
 // Block numbers are checked a part at a time: a file can be several UF2s end to end, each
@@ -82,6 +83,7 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
   uint8_t block[kUf2BlockBytes];
   uint32_t lastAddress = 0;
   uint32_t lastSector = 0;
+  Uf2Run* run = nullptr;  // the run being read
   uint32_t partNext = 0;   // the block number due next in this part
   uint32_t partCount = 0;  // how many blocks this part says it has; 0 between parts
   // A part is for one chip. A block for another chip in the middle of ours is a damaged
@@ -109,7 +111,10 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
           address - kFlashBase > kFlashEnd - kFlashBase - kUf2PayloadBytes) {
         return Uf2Error::Address;
       }
-      if (info.dataBlocks > 0 && address <= lastAddress) return Uf2Error::Order;
+      // A step back starts a new run.
+      if (info.dataBlocks > 0 && address <= lastAddress && info.runCount == kUf2MaxRuns) {
+        return Uf2Error::Order;
+      }
     }
 
     if (partCount == 0) {
@@ -125,15 +130,18 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
 
     const uint32_t address = le32(block + kOffAddress);
     const uint32_t sector = address / kSectorBytes;
-    if (info.dataBlocks == 0) {
-      info.firstAddress = address;
-      info.sectors = 1;
-    } else if (sector != lastSector) {
-      ++info.sectors;
+    const bool newRun = info.dataBlocks == 0 || address <= lastAddress;
+    if (newRun) {
+      run = &info.runs[info.runCount++];
+      run->block = i;
+      run->address = address;
     }
+    // Runs don't share sectors, which is checked below, so a new run is a new sector.
+    if (newRun || sector != lastSector) ++info.sectors;
+    run->blocks = i + 1 - run->block;
+    run->end = address + kUf2PayloadBytes;
     lastAddress = address;
     lastSector = sector;
-    info.endAddress = address + kUf2PayloadBytes;
     ++info.dataBlocks;
   }
 
@@ -144,20 +152,51 @@ Uf2Error uf2Check(Reader& file, Uf2Info& info) {
   }
   info.errorBlock = 0;
   if (info.dataBlocks == 0) return Uf2Error::NoData;
+
+  // Lowest address first. There are only a few, so the simplest sort does.
+  for (int i = 1; i < info.runCount; ++i) {
+    const Uf2Run moving = info.runs[i];
+    int at = i;
+    for (; at > 0 && info.runs[at - 1].address > moving.address; --at) {
+      info.runs[at] = info.runs[at - 1];
+    }
+    info.runs[at] = moving;
+  }
+  // Two runs in one sector would each need the other's pages to write it.
+  for (int i = 1; i < info.runCount; ++i) {
+    const Uf2Run& below = info.runs[i - 1];
+    const Uf2Run& above = info.runs[i];
+    if ((below.end - 1) / kSectorBytes >= above.address / kSectorBytes) {
+      info.errorBlock = below.block > above.block ? below.block : above.block;
+      return Uf2Error::Order;
+    }
+  }
+  info.firstAddress = info.runs[0].address;
+  info.endAddress = info.runs[info.runCount - 1].end;
   return Uf2Error::None;
 }
 
 bool Uf2Sectors::rewind() {
   pageWaiting_ = false;
-  started_ = file_.seek(0);
+  run_ = -1;
+  blocksLeft_ = 0;
+  started_ = info_.runCount > 0 && info_.runCount <= kUf2MaxRuns;
   return started_;
 }
 
 int Uf2Sectors::readPage() {
   uint8_t block[kUf2BlockBytes];
   for (;;) {
-    const int got = readBlock(file_, block);
-    if (got <= 0) return got;
+    if (blocksLeft_ == 0) {
+      // On to the next run up, wherever it is in the file.
+      if (++run_ >= info_.runCount) return 0;
+      const Uf2Run& run = info_.runs[run_];
+      if (!file_.seek(run.block * kUf2BlockBytes)) return -1;
+      blocksLeft_ = run.blocks;
+    }
+    // The file ending inside a run is not the file uf2Check passed.
+    if (readBlock(file_, block) != 1) return -1;
+    --blocksLeft_;
     if (!hasMagics(block)) return -1;
     if (isSkipped(block)) continue;
     const uint32_t address = le32(block + kOffAddress);

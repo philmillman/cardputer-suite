@@ -123,7 +123,7 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `firmware/main/app` | The app: start-up, engines, storage |
 | `firmware/main/cards` | Workshop Cardputer: start-up, settings, the task that writes a card |
 | `firmware/main/bringup.cpp` | The bring-up test page |
-| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
+| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool, Workshop Computer card fetcher |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
 | `docs/manual.pdf` | The user manual, in the splash screen's style. `make manual` in `host/` rebuilds it |
