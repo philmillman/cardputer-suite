@@ -240,6 +240,15 @@ with the switch off or with its battery charging from the port, and WiFi is the 
 thing it does. Nothing went wrong in this run, but until the current has been measured,
 treat it as unknown whether this is inside what the Computer is meant to give.
 
+With the switch off, the System page's Battery row read 4.15V. That's the voltage
+arriving from the Computer after the Cardputer's diode, not a current. From a computer or
+charger the same reading should be over 4.3V, which is the level the battery icon uses to
+tell "switched off, on USB" from a battery. So the Computer's 5V arrives about half a volt
+lower than usual, which fits a port that's being asked for about as much as it gives,
+though a drop in the adapter and cable, or a lower voltage at the Computer to begin with,
+would read the same. It also means the icon is wrong in this setup: at 4.15V it shows a
+nearly full battery, not the plug.
+
 **Written and running:** MLRws (a 240KB file) and The Bells (2.7MB), both picked from the
 catalogue on the Cardputer, both fetched over WiFi. The Computer was found in its boot
 ROM with the empty-slot steps, and each card was erased, written, read back and started.
@@ -350,6 +359,8 @@ Cable first: measure before trusting it.
       and the Computer powers the Cardputer over it. The current hasn't been measured.)
 - [ ] Measure what the Cardputer draws from the Computer's port, with its switch off and
       with its battery charging, WiFi on and off, against the port's 150mA.
+- [ ] Switch off, plugged into a computer or charger: note the Battery row's voltage, to
+      compare with the 4.15V it reads from the Workshop Computer.
 - [ ] Only then a plain C-to-C cable. A Rev 1.1 Computer senses which end is the host and
       may put 5V on the cable. Note what VBUS reads and whether the Cardputer's battery
       icon changes.
