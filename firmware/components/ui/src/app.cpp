@@ -13,7 +13,8 @@ constexpr uint32_t kStatusIntervalMs = 100;
 
 }  // namespace
 
-App::App(SystemModel& system) : system_(system) {}
+App::App(SystemModel& system, const AppOptions& options)
+    : system_(system), options_(options) {}
 
 void App::addPage(Screen* page) {
   if (pageCount_ < kMaxPages) pages_[pageCount_++] = page;
@@ -58,7 +59,7 @@ void App::noticeTopChange() {
 }
 
 void App::openModeMenu() {
-  if (top() == &modeMenu_) return;
+  if (!options_.modes || top() == &modeMenu_) return;
   modeMenu_.reset(system_.mode());
   push(&modeMenu_);
 }
@@ -95,6 +96,7 @@ void App::handleKeyInner(const RawKey& raw) {
   if (key.action == Action::None) return;
 
   if (key.action == Action::Panic) {
+    if (!options_.panic) return;
     system_.panic();
     toast("Panic: all notes off");
     return;
@@ -147,7 +149,7 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
   canvas.fillRect(0, 0, Canvas::kWidth, kHeaderHeight - 1, kPanel);
   canvas.hline(0, kHeaderHeight - 1, Canvas::kWidth, kLine);
 
-  const char* mode = modeShortName(system_.mode());
+  const char* mode = options_.badge ? options_.badge : modeShortName(system_.mode());
   const int pillW = Canvas::textWidth(mode, Font::Small) + 8;
   canvas.fillRect(kMargin, 2, pillW, kHeaderHeight - 5, kAccent);
   canvas.text({kMargin, 2, pillW, kHeaderHeight - 5}, mode, kBlack, Font::Small, Align::Center);

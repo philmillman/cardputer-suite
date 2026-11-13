@@ -9,6 +9,16 @@
 
 namespace ui {
 
+// What a firmware built on the App can switch off. The defaults are the Bay Mud app's.
+struct AppOptions {
+  // The word in the header's pill. Null shows the mode's short name.
+  const char* badge = nullptr;
+  // Fn+` opens the mode menu.
+  bool modes = true;
+  // Fn+x sends all notes off.
+  bool panic = true;
+};
+
 // Holds a mode's pages and the screens pushed on top of them, routes keys, and draws
 // the header. Tab and Fn+1-9 move between pages; Back leaves a pushed screen.
 class App {
@@ -16,7 +26,7 @@ class App {
   static constexpr int kMaxPages = 9;
   static constexpr int kMaxStack = 6;
 
-  explicit App(SystemModel& system);
+  explicit App(SystemModel& system, const AppOptions& options = {});
 
   SystemModel& system() { return system_; }
   const SystemStatus& status() const { return status_; }
@@ -64,6 +74,7 @@ class App {
   void refreshStatus();
 
   SystemModel& system_;
+  AppOptions options_;
   SystemStatus status_;
   Screen* pages_[kMaxPages] = {};
   int pageCount_ = 0;

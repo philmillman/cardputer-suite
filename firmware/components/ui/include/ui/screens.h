@@ -166,4 +166,7 @@ class SystemScreen : public Screen {
 // Formats the codec volume register as decibels, or "mute".
 void formatVolume(uint8_t reg, char* out, int size);
 
+// The battery row's text and colour: percentage and volts, or why there isn't a percentage.
+void formatBattery(const SystemStatus& status, char* out, int size, uint8_t& color);
+
 }  // namespace ui

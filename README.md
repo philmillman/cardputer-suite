@@ -103,6 +103,7 @@ pio run -e app -t upload
 | `app` | The default: the firmware, with USB MIDI plus a serial port for logs |
 | `app-release` | The firmware with USB MIDI only |
 | `bringup`, `diag`, `release` | The hardware test page from `docs/bringup.md` |
+| `cards`, `cards-diag` | Workshop Cardputer, a separate firmware: see [docs/cards.md](docs/cards.md) |
 
 To flash, press Fn+b on a running board, or switch it off and hold G0 while plugging in
 USB.
@@ -118,7 +119,9 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `firmware/components/seq` | Sequencer, arps, MIDI effects, CC modulation, recording, project files |
 | `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD and battery drivers |
 | `firmware/components/ui` | Screens, widgets, splash art, key handling, settings and profiles, with no hardware |
+| `firmware/components/cards` | Workshop Cardputer: the card writer and its screens, with no hardware |
 | `firmware/main/app` | The app: start-up, engines, storage |
+| `firmware/main/cards` | Workshop Cardputer: start-up, settings, the task that writes a card |
 | `firmware/main/bringup.cpp` | The bring-up test page |
 | `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |

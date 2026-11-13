@@ -349,3 +349,88 @@ TEST(cards_uf2_error_text) {
     CHECK(std::strlen(text) <= 24);
   }
 }
+
+TEST(cards_uf2_two_files_joined) {
+  // The format lets UF2s be joined end to end, each numbered from 0.
+  const std::vector<uint8_t> low = pattern(512, 30);
+  const std::vector<uint8_t> high = pattern(768, 31);
+  const std::vector<uint8_t> file =
+      Uf2File().image(kBase, low).part().image(kBase + 8192, high).bytes();
+  Uf2Info info;
+  CHECK(check(file, info) == Uf2Error::None);
+  CHECK_EQ(info.fileBlocks, 5);
+  CHECK_EQ(info.dataBlocks, 5);
+  CHECK_EQ(info.firstAddress, kBase);
+  CHECK_EQ(info.endAddress, kBase + 8192 + 768);
+  CHECK_EQ(info.sectors, 2);
+}
+
+TEST(cards_uf2_other_chips_part_is_skipped) {
+  // A build for the RP2350 alongside ours, either side of it.
+  constexpr uint32_t kRp2350 = 0xE48BFF59;
+  const std::vector<uint8_t> ours = pattern(1024, 32);
+  const std::vector<uint8_t> theirs = pattern(1024, 33);
+  for (const bool oursFirst : {true, false}) {
+    Uf2File file;
+    if (oursFirst) {
+      file.image(kBase, ours).part(kRp2350).image(kBase, theirs);
+    } else {
+      file.part(kRp2350).image(kBase, theirs).part().image(kBase, ours);
+    }
+    const std::vector<uint8_t> bytes = file.bytes();
+    Uf2Info info;
+    CHECK(check(bytes, info) == Uf2Error::None);
+    CHECK_EQ(info.fileBlocks, 8);
+    CHECK_EQ(info.dataBlocks, 4);
+    CHECK_EQ(info.sectors, 1);
+
+    MemoryReader reader(bytes.data(), static_cast<uint32_t>(bytes.size()));
+    Uf2Sectors sectors(reader);
+    uint32_t address = 0;
+    std::vector<uint8_t> sector(kSectorBytes);
+    CHECK_EQ(sectors.next(address, sector.data()), 1);
+    CHECK_EQ(address, kBase);
+    CHECK(std::memcmp(sector.data(), ours.data(), ours.size()) == 0);
+    CHECK_EQ(sectors.next(address, sector.data()), 0);
+  }
+}
+
+TEST(cards_uf2_only_another_chips_build) {
+  const std::vector<uint8_t> file =
+      Uf2File().part(0xE48BFF59).image(kBase, pattern(1024, 34)).bytes();
+  Uf2Info info;
+  CHECK(check(file, info) == Uf2Error::NoData);
+}
+
+TEST(cards_uf2_other_family_inside_our_part_is_damage) {
+  // One block's family gone wrong must not be skipped, or the card gets a hole.
+  std::vector<uint8_t> file = Uf2File().image(kBase, pattern(1024, 35)).bytes();
+  poke32(file, 2, 28, 0xE48BFF59);
+  expectError(file, Uf2Error::Family, 2);
+  // And the other way round: ours turning up inside theirs.
+  file = Uf2File().part(0xE48BFF59).image(kBase, pattern(1024, 36)).bytes();
+  poke32(file, 3, 28, kUf2FamilyRp2040);
+  expectError(file, Uf2Error::Family, 3);
+}
+
+TEST(cards_uf2_cut_off_partway) {
+  // A download that stopped: whole blocks, but fewer than the file says.
+  std::vector<uint8_t> file = Uf2File().image(kBase, pattern(2048, 37)).bytes();
+  file.resize(5 * kUf2BlockBytes);
+  expectError(file, Uf2Error::BlockNumber, 5);
+  // The same in the second of two joined files.
+  file = Uf2File().image(kBase, pattern(512, 38)).part().image(kBase + 4096, pattern(1024, 39))
+             .bytes();
+  file.resize(4 * kUf2BlockBytes);
+  expectError(file, Uf2Error::BlockNumber, 4);
+}
+
+TEST(cards_uf2_part_that_restarts_early) {
+  // Numbering that goes back to 0 before the count was reached.
+  std::vector<uint8_t> file = Uf2File().image(kBase, pattern(1024, 40)).bytes();
+  poke32(file, 2, 20, 0);
+  expectError(file, Uf2Error::BlockNumber, 2);
+  file = Uf2File().image(kBase, pattern(1024, 41)).bytes();
+  poke32(file, 0, 24, 0);
+  expectError(file, Uf2Error::BlockNumber, 0);
+}

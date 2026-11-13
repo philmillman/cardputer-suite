@@ -84,11 +84,13 @@ void decodeStatus(const uint8_t* in, Status& out) {
 void Session::noteFailure() {
   uint8_t raw[kStatusBytes] = {};
   lastStatus_ = kUnknownError;
+  lastBusy_ = false;
   if (transport_.control(kRequestTypeIn, kRequestGetStatus, raw, kStatusBytes, kCommandTimeoutMs)) {
     Status status;
     decodeStatus(raw, status);
     // A failure the ROM calls "ok" is one it never saw, so it stays unknown.
     if (status.code != kOk) lastStatus_ = status.code;
+    lastBusy_ = status.inProgress;
   }
 }
 
@@ -116,6 +118,7 @@ bool Session::command(const uint8_t* bytes, const uint8_t* dataOut, uint8_t* dat
   }
   if (ok) {
     lastStatus_ = kOk;
+    lastBusy_ = false;
   } else {
     noteFailure();
   }
@@ -126,6 +129,7 @@ bool Session::reset() {
   const bool ok =
       transport_.control(kRequestTypeOut, kRequestInterfaceReset, nullptr, 0, kCommandTimeoutMs);
   lastStatus_ = ok ? kOk : kUnknownError;
+  lastBusy_ = false;
   return ok;
 }
 
@@ -135,10 +139,10 @@ bool Session::exitXip() {
   return command(bytes, nullptr, nullptr, 0, kCommandTimeoutMs);
 }
 
-bool Session::erase(uint32_t address, uint32_t size) {
+bool Session::erase(uint32_t address, uint32_t size, uint32_t timeoutMs) {
   uint8_t bytes[kCommandBytes];
   encodeFlashErase(token_, address, size, bytes);
-  return command(bytes, nullptr, nullptr, 0, kEraseTimeoutMs);
+  return command(bytes, nullptr, nullptr, 0, timeoutMs);
 }
 
 bool Session::write(uint32_t address, const uint8_t* data, uint32_t size) {
@@ -153,13 +157,14 @@ bool Session::read(uint32_t address, uint8_t* out, uint32_t size) {
   return command(bytes, nullptr, out, size, kCommandTimeoutMs);
 }
 
-void Session::reboot(uint32_t delayMs) {
+bool Session::reboot(uint32_t delayMs) {
   uint8_t bytes[kCommandBytes];
   encodeReboot(token_, 0, kRebootStack, delayMs, bytes);
   ++token_;
-  if (!transport_.bulkOut(bytes, kCommandBytes, kRebootTimeoutMs)) return;
+  if (!transport_.bulkOut(bytes, kCommandBytes, kRebootTimeoutMs)) return false;
   uint8_t packet[kPacketBytes];
   transport_.bulkIn(packet, kPacketBytes, kRebootTimeoutMs);
+  return true;
 }
 
 }  // namespace picoboot

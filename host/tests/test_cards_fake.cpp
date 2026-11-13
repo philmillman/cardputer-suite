@@ -156,7 +156,9 @@ TEST(cards_fake_strict_xip_refuses_erase_first) {
   CHECK_EQ(f.count(kFlashErase), 0);
 }
 
-TEST(cards_fake_strict_xip_refuses_write_after_read) {
+TEST(cards_fake_exit_xip_lasts_through_a_read) {
+  // The ROM doesn't go back to run-in-place mode after a read, so one ExitXip does for
+  // the whole conversation.
   FakeComputer f;
   Session s(f);
   CHECK(ready(s));
@@ -164,14 +166,8 @@ TEST(cards_fake_strict_xip_refuses_write_after_read) {
   uint8_t back[64];
   CHECK(s.read(kBase, back, 64));
   const std::vector<uint8_t> data(256, 0x11);
-  CHECK(!s.write(kBase, data.data(), 256));
-  CHECK(f.stalled());
-  CHECK_EQ(askStatus(f).code, kUnknownError);
-  CHECK_EQ(f.flash[0], 0xFF);
-  // After leaving again it goes through.
-  CHECK(s.reset());
-  CHECK(s.exitXip());
   CHECK(s.write(kBase, data.data(), 256));
+  CHECK(!f.stalled());
   CHECK_EQ(f.flash[0], 0x11);
 }
 
@@ -184,13 +180,53 @@ TEST(cards_fake_strict_xip_can_be_off) {
   CHECK_EQ(f.flash[0], 0xFF);
 }
 
-TEST(cards_fake_reset_enters_xip_again) {
+TEST(cards_fake_exit_xip_lasts_through_a_reset) {
   FakeComputer f;
   Session s(f);
   CHECK(ready(s));
   CHECK(s.reset());
+  CHECK(s.erase(kBase, 4096));
+  CHECK(!f.stalled());
+}
+
+TEST(cards_fake_erase_hangs_on_an_empty_slot) {
+  FakeComputer f(0);
+  f.eraseHangs = true;
+  Session s(f);
+  CHECK(ready(s));
+  CHECK(!s.erase(kBase, 4096, kFirstEraseTimeoutMs));
+  // The ROM is still there and says it's still at it.
+  CHECK(s.lastBusy());
+  CHECK(askStatus(f).inProgress);
+  // Nothing else gets through until a reset.
+  CHECK(!s.exitXip());
+  CHECK(s.reset());
+  CHECK(!s.lastBusy());
+  CHECK(s.exitXip());
+  CHECK(!askStatus(f).inProgress);
+}
+
+TEST(cards_fake_a_refusal_is_not_busy) {
+  FakeComputer f;
+  f.refuseCommand = 1;
+  f.refuseCode = kInvalidAddress;
+  Session s(f);
+  CHECK(ready(s));
   CHECK(!s.erase(kBase, 4096));
-  CHECK(f.stalled());
+  CHECK(!s.lastBusy());
+  CHECK_EQ(s.lastStatus(), kInvalidAddress);
+}
+
+TEST(cards_fake_reboot_says_whether_it_went_out) {
+  FakeComputer f;
+  Session s(f);
+  CHECK(ready(s));
+  CHECK(s.reboot());
+  CHECK(f.rebooted);
+  FakeComputer gone;
+  gone.unplugAfterCalls = 0;
+  Session t(gone);
+  CHECK(!t.reboot());
 }
 
 TEST(cards_fake_bad_magic) {

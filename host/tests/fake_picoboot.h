@@ -21,10 +21,16 @@ class FakeComputer : public cards::Transport {
 
   // What a read gives with no card in the slot.
   uint8_t emptySlotByte = 0xFF;
-  // With this on, an erase or write is refused while the flash is still in run-in-place
-  // mode. Whether the real ROM minds isn't known, so the host is held to always leaving
-  // that mode first, which is right either way.
+  // With this on, an erase or write is refused until an ExitXip has come. The real ROM
+  // doesn't refuse, it just writes nothing useful, so this is the fake being stricter to
+  // prove the host always sends it. Once is enough: the ROM never goes back by itself,
+  // not on a read and not on an interface reset (pico-bootrom-rp2040, async_task.c).
   bool strictXip = true;
+  // With no card and this on, an erase never finishes: the ROM waits on the card's busy
+  // flag, which an empty slot can hold high for ever (program_flash_generic.c,
+  // flash_wait_ready). Its answer never comes, Get Status says the command is still
+  // running, and only an interface reset gets the ROM back.
+  bool eraseHangs = false;
 
   // Faults to inject. Each is off at -1 / 0.
   int unplugAfterCalls = -1;  // after this many calls succeed, every call fails
@@ -58,10 +64,10 @@ class FakeComputer : public cards::Transport {
     namespace pb = cards::picoboot;
     if (requestType == pb::kRequestTypeOut && request == pb::kRequestInterfaceReset &&
         length == 0) {
-      // A reset forgets any half-done command and puts the flash back in run-in-place mode.
+      // A reset forgets any half-done command, including an erase that's stuck waiting.
       stalled_ = false;
+      busy_ = false;
       phase_ = Phase::Idle;
-      inXip_ = true;
       ++resets;
       return true;
     }
@@ -71,14 +77,14 @@ class FakeComputer : public cards::Transport {
       put32(data, statusToken_);
       put32(data + 4, statusCode_);
       data[8] = statusCommand_;
-      data[9] = 0;  // Nothing here takes time, so a command is never still running.
+      data[9] = busy_ ? 1 : 0;  // Only a hung erase is ever still running.
       return true;
     }
     return false;
   }
 
   bool bulkOut(const uint8_t* data, int length, uint32_t /*timeoutMs*/) override {
-    if (!present() || stalled_) return false;
+    if (!present() || stalled_ || busy_) return false;
     if (length < 0) return protocolError(cards::picoboot::kUnknownError);
     switch (phase_) {
       case Phase::Idle:
@@ -100,7 +106,6 @@ class FakeComputer : public cards::Transport {
       case Phase::Ack:
         // Only a Read is acknowledged from our side, with exactly one byte.
         if (command_ == cards::picoboot::kRead && length == 1) {
-          inXip_ = true;  // The ROM's read leaves the flash mapped again.
           finishCommand();
           return true;
         }
@@ -112,7 +117,7 @@ class FakeComputer : public cards::Transport {
   }
 
   int bulkIn(uint8_t* out, int capacity, uint32_t /*timeoutMs*/) override {
-    if (!present() || stalled_) return -1;
+    if (!present() || stalled_ || busy_) return -1;
     switch (phase_) {
       case Phase::DataIn: {
         if (capacity <= 0 || capacity % cards::picoboot::kPacketBytes != 0) {
@@ -129,6 +134,11 @@ class FakeComputer : public cards::Transport {
       case Phase::Ack:
         // The empty packet that acknowledges every command that isn't a Read.
         if (command_ == cards::picoboot::kRead) break;
+        if (command_ == cards::picoboot::kFlashErase && flash.empty() && eraseHangs) {
+          busy_ = true;
+          statusCode_ = cards::picoboot::kOk;
+          return -1;
+        }
         finishCommand();
         // A rebooting device that answers does so once, then it is gone.
         if (command_ == cards::picoboot::kReboot) gone_ = true;
@@ -269,6 +279,7 @@ class FakeComputer : public cards::Transport {
   Phase phase_ = Phase::Idle;
   bool stalled_ = false;
   bool inXip_ = true;
+  bool busy_ = false;  // An erase that will never finish.
   bool gone_ = false;  // Rebooted away.
   int commandsSeen_ = 0;
 

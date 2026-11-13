@@ -32,6 +32,7 @@ struct SystemStatus {
 
   uint32_t freeHeap = 0;
   uint32_t minFreeHeap = 0;
+  uint32_t largestFreeBlock = 0;  // 0 when the board doesn't report it
   int stackAudio = -1;  // least free stack seen, in bytes; -1 means no such task
   int stackSequencer = -1;
   int stackUi = -1;

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "cards/screens.h"
+#include "fake_cards.h"
 #include "fake_seq.h"
 #include "fake_synth.h"
 #include "fake_system.h"
@@ -407,6 +409,183 @@ std::vector<Scenario> scenarios() {
   return list;
 }
 
+// ---- Workshop Cardputer ----
+
+// The pages that firmware has. Mirrors what its main puts in the App.
+struct CardsPages {
+  FakeCards model;
+  cards::WriteScreen write{model};
+  cards::FilesScreen files{model, write};
+  cards::ComputerScreen computer{model};
+  cards::SystemPage system;
+};
+
+struct CardsScenario {
+  const char* name;
+  const char* keys;
+  std::function<void(FakeCards&, FakeSystem&)> setUp;
+  // After the keys, before the frame: moves a job along or changes the link.
+  std::function<void(FakeCards&)> after;
+};
+
+// Makes the fake system look like the board in host mode with the cable's state.
+void syncCardsSystem(const FakeCards& cards, FakeSystem& system) {
+  const cards::LinkStatus link = cards.link();
+  system.s.usbRole = ui::UsbRole::Host;
+  system.s.usbMounted = false;
+  system.s.hostAttached = link.link != cards::Link::None;
+  system.s.hostMidi = link.link == cards::Link::BootRom;
+  system.s.vid = link.vid;
+  system.s.pid = link.pid;
+}
+
+void fillFiles(FakeCards& c) {
+  c.addFile("Chord Blimey.uf2", 262144);
+  c.addFile("Goldfish.uf2", 311296);
+  c.addFile("Reverb+.uf2", 524288);
+  c.addFile("Simple MIDI.uf2", 262144);
+  c.addFile("Turing Machine.uf2", 1572864);
+  c.addFile("Utility Pair - 2024 revision, with the long name.uf2", 4096000);
+  c.addFile("Sample Slicer.uf2", 16777216);
+}
+
+cards::WriteResult failure(cards::WriteError error) {
+  cards::WriteResult r;
+  r.error = error;
+  return r;
+}
+
+std::vector<CardsScenario> cardsScenarios() {
+  std::vector<CardsScenario> list;
+  const char* kAsk = "enter enter";
+  auto add = [&](const char* name, const char* keys,
+                 std::function<void(FakeCards&, FakeSystem&)> setUp,
+                 std::function<void(FakeCards&)> after = nullptr) {
+    list.push_back({name, keys, std::move(setUp), std::move(after)});
+  };
+  auto files = [](FakeCards& c, FakeSystem&) { fillFiles(c); };
+  auto computer = [](cards::Link link) {
+    return [link](FakeCards& c, FakeSystem&) {
+      fillFiles(c);
+      c.setLink(link, link == cards::Link::Other ? 0x16C0 : 0x2E8A,
+                link == cards::Link::Other ? 0x0489 : 0x0003);
+    };
+  };
+  const auto none = computer(cards::Link::None);
+  const auto other = computer(cards::Link::Other);
+  const auto boot = computer(cards::Link::BootRom);
+  // Enter on the first file, then Yes in the dialog.
+  const char* kStart = "enter enter right enter";
+  auto fail = [&](const char* name, cards::WriteResult result) {
+    add(name, kStart, boot, [result](FakeCards& c) { c.finish(result); });
+  };
+
+  add("cards_files", "down down", files);
+  add("cards_files_empty", "", [](FakeCards&, FakeSystem&) {});
+  add("cards_files_no_sd", "", [](FakeCards& c, FakeSystem&) { c.sd = false; });
+  add("cards_files_many", "down down down down down down down down down down down down down",
+      [](FakeCards& c, FakeSystem&) {
+        for (int i = 0; i < 40; ++i) {
+          char name[32];
+          std::snprintf(name, sizeof(name), "Card number %02d.uf2", i);
+          c.addFile(name, 262144u + static_cast<uint32_t>(i) * 40960u);
+        }
+      });
+  add("cards_files_looked_again", "r", files);
+  add("cards_write_connect", "enter", none);
+  add("cards_write_other_device", "enter", other);
+  add("cards_write_insert", "enter", boot);
+  add("cards_write_ask", kAsk, boot);
+  add("cards_write_checking", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Checking, 100, 1000);
+  });
+  add("cards_write_writing", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Writing, 40, 100);
+  });
+  add("cards_write_verifying", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Verifying, 80, 100);
+  });
+  add("cards_write_restarting", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Restarting, 0, 0);
+  });
+  add("cards_write_done", kStart, boot, [](FakeCards& c) { c.finish({}); });
+  fail("cards_write_failed_nocard", failure(cards::WriteError::NoCard));
+  {
+    cards::WriteResult r = failure(cards::WriteError::TooSmall);
+    r.cardBytes = 2u << 20;
+    fail("cards_write_failed_small", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::Link);
+    r.deviceStatus = 99;
+    r.address = 0x1000A000;
+    fail("cards_write_failed_link", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::File);
+    r.fileError = cards::Uf2Error::Family;
+    fail("cards_write_failed_file", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::Mismatch);
+    r.address = 0x1000A011;
+    fail("cards_write_failed_mismatch", r);
+  }
+  add("cards_computer_none", "tab", none);
+  add("cards_computer_other", "tab", other);
+  add("cards_computer_ready", "tab", boot);
+  add("cards_computer_restart_ask", "tab down enter", boot);
+  add("cards_help", "tab enter", none);
+  add("cards_system", "tab tab", [](FakeCards& c, FakeSystem& f) {
+    fillFiles(c);
+    f.s.largestFreeBlock = 96 * 1024;
+    f.s.freeHeap = 212 * 1024;
+    f.s.minFreeHeap = 180 * 1024;
+  });
+  return list;
+}
+
+int renderCards(const std::string& outDir, int scale) {
+  int failures = 0;
+  for (const CardsScenario& scenario : cardsScenarios()) {
+    FakeSystem system;
+    system.s.audioRunning = false;
+    system.s.largestFreeBlock = 96 * 1024;
+    system.s.freeHeap = 212 * 1024;
+    system.s.minFreeHeap = 180 * 1024;
+    static ui::Canvas canvas;
+    CardsPages pages;
+    if (scenario.setUp) scenario.setUp(pages.model, system);
+    syncCardsSystem(pages.model, system);
+    ui::App app(system, {cards::kBadge, false, false});
+    app.addPage(&pages.files);
+    app.addPage(&pages.computer);
+    app.addPage(&pages.system);
+    uint32_t now = 1000;
+    app.tick(now);
+    for (const ui::RawKey& key : parseKeys(scenario.keys)) {
+      app.handleKey(key);
+      now += 50;
+      app.tick(now);
+    }
+    if (scenario.after) scenario.after(pages.model);
+    syncCardsSystem(pages.model, system);
+    for (int i = 0; i < 3; ++i) {
+      now += 50;
+      app.tick(now);
+    }
+    app.draw(canvas);
+    const std::string path = outDir + "/" + scenario.name + ".png";
+    if (!save(canvas, path, scale)) {
+      std::fprintf(stderr, "couldn't write %s\n", path.c_str());
+      ++failures;
+    } else {
+      std::printf("%s\n", path.c_str());
+    }
+  }
+  return failures;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -469,5 +648,6 @@ int main(int argc, char** argv) {
       std::printf("%s\n", path.c_str());
     }
   }
+  failures += renderCards(outDir, scale);
   return failures ? 1 : 0;
 }

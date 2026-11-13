@@ -32,14 +32,19 @@ struct WriteResult {
   uint32_t address = 0;       // where it went wrong, when that means something
   uint32_t deviceStatus = 0;  // picoboot::StatusCode, for Link
   uint32_t cardBytes = 0;     // for TooSmall: the size the card turned out to be
+  // An erase was sent, so on a failure the card may be part written and won't run.
+  bool cardTouched = false;
+  // The Computer was told to start the card. False on success means it needs its reset
+  // button pressed.
+  bool restarted = false;
   bool ok() const { return error == WriteError::None; }
 };
 
 // Two lines' worth at most: "No card in the slot".
 const char* writeErrorText(WriteError error);
 
-// Told how far the write has got. `done` of `total` is in sectors for Writing and
-// Verifying, and blocks for Checking.
+// Told how far the write has got. For Writing and Verifying, `done` of `total` is 4KB
+// sectors from the firmware's first to its last, counting any it skips.
 class WriteObserver {
  public:
   virtual ~WriteObserver() = default;
@@ -50,14 +55,19 @@ class WriteObserver {
 //
 //   1. Check the whole file (uf2Check). Nothing is sent before it passes.
 //   2. Reset the interface and take the flash out of run-in-place mode.
-//   3. For each 4KB sector the file has, in order: erase ahead in 64KB runs (never past
-//      the file's last sector, never a run the file skips entirely), then write it.
-//   4. Straight after the first sector, read it back. If it isn't there, there's no card.
-//   5. If the firmware reaches past 2MB, 4MB or 8MB, read the first sector's twin that
-//      far along. A small card wraps round, so finding the first sector there means the
-//      card is that size, and too small.
-//   6. Read every sector back and compare.
-//   7. Restart the Computer.
+//   3. Erase one sector, with a short wait. With nothing in the slot the ROM can wait on
+//      the missing card for ever, and that shows here before anything else is tried.
+//   4. For each 4KB sector the file has, in order: erase ahead, 64KB at a time, then
+//      write it. Everything from the firmware's first sector to its last is erased,
+//      including what it skips, as the Workshop Computer site's flasher does, and
+//      nothing past its last sector is.
+//   5. Straight after the first sector that isn't blank, read it back. If nothing came
+//      back, there's no card.
+//   6. If the firmware reaches past 2MB, 4MB or 8MB, look at that sector's twin that far
+//      along, before and after writing it. A small card wraps round, so the twin turning
+//      into the sector means the card is that size, and too small.
+//   7. Read every sector back and compare.
+//   8. Restart the Computer.
 //
 // Holds two sectors and nothing else, so a 16MB firmware costs the same RAM as a small
 // one.
@@ -75,7 +85,7 @@ class CardWriter {
 
  private:
   void report(WritePhase phase, uint32_t done, uint32_t total);
-  WriteResult linkFailure(uint32_t address);
+  WriteResult work(bool restart);
 
   picoboot::Session session_;
   Reader& file_;

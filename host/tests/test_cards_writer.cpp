@@ -1,5 +1,6 @@
 // CardWriter against a pretend Computer: what ends up on the card, what it refuses to
 // start, and how each kind of failure is told apart.
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -70,9 +71,12 @@ TEST(cards_writer_small_firmware_lands_and_restarts) {
   CHECK(computer.rebooted);
   CHECK_EQ(computer.rebootDelayMs, 500);
   CHECK_EQ(computer.count(picoboot::kWrite), 5);
-  CHECK_EQ(computer.count(picoboot::kFlashErase), 1);
+  // One sector first, to find out whether there's a card, then the rest.
+  CHECK_EQ(computer.count(picoboot::kFlashErase), 2);
   // Once before writing and once before reading it all back.
   CHECK_EQ(computer.resets, 2);
+  CHECK(result.restarted);
+  CHECK(result.cardTouched);
 }
 
 TEST(cards_writer_leaves_the_card_alone_past_the_firmware) {
@@ -98,8 +102,11 @@ TEST(cards_writer_erases_in_64k_runs) {
   const std::vector<uint8_t> image = uf2test::pattern(200 * 1024, 4);
   CHECK(writeFile(computer, uf2At(kFlashBase, image)).ok());
   CHECK(flashHas(computer, 0, image));
-  // 64 + 64 + 64 + 8.
-  CHECK_EQ(computer.count(picoboot::kFlashErase), 4);
+  // 4 + 60, then 64 + 64 + 8.
+  CHECK_EQ(computer.count(picoboot::kFlashErase), 5);
+  for (const auto& op : computer.log) {
+    if (op.command == picoboot::kFlashErase) CHECK(op.size <= 65536);
+  }
   CHECK_EQ(computer.count(picoboot::kWrite), 50);
   uint32_t erased = 0;
   for (const auto& op : computer.log) {
@@ -108,7 +115,7 @@ TEST(cards_writer_erases_in_64k_runs) {
   CHECK_EQ(erased, 200 * 1024);
 }
 
-TEST(cards_writer_skips_runs_the_firmware_skips) {
+TEST(cards_writer_erases_what_the_firmware_skips) {
   faketest::FakeComputer computer;
   const std::vector<uint8_t> low = uf2test::pattern(4096, 5);
   const std::vector<uint8_t> high = uf2test::pattern(8192, 6);
@@ -117,13 +124,11 @@ TEST(cards_writer_skips_runs_the_firmware_skips) {
   CHECK(writeFile(computer, file).ok());
   CHECK(flashHas(computer, 0, low));
   CHECK(flashHas(computer, 300 * 1024, high));
-  // The first run is erased whole, since the firmware goes on past it. The runs with
-  // nothing in them aren't touched.
-  CHECK(flashIs(computer, 4096, 65536, 0xFF));
-  CHECK(flashIs(computer, 65536, 256 * 1024, 0x00));
-  // The run holding the second piece is erased from its start to the firmware's end.
-  CHECK(flashIs(computer, 256 * 1024, 300 * 1024, 0xFF));
-  CHECK(flashIs(computer, 300 * 1024 + 8192, 320 * 1024, 0x00));
+  // Everything between the two pieces is erased, as the Workshop Computer site's flasher
+  // leaves it, so a firmware that expects blank space there finds it.
+  CHECK(flashIs(computer, 4096, 300 * 1024, 0xFF));
+  // And nothing past the firmware's last sector.
+  CHECK(flashIs(computer, 300 * 1024 + 8192, computer.cardBytes(), 0x00));
 }
 
 TEST(cards_writer_firmware_that_starts_partway_in) {
@@ -145,6 +150,7 @@ TEST(cards_writer_bad_file_sends_nothing) {
   CHECK(result.fileError == Uf2Error::Family);
   CHECK_EQ(computer.calls, 0);
   CHECK(!computer.rebooted);
+  CHECK(!result.cardTouched);
 }
 
 TEST(cards_writer_empty_slot_is_caught_after_one_sector) {
@@ -233,7 +239,7 @@ TEST(cards_writer_cable_pulled_partway) {
 
 TEST(cards_writer_reports_what_the_rom_refused) {
   faketest::FakeComputer computer;
-  computer.refuseCommand = 2;  // exit, erase, then the first write
+  computer.refuseCommand = 3;  // exit, two erases, then the first write
   computer.refuseCode = picoboot::kInvalidAddress;
   const WriteResult result = writeFile(computer, uf2At(kFlashBase, uf2test::pattern(8192, 16)));
   CHECK(result.error == WriteError::Link);
@@ -308,4 +314,167 @@ TEST(cards_writer_error_text_fits_a_toast) {
     CHECK(length > 0);
     CHECK(length <= 39);
   }
+}
+
+namespace {
+
+// A file that reads fine the first time through and fails partway the second, like an SD
+// card pulled out once the write has begun.
+class FailsLater : public Reader {
+ public:
+  FailsLater(const std::vector<uint8_t>& data, int goodRewinds, uint32_t failAt)
+      : inner_(data.data(), static_cast<uint32_t>(data.size())),
+        goodRewinds_(goodRewinds),
+        failAt_(failAt) {}
+  uint32_t size() const override { return inner_.size(); }
+  bool seek(uint32_t offset) override {
+    if (offset == 0) ++rewinds_;
+    position_ = offset;
+    return inner_.seek(offset);
+  }
+  int read(uint8_t* out, int length) override {
+    if (rewinds_ > goodRewinds_ && position_ >= failAt_) return -1;
+    const int got = inner_.read(out, length);
+    if (got > 0) position_ += static_cast<uint32_t>(got);
+    return got;
+  }
+
+ private:
+  MemoryReader inner_;
+  int goodRewinds_;
+  uint32_t failAt_;
+  int rewinds_ = 0;
+  uint32_t position_ = 0;
+};
+
+}  // namespace
+
+TEST(cards_writer_empty_slot_that_hangs_the_rom) {
+  faketest::FakeComputer computer(0);
+  computer.eraseHangs = true;
+  const WriteResult result = writeFile(computer, uf2At(kFlashBase, uf2test::pattern(40960, 22)));
+  CHECK(result.error == WriteError::NoCard);
+  // Only the one-sector erase was tried, and nothing was written.
+  CHECK_EQ(computer.count(picoboot::kFlashErase), 1);
+  CHECK_EQ(computer.log.back().size, 4096);
+  CHECK_EQ(computer.count(picoboot::kWrite), 0);
+  // A reset afterwards, so the ROM isn't left waiting on a card that isn't there.
+  CHECK_EQ(computer.resets, 2);
+  CHECK(!computer.rebooted);
+}
+
+TEST(cards_writer_a_refused_first_erase_is_not_an_empty_slot) {
+  faketest::FakeComputer computer;
+  computer.refuseCommand = 1;
+  computer.refuseCode = picoboot::kInvalidAddress;
+  const WriteResult result = writeFile(computer, uf2At(kFlashBase, uf2test::pattern(8192, 23)));
+  CHECK(result.error == WriteError::Link);
+  CHECK_EQ(result.deviceStatus, picoboot::kInvalidAddress);
+}
+
+TEST(cards_writer_file_lost_partway_says_the_card_was_touched) {
+  const std::vector<uint8_t> file = uf2At(kFlashBase, uf2test::pattern(64 * 1024, 24));
+  {
+    // Lost during the write pass: some of the card is erased and written.
+    faketest::FakeComputer computer;
+    FailsLater reader(file, 1, 20 * 512);
+    CardWriter writer(computer, reader);
+    const WriteResult result = writer.run();
+    CHECK(result.error == WriteError::File);
+    CHECK(result.fileError == Uf2Error::Read);
+    CHECK(result.cardTouched);
+    CHECK(computer.count(picoboot::kWrite) > 0);
+    CHECK(!computer.rebooted);
+  }
+  {
+    // Lost during the first read through: nothing has been sent.
+    faketest::FakeComputer computer;
+    FailsLater reader(file, 0, 20 * 512);
+    CardWriter writer(computer, reader);
+    const WriteResult result = writer.run();
+    CHECK(result.error == WriteError::File);
+    CHECK(!result.cardTouched);
+    CHECK_EQ(computer.calls, 0);
+  }
+}
+
+TEST(cards_writer_blank_first_sector_on_a_big_card) {
+  // A firmware over 2MB that starts with a blank sector, on a 16MB card that is blank
+  // 2MB along. The blank sector showing up there says nothing about the card's size.
+  std::vector<uint8_t> image = uf2test::pattern(2 * kMb + 8192, 25);
+  std::fill(image.begin(), image.begin() + 4096, 0xFF);
+  faketest::FakeComputer computer(16 * kMb);
+  std::fill(computer.flash.begin(), computer.flash.end(), 0xFF);
+  const WriteResult result = writeFile(computer, uf2At(kFlashBase, image));
+  CHECK(result.ok());
+  CHECK(flashHas(computer, 0, image));
+}
+
+TEST(cards_writer_blank_first_sector_on_a_small_card) {
+  // The same firmware on a 2MB card is still caught, from the first sector that isn't
+  // blank.
+  std::vector<uint8_t> image = uf2test::pattern(2 * kMb + 8192, 26);
+  std::fill(image.begin(), image.begin() + 4096, 0xFF);
+  faketest::FakeComputer computer(2 * kMb);
+  const WriteResult result = writeFile(computer, uf2At(kFlashBase, image));
+  CHECK(result.error == WriteError::TooSmall);
+  CHECK_EQ(result.cardBytes, 2 * kMb);
+  CHECK_EQ(computer.count(picoboot::kWrite), 2);
+}
+
+TEST(cards_writer_blank_first_sector_and_an_empty_slot) {
+  // An empty slot reading 0xFF looks exactly like a blank sector that took. The first
+  // sector with something in it gives it away, before the rest is written.
+  std::vector<uint8_t> image = uf2test::pattern(40960, 27);
+  std::fill(image.begin(), image.begin() + 4096, 0xFF);
+  faketest::FakeComputer computer(0);
+  const WriteResult result = writeFile(computer, uf2At(kFlashBase, image));
+  CHECK(result.error == WriteError::NoCard);
+  CHECK_EQ(computer.count(picoboot::kWrite), 2);
+}
+
+TEST(cards_writer_rewriting_the_same_big_firmware) {
+  // The card already holds this firmware, twin sectors and all. Nothing about that
+  // should look like a small card.
+  const std::vector<uint8_t> file = uf2At(kFlashBase, uf2test::pattern(2 * kMb + 8192, 28));
+  faketest::FakeComputer computer(16 * kMb);
+  CHECK(writeFile(computer, file).ok());
+  faketest::FakeComputer again(16 * kMb);
+  again.flash = computer.flash;
+  CHECK(writeFile(again, file).ok());
+}
+
+TEST(cards_writer_says_when_the_restart_never_went_out) {
+  // Everything verified, then the cable came out before the restart was sent.
+  const std::vector<uint8_t> file = uf2At(kFlashBase, uf2test::pattern(4096, 29));
+  int needed = 0;
+  {
+    faketest::FakeComputer computer;
+    CHECK(writeFile(computer, file, nullptr, false).ok());
+    needed = computer.calls;
+  }
+  faketest::FakeComputer computer;
+  computer.unplugAfterCalls = needed;
+  const WriteResult result = writeFile(computer, file);
+  CHECK(result.ok());
+  CHECK(!result.restarted);
+  CHECK(!computer.rebooted);
+}
+
+TEST(cards_writer_progress_counts_what_it_skips) {
+  faketest::FakeComputer computer;
+  Recorder recorder;
+  const std::vector<uint8_t> file = uf2test::Uf2File()
+                                        .image(kFlashBase, uf2test::pattern(4096, 30))
+                                        .image(kFlashBase + 200 * 1024, uf2test::pattern(4096, 31))
+                                        .bytes();
+  CHECK(writeFile(computer, file, &recorder).ok());
+  uint32_t last = 0;
+  for (const Seen& s : recorder.seen) {
+    if (s.phase != WritePhase::Writing) continue;
+    CHECK_EQ(s.total, 51);  // 204KB of sectors, first to last
+    CHECK(s.done >= last);
+    last = s.done;
+  }
+  CHECK_EQ(last, 51);
 }

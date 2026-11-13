@@ -39,6 +39,35 @@ void formatVolume(uint8_t reg, char* out, int size) {
                 (halfDb % 2) ? 5 : 0);
 }
 
+void formatBattery(const SystemStatus& status, char* out, int size, uint8_t& color) {
+  const int volts = status.batteryMv / 1000;
+  const int centivolts = (status.batteryMv % 1000) / 10;
+  switch (status.batteryState) {
+    case BatteryState::OnBattery:
+      std::snprintf(out, static_cast<size_t>(size), "%d%%  %d.%02dV", status.batteryPercent,
+                    volts, centivolts);
+      color = batteryColor(status.batteryPercent);
+      break;
+    case BatteryState::Charging:
+      // The charge current lifts the voltage, so no percentage.
+      std::snprintf(out, static_cast<size_t>(size), "charging  %d.%02dV", volts,
+                    centivolts);
+      color = kWarn;
+      break;
+    case BatteryState::SwitchedOff:
+      // On USB with the battery disconnected, so the voltage is USB's, not the battery's.
+      // It only charges with the switch on.
+      std::snprintf(out, static_cast<size_t>(size), "switched off  %d.%02dV", volts,
+                    centivolts);
+      color = kInfo;
+      break;
+    default:
+      copyText(out, static_cast<size_t>(size), "-");
+      color = kTextDim;
+      break;
+  }
+}
+
 // ---- Splash ----
 
 void SplashScreen::setStatus(const char* text) { copyText(status_, sizeof(status_), text); }
@@ -388,32 +417,7 @@ void SystemScreen::build(App& app, ListRow* rows) {
   ListRow& battery = rows[kBattery];
   battery.label = "Battery";
   battery.info = true;
-  const int volts = s.batteryMv / 1000;
-  const int centivolts = (s.batteryMv % 1000) / 10;
-  switch (s.batteryState) {
-    case BatteryState::OnBattery:
-      std::snprintf(battery.value, sizeof(battery.value), "%d%%  %d.%02dV", s.batteryPercent,
-                    volts, centivolts);
-      battery.valueColor = batteryColor(s.batteryPercent);
-      break;
-    case BatteryState::Charging:
-      // The charge current lifts the voltage, so no percentage.
-      std::snprintf(battery.value, sizeof(battery.value), "charging  %d.%02dV", volts,
-                    centivolts);
-      battery.valueColor = kWarn;
-      break;
-    case BatteryState::SwitchedOff:
-      // On USB with the battery disconnected, so the voltage is USB's, not the battery's.
-      // It only charges with the switch on.
-      std::snprintf(battery.value, sizeof(battery.value), "switched off  %d.%02dV", volts,
-                    centivolts);
-      battery.valueColor = kInfo;
-      break;
-    default:
-      copyText(battery.value, sizeof(battery.value), "-");
-      battery.valueColor = kTextDim;
-      break;
-  }
+  formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
 
   ListRow& version = rows[kVersion];
   version.label = "Firmware";
