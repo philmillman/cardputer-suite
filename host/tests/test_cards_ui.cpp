@@ -784,7 +784,7 @@ TEST(cards_ui_pages_are_cards_files_computer_system) {
   Rig r(true);
   CHECK_EQ(r.app.page(), 0);
   CHECK(r.app.top() == &r.catalogue);
-  CHECK(std::strcmp(r.catalogue.title(), "Cards") == 0);
+  CHECK(std::strncmp(r.catalogue.title(), "All cards", 9) == 0);
   r.keys("tab");
   CHECK(r.app.top() == &r.files);
   r.keys("tab");
@@ -1070,14 +1070,27 @@ TEST(cards_ui_cards_filter_space_cycles_three_views_with_titles) {
   Rig r(true);
   r.fillCatalogue();
   r.draw();
+  // Each title says what's showing and how many, which is what tells "all" from "not on
+  // the SD card" when only a few cards have been fetched.
+  const auto titled = [&](const char* name) {
+    char want[24];
+    std::snprintf(want, sizeof(want), "%s %d", name, r.catalogue.rows());
+    return std::strcmp(r.catalogue.title(), want) == 0;
+  };
   CHECK(r.catalogue.view() == CardsScreen::View::All);
-  CHECK(std::strcmp(r.catalogue.title(), "Cards") == 0);
+  CHECK(titled("All cards"));
+  const int all = r.catalogue.rows();
   r.keys("space");
   CHECK(r.catalogue.view() == CardsScreen::View::OnSd);
-  CHECK(std::strcmp(r.catalogue.title(), "On the SD card") == 0);
+  CHECK(titled("On SD card"));
+  const int onSd = r.catalogue.rows();
   r.keys("space");
   CHECK(r.catalogue.view() == CardsScreen::View::ToFetch);
-  CHECK(std::strcmp(r.catalogue.title(), "To fetch") == 0);
+  CHECK(titled("Not on SD"));
+  const int toFetch = r.catalogue.rows();
+  CHECK(onSd > 0);
+  CHECK(toFetch > 0);
+  CHECK(onSd + toFetch <= all);
   r.keys("space");
   CHECK(r.catalogue.view() == CardsScreen::View::All);
   // Every title is drawn whole: the header clips at 15 characters beside the page dots.
