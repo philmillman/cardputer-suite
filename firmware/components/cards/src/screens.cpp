@@ -1,6 +1,7 @@
 #include "cards/screens.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -123,6 +124,57 @@ int directionOf(const ui::KeyAction& key) {
   }
 }
 
+// Walks `text` a line at a time: lines of at most `maxChars` characters, broken at spaces
+// (or inside a word that is too long), and at every '\n'. Starts at `p`; on true, the line
+// is [start, start + length) and `p` is where the next one begins. Nothing is copied.
+bool nextLine(const char*& p, int maxChars, const char*& start, int& length) {
+  if (!p || *p == '\0') return false;
+  const char* end = p;
+  while (*end && *end != '\n') ++end;
+  start = p;
+  int n = static_cast<int>(end - p);
+  if (n <= maxChars) {
+    length = n;
+    p = *end == '\n' ? end + 1 : end;
+  } else {
+    int cut = maxChars;
+    while (cut > 0 && p[cut] != ' ') --cut;
+    if (cut == 0) cut = maxChars;
+    length = cut;
+    p += cut;
+    while (*p == ' ') ++p;
+  }
+  while (length > 0 && start[length - 1] == ' ') --length;
+  return true;
+}
+
+int countLines(const char* text, int maxChars) {
+  int n = 0;
+  const char* start;
+  int length;
+  while (nextLine(text, maxChars, start, length)) ++n;
+  return n;
+}
+
+// Centred in the body, in the large size when it fits and the small one when not.
+void centered(Canvas& canvas, const Rect& body, int y, const char* text, uint8_t color) {
+  const bool big = Canvas::textWidth(text, Font::Medium) <= body.w - 2 * ui::kMargin;
+  const Font font = big ? Font::Medium : Font::Small;
+  canvas.text({body.x, y, body.w, Canvas::lineHeight(font)}, text, color, font, Align::Center);
+}
+
+// A scroll mark down the right edge of `area`, `visible` rows of `rowHeight` of `count`.
+void scrollMark(Canvas& canvas, const Rect& area, int visible, int rowHeight, int count,
+                int scroll) {
+  const int trackH = visible * rowHeight - 2;
+  const int thumbH = std::max(6, trackH * visible / std::max(1, count));
+  const int thumbY = area.y + (trackH - thumbH) * scroll / std::max(1, count - visible);
+  canvas.vline(area.right() - 1, area.y, trackH, ui::kPanelHi);
+  canvas.fillRect(area.right() - 2, thumbY, 2, thumbH, ui::kTextDim);
+}
+
+constexpr int kHintHeight = 10;
+
 }  // namespace
 
 int drawWrapped(ui::Canvas& canvas, const ui::Rect& area, const char* text, uint8_t color) {
@@ -152,8 +204,10 @@ void formatBytes(uint32_t bytes, char* out, int size) {
 
 // ---- Write ----
 
-void WriteScreen::begin(const WriteSource& source, const char* name, uint32_t bytes) {
+void WriteScreen::begin(const WriteSource& source, const char* name, uint32_t bytes,
+                        bool bigCard) {
   source_ = source;
+  bigCard_ = bigCard;
   copyText(name_, sizeof(name_), name);
   bytes_ = bytes;
   step_ = model_.link().link == Link::BootRom ? Step::Insert : Step::Connect;
@@ -258,11 +312,16 @@ void WriteScreen::drawInsert(ui::Canvas& canvas, const ui::Rect& body) {
   int y = headline(canvas, body.y + 4, "Computer found", ui::kGood);
   line(canvas, ui::kMargin, y + 4, "Put the card in the slot now.", ui::kText);
   line(canvas, ui::kMargin, y + 16, "Don't press reset.", ui::kText);
+  int infoY = y + 36;
+  if (bigCard_) {
+    line(canvas, ui::kMargin, y + 28, "This firmware needs a 16MB card", ui::kWarn);
+    infoY += 8;
+  }
   char size[8];
   formatBytes(bytes_, size, sizeof(size));
   char info[56];
   std::snprintf(info, sizeof(info), "%s  %s", name_, size);
-  line(canvas, ui::kMargin, y + 36, info, ui::kTextDim);
+  line(canvas, ui::kMargin, infoY, info, ui::kTextDim);
   line(canvas, ui::kMargin, body.bottom() - 12, "Enter: write   `: cancel", ui::kTextDim);
 }
 
@@ -361,6 +420,398 @@ void WriteScreen::drawFailed(ui::Canvas& canvas, const ui::Rect& body) {
     case WriteError::None: break;
   }
   line(canvas, ui::kMargin, body.bottom() - 12, "Enter: try again   `: leave", ui::kTextDim);
+}
+
+// ---- About ----
+
+namespace {
+constexpr int kAboutChars = 37;  // 226 px: the body less its margins and the scroll mark
+constexpr int kAboutTop = 14;    // under the heading, from the top of the body
+}  // namespace
+
+void AboutScreen::begin(const char* title, const char* text) {
+  heading_ = title ? title : "";
+  text_ = text ? text : "";
+  scroll_ = 0;
+  lineCount_ = countLines(text_, kAboutChars);
+}
+
+bool AboutScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  (void)app;
+  const int last = std::max(0, lineCount_ - visible_);
+  switch (key.action) {
+    case ui::Action::Up: scroll_ -= 1; break;
+    case ui::Action::Down: scroll_ += 1; break;
+    case ui::Action::Left: scroll_ -= visible_; break;
+    case ui::Action::Right: scroll_ += visible_; break;
+    default: return false;
+  }
+  scroll_ = clampInt(scroll_, 0, last);
+  return true;
+}
+
+void AboutScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  canvas.text(ui::kMargin, body.y + 3, heading_, ui::kAccent, Font::Small,
+              body.w - 2 * ui::kMargin);
+  const int top = body.y + kAboutTop + 3;
+  const int bottom = body.bottom() - 2;
+  visible_ = std::max(1, (bottom - top) / kLineStep);
+  scroll_ = clampInt(scroll_, 0, std::max(0, lineCount_ - visible_));
+
+  const char* p = text_;
+  const char* start;
+  int length;
+  int index = 0;
+  while (nextLine(p, kAboutChars, start, length)) {
+    if (index >= scroll_ + visible_) break;
+    if (index >= scroll_ && length > 0) {
+      char buffer[kAboutChars + 1];
+      std::snprintf(buffer, sizeof(buffer), "%.*s", length, start);
+      canvas.text(ui::kMargin, top + (index - scroll_) * kLineStep, buffer, ui::kText,
+                  Font::Small);
+    }
+    ++index;
+  }
+  if (lineCount_ > visible_) {
+    scrollMark(canvas, {body.x, top, body.w - 3, visible_ * kLineStep}, visible_, kLineStep,
+               lineCount_, scroll_);
+  }
+}
+
+// ---- Card ----
+
+int CardScreen::rowCount() const {
+  return std::max(1, detail_.firmwareCount) + (hasAbout() ? 1 : 0);
+}
+
+void CardScreen::build(ui::ListRow* rows) const {
+  const int firmwares = detail_.firmwareCount;
+  const int n = rowCount();
+  for (int i = 0; i < n; ++i) rows[i] = ui::ListRow{};
+  int r = 0;
+  if (firmwares == 0) {
+    rows[r].label = "No firmware to write";
+    rows[r].info = true;
+    ++r;
+  }
+  for (int i = 0; i < firmwares; ++i, ++r) {
+    rows[r].label = detail_.firmwares[i].name;
+    char size[8];
+    if (bytes_[i] > 0) {
+      formatBytes(bytes_[i], size, sizeof(size));
+      if (detail_.firmwares[i].needs16mb) {
+        std::snprintf(rows[r].value, sizeof(rows[r].value), "16MB %s", size);
+      } else {
+        copyText(rows[r].value, sizeof(rows[r].value), size);
+      }
+    } else {
+      std::snprintf(rows[r].value, sizeof(rows[r].value), "%snot on SD",
+                    detail_.firmwares[i].needs16mb ? "16MB " : "");
+      rows[r].valueColor = ui::kTextDim;
+    }
+  }
+  if (hasAbout()) {
+    rows[r].label = "About this card";
+    rows[r].opens = true;
+  }
+}
+
+void CardScreen::begin(int index) {
+  index_ = index;
+  loaded_ = model_.cardDetail(index, detail_);
+  selected_ = 0;
+  scroll_ = 0;
+  visibleRows_ = 0;
+  for (uint32_t& b : bytes_) b = 0;
+  if (!loaded_) return;
+  detail_.firmwareCount = clampInt(detail_.firmwareCount, 0, kMaxFirmwares);
+  int firstOnSd = -1;
+  for (int i = 0; i < detail_.firmwareCount; ++i) {
+    bytes_[i] = model_.firmwareBytes(detail_.firmwares[i].sha256);
+    if (firstOnSd < 0 && bytes_[i] > 0) firstOnSd = i;
+  }
+  if (firstOnSd >= 0) {
+    selected_ = firstOnSd;
+  } else if (detail_.firmwareCount == 0 && hasAbout()) {
+    selected_ = 1;  // past the "No firmware" note
+  }
+}
+
+bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  if (!loaded_) return false;
+  const int count = rowCount();
+  ui::ListRow rows[kMaxFirmwares + 2];
+  build(rows);
+  selected_ = clampInt(selected_, 0, count - 1);
+  if (ui::moveSelection(key, rows, count, selected_)) return true;
+  if (key.action != ui::Action::Enter) return false;
+  if (detail_.firmwareCount > 0 && selected_ < detail_.firmwareCount) {
+    const int row = selected_;
+    if (bytes_[row] == 0) {
+      app.toast("Not on the SD card yet");
+      return true;
+    }
+    write_.begin({WriteSource::Kind::CatalogCard, index_, row}, detail_.title, bytes_[row],
+                 detail_.firmwares[row].needs16mb);
+    app.push(&write_);
+  } else if (hasAbout() && !rows[selected_].info) {
+    about_.begin(detail_.title, detail_.summary);
+    app.push(&about_);
+  }
+  return true;
+}
+
+void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  if (!loaded_) {
+    const int mid = body.y + body.h / 2;
+    centered(canvas, body, mid - 22, "Can't read this card", ui::kText);
+    canvas.text({body.x, mid + 2, body.w, 10}, "Check the SD card", ui::kTextDim, Font::Small,
+                Align::Center);
+    return;
+  }
+  const int width = body.w - 2 * ui::kMargin;
+  const int maxChars = width / Canvas::charWidth(Font::Small);
+  int y = body.y + 3;
+
+  // The title, as large as it fits.
+  const bool big = Canvas::textWidth(detail_.title, Font::Medium) <= width;
+  canvas.text(ui::kMargin, y, detail_.title, ui::kText, big ? Font::Medium : Font::Small, width);
+  y += (big ? 16 : 8) + 3;
+
+  // Version, status and draft; the creator on the same line if it fits, else under them.
+  char facts[48] = "";
+  auto add = [&](const char* text) {
+    const size_t n = std::strlen(facts);
+    std::snprintf(facts + n, sizeof(facts) - n, "%s%s", n ? "  " : "", text);
+  };
+  if (detail_.version[0] && std::strcmp(detail_.version, "-") != 0) {
+    char version[kCardVersionLength + 3];
+    std::snprintf(version, sizeof(version), "v%s", detail_.version);
+    add(version);
+  }
+  if (detail_.status == 'B') add("beta");
+  if (detail_.status == 'W') add("work in progress");
+  if (detail_.draft) add("draft");
+  char by[kCardCreatorLength + 4] = "";
+  if (detail_.creator[0] && std::strcmp(detail_.creator, "-") != 0) {
+    std::snprintf(by, sizeof(by), "by %s", detail_.creator);
+  }
+  const int factsLen = static_cast<int>(std::strlen(facts));
+  const int byLen = static_cast<int>(std::strlen(by));
+  char first[96];
+  if (factsLen && byLen && factsLen + 2 + byLen <= maxChars) {
+    std::snprintf(first, sizeof(first), "%s  %s", facts, by);
+    by[0] = '\0';
+  } else if (factsLen) {
+    copyText(first, sizeof(first), facts);
+  } else {
+    copyText(first, sizeof(first), by);
+    by[0] = '\0';
+  }
+  auto dim = [&](const char* text) {
+    if (!text[0]) return;
+    canvas.text(ui::kMargin, y, text, ui::kTextDim, Font::Small, width);
+    y += kLineStep;
+  };
+  dim(first);
+  dim(by);
+
+  // How many rows the list wants, and so how much of the description can stay.
+  const int count = rowCount();
+  const int bottom = body.bottom() - 2;
+  int descLines = std::min(3, countLines(detail_.shortDescription, maxChars));
+  const int keep = std::min(count, 3);
+  while (descLines > 0 && bottom - (y + 2 + descLines * kLineStep) < keep * ui::kListRowHeight) {
+    --descLines;
+  }
+  if (descLines > 0) {
+    const char* p = detail_.shortDescription;
+    const char* start;
+    int length;
+    for (int i = 0; i < descLines && nextLine(p, maxChars, start, length); ++i) {
+      char buffer[48];
+      std::snprintf(buffer, sizeof(buffer), "%.*s", length, start);
+      canvas.text(ui::kMargin, y, buffer, ui::kText, Font::Small);
+      y += kLineStep;
+    }
+  }
+  y += 2;
+
+  const int room = bottom - y;
+  const int visible = clampInt(room / ui::kListRowHeight, 1, count);
+  visibleRows_ = visible;
+  const bool hint = room - visible * ui::kListRowHeight >= kHintHeight;
+  ui::ListRow rows[kMaxFirmwares + 2];
+  build(rows);
+  selected_ = clampInt(selected_, 0, count - 1);
+  const Rect area{body.x + 2, y, body.w - 4, visible * ui::kListRowHeight};
+  ui::drawList(canvas, area, rows, count, selected_, scroll_);
+
+  // The "16MB " in front of a size is amber, over the same text drawn in the row's colour.
+  const bool scrolls = count > visible;
+  const int valueRight = area.right() - (scrolls ? 5 : 0) - 4;
+  for (int i = scroll_; i < count && i < scroll_ + visible; ++i) {
+    const bool firmware = detail_.firmwareCount > 0 && i < detail_.firmwareCount;
+    if (!firmware || !detail_.firmwares[i].needs16mb) continue;
+    const int x = valueRight - Canvas::textWidth(rows[i].value, Font::Small);
+    const int rowY = area.y + (i - scroll_) * ui::kListRowHeight;
+    canvas.text({x, rowY, 5 * Canvas::charWidth(Font::Small), ui::kListRowHeight - 1}, "16MB",
+                ui::kWarn, Font::Small, Align::Left);
+  }
+  if (hint) {
+    line(canvas, ui::kMargin, area.bottom() + 2,
+         detail_.firmwareCount > 0 ? "Enter: write to a card" : "Enter: open", ui::kTextDim);
+  }
+}
+
+// ---- Cards ----
+
+int CardsScreen::readyCount() const {
+  if (!model_.sdCard()) return 0;
+  const CatalogStatus status = model_.catalog();
+  return status.state == CatalogState::Ready ? std::max(0, status.cards) : 0;
+}
+
+bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  const int count = readyCount();
+  if (count == 0) return false;
+  selected_ = clampInt(selected_, 0, count - 1);
+  const int page = std::max(1, visible_);
+  switch (key.action) {
+    case ui::Action::Up: selected_ = std::max(0, selected_ - 1); return true;
+    case ui::Action::Down: selected_ = std::min(count - 1, selected_ + 1); return true;
+    case ui::Action::Left: selected_ = std::max(0, selected_ - page); return true;
+    case ui::Action::Right: selected_ = std::min(count - 1, selected_ + page); return true;
+    case ui::Action::Enter:
+      card_.begin(selected_);
+      app.push(&card_);
+      return true;
+    case ui::Action::Char: {
+      if (!key.pressed) return false;
+      const char want = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+      if (!std::isalnum(static_cast<unsigned char>(want))) return false;
+      for (int step = 1; step <= count; ++step) {
+        const int i = (selected_ + step) % count;
+        CardEntry entry;
+        if (!model_.card(i, entry)) continue;
+        if (std::tolower(static_cast<unsigned char>(entry.title[0])) == want) {
+          selected_ = i;
+          break;
+        }
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  const int mid = body.y + body.h / 2;
+  auto message = [&](const char* title, uint8_t color, const char* detail) {
+    centered(canvas, body, mid - 26, title, color);
+    wrap(canvas, {body.x + 20, mid, body.w - 40, 30}, detail, ui::kTextDim, true);
+  };
+  if (!model_.sdCard()) {
+    centered(canvas, body, mid - 22, "No SD card", ui::kText);
+    canvas.text({body.x, mid + 2, body.w, 10}, "Put one in and restart", ui::kTextDim,
+                Font::Small, Align::Center);
+    return;
+  }
+  const CatalogStatus status = model_.catalog();
+  const int count = readyCount();
+  if (status.state == CatalogState::Building) {
+    centered(canvas, body, mid - 26, "Reading the catalogue", ui::kText);
+    const Rect track{(body.w - 160) / 2, mid - 2, 160, 8};
+    int percent = 0;
+    if (status.total > 0) {
+      percent = static_cast<int>(
+          std::min<uint64_t>(100, static_cast<uint64_t>(status.done) * 100 / status.total));
+    }
+    ui::drawBar(canvas, track, static_cast<float>(percent) / 100.0f, ui::kAccent, ui::kLine);
+    if (status.total > 0) {
+      char text[8];
+      std::snprintf(text, sizeof(text), "%d%%", percent);
+      canvas.text({body.x, track.bottom() + 6, body.w, 10}, text, ui::kText, Font::Small,
+                  Align::Center);
+    }
+    return;
+  }
+  if (status.state == CatalogState::Broken) {
+    message("The catalogue can't be read", ui::kWarn, "Fetch it again from a computer");
+    return;
+  }
+  if (count == 0) {
+    message("No catalogue yet", ui::kText,
+            "On a computer, run fetch_cards.py to fill the SD card");
+    return;
+  }
+  selected_ = clampInt(selected_, 0, count - 1);
+
+  const Rect all = body.inset(2);
+  const Rect area{all.x, all.y, all.w, all.h - kHintHeight};
+  const int visible = std::max(1, area.h / ui::kListRowHeight);
+  visible_ = visible;
+  if (selected_ < scroll_) scroll_ = selected_;
+  if (selected_ >= scroll_ + visible) scroll_ = selected_ - visible + 1;
+  scroll_ = clampInt(scroll_, 0, std::max(0, count - visible));
+
+  // Only the rows in view are built.
+  constexpr int kMaxVisible = 9;
+  const int shown = std::min({visible, count - scroll_, kMaxVisible});
+  ui::ListRow rows[kMaxVisible];
+  char labels[kMaxVisible][CardEntry::kTitleLength + 3];
+  uint8_t onSd[kMaxVisible];
+  uint8_t firmwares[kMaxVisible];
+  for (int i = 0; i < shown; ++i) {
+    CardEntry entry;
+    if (!model_.card(scroll_ + i, entry)) entry = CardEntry{};
+    std::snprintf(labels[i], sizeof(labels[i]), "  %s", entry.title);
+    rows[i].label = labels[i];
+    rows[i].opens = true;
+    char* value = rows[i].value;
+    const char* word = "";
+    if (entry.firmwares == 0) {
+      copyText(value, sizeof(rows[i].value), "no firmware");
+      rows[i].valueColor = ui::kTextDim;
+    } else {
+      if (entry.status == 'B') {
+        word = "beta";
+        rows[i].valueColor = ui::kWarn;
+      } else if (entry.status == 'W') {
+        word = "wip";
+        rows[i].valueColor = ui::kTextDim;
+      }
+      std::snprintf(value, sizeof(rows[i].value), "%s%s%s", word,
+                    entry.needs16mb && word[0] ? " " : "", entry.needs16mb ? "16MB" : "");
+      if (!word[0] && entry.needs16mb) rows[i].valueColor = ui::kTextDim;
+    }
+    onSd[i] = model_.cardOnSd(scroll_ + i);
+    firmwares[i] = entry.firmwares;
+  }
+  const bool scrolls = count > visible;
+  const Rect list{area.x, area.y, area.w - (scrolls ? 5 : 0), area.h};
+  int local = 0;
+  // The two spaces in each label leave room for the marker.
+  ui::drawList(canvas, list, rows, shown, selected_ - scroll_, local);
+  for (int i = 0; i < shown; ++i) {
+    // How much of the card's firmware is on the SD card: all of it, some, or none.
+    int have = 0;
+    for (int b = 0; b < firmwares[i]; ++b) have += (onSd[i] >> b) & 1;
+    if (have == 0) continue;
+    const int x = list.x + 6;
+    const int y = list.y + i * ui::kListRowHeight + 3;
+    if (have >= firmwares[i]) {
+      canvas.fillRect(x, y, 5, 5, ui::kGood);
+    } else {
+      canvas.rect(x, y, 5, 5, ui::kTextDim);
+    }
+  }
+  if (scrolls) scrollMark(canvas, area, visible, ui::kListRowHeight, count, scroll_);
+  line(canvas, ui::kMargin, area.bottom() + 2, "Enter: open   A-Z: jump", ui::kTextDim);
 }
 
 // ---- Files ----

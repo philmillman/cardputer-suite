@@ -615,6 +615,9 @@ CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
   }
   std::FILE* in = std::fopen(jsonPath, "rb");
   if (!in) return result;
+  // Three megabytes go through here. A bigger buffer underneath has the SD card asked
+  // for several sectors at once, which it gives much faster than one by one.
+  std::setvbuf(in, nullptr, _IOFBF, 4096);
   uint32_t total = 0;
   if (std::fseek(in, 0, SEEK_END) == 0) {
     const long size = std::ftell(in);
@@ -623,6 +626,7 @@ CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
   std::rewind(in);
   Card* card = new (std::nothrow) Card;
   std::FILE* out = card ? std::fopen(tempPath, "wb") : nullptr;
+  if (out) std::setvbuf(out, nullptr, _IOFBF, 4096);
   if (!out) {
     std::fclose(in);
     delete card;
@@ -674,6 +678,7 @@ bool CatalogIndex::open(const char* indexPath) {
   close();
   std::FILE* file = std::fopen(indexPath, "rb");
   if (!file) return false;
+  std::setvbuf(file, nullptr, _IOFBF, 2048);
   std::unique_ptr<char[]> line(new (std::nothrow) char[kLineBytes]);
   if (!line) {
     std::fclose(file);

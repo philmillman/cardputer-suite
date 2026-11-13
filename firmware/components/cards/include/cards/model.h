@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include "cards/card_writer.h"
+#include "cards/catalog.h"
 
 namespace cards {
 
@@ -39,6 +40,21 @@ struct LocalFile {
 
 enum class JobKind : uint8_t { None, Write };
 
+// The catalogue of cards on the SD card.
+enum class CatalogState : uint8_t {
+  Missing,   // no cards.json there
+  Building,  // reading cards.json into the index; `done` of `total` says how far
+  Ready,
+  Broken,    // cards.json or the index couldn't be read
+};
+
+struct CatalogStatus {
+  CatalogState state = CatalogState::Missing;
+  uint32_t done = 0;
+  uint32_t total = 0;
+  int cards = 0;  // when Ready
+};
+
 // The job the worker is on, or the last one it finished.
 struct JobStatus {
   JobKind kind = JobKind::None;
@@ -66,7 +82,22 @@ class Model {
   // Looks at the folder again.
   virtual void scanLocal() = 0;
 
-  // False when a job is already running or the source doesn't exist.
+  // The catalogue. Cards are in the site's order, which is by their number.
+  virtual CatalogStatus catalog() const = 0;
+  // What the list shows for a card. False when there's no such card, or the catalogue
+  // isn't Ready.
+  virtual bool card(int index, CardEntry& out) const = 0;
+  // Which of the card's firmwares are on the SD card: bit 0 for its first, and so on.
+  virtual uint8_t cardOnSd(int index) const = 0;
+  // Everything about a card, read from the SD card. Quick, but not free: call it when a
+  // card is opened, not on every frame.
+  virtual bool cardDetail(int index, CardDetail& out) = 0;
+  // The size of a firmware's file on the SD card, or 0 when it isn't there. Reads the
+  // card too.
+  virtual uint32_t firmwareBytes(const char* sha256) const = 0;
+
+  // False when a job is already running or the source doesn't exist. A catalogue card's
+  // firmware has to be on the SD card.
   virtual bool startWrite(const WriteSource& source) = 0;
   virtual JobStatus job() const = 0;
 

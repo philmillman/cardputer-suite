@@ -8,6 +8,9 @@ bool FileReader::open(const char* path) {
   close();
   file_ = std::fopen(path, "rb");
   if (!file_) return false;
+  // A UF2 is read a 512-byte block at a time. With a bigger buffer underneath, the SD card
+  // is asked for several sectors at once, which it gives much faster than one by one.
+  std::setvbuf(file_, nullptr, _IOFBF, kBufferBytes);
   long end = -1;
   if (std::fseek(file_, 0, SEEK_END) == 0) end = std::ftell(file_);
   if (end < 0 || std::fseek(file_, 0, SEEK_SET) != 0) {

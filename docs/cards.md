@@ -12,8 +12,8 @@ Computer yet; the first board checks are at the end of this page.
 |---|---|---|
 | 1 | The card writer: UF2 check, the Computer's boot protocol, write and read back | Done, desktop tests only |
 | 2 | USB link to the Computer, the firmware itself, writing your own files from the SD card | Built, not yet on a board |
-| 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop only: nothing on the Cardputer reads it yet |
-| 4 | Browsing the catalogue on the Cardputer | |
+| 3 | The official catalogue of cards, and a script that fills the SD card from it | Done, desktop tests only |
+| 4 | Browsing the catalogue on the Cardputer | Built, not yet on a board |
 | 5 | WiFi: refresh the catalogue and fetch a card's firmware when it's wanted | |
 | 6 | Naming the card that's in the slot | |
 
@@ -112,9 +112,20 @@ after it, which is why the check takes a file in several rising runs.
 
 | Page | What's on it |
 |---|---|
+| Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card |
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, and a way to restart it |
 | System | Brightness, SD card test, battery, free memory, and Flash mode |
+
+On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
+card starting with it. A card's page shows who made it, its version and what it does, then
+its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
+this card" opens its longer description. A firmware that needs a 16MB card says so, here
+and again before it's written. One that isn't on the SD card can't be written yet; that
+waits for WiFi, or run the fetch script again.
+
+The first start after the SD card is filled spends a few seconds reading the catalogue,
+with a bar on the Cards page. After that it opens straight away.
 
 The header shows **HOST** in green when a Computer is ready to be written, and amber when
 something else is plugged in.
@@ -157,6 +168,19 @@ that refuses anything out of order. The pretend ROM follows the real one's sourc
 after a read, and an erase that never finishes when the slot is empty. What a real empty
 slot reads as, and whether a 2MB card really repeats itself past 2MB, are still to be
 seen on the board.
+
+## Phase 4 checks on the board
+
+With an SD card filled by `fetch_cards.py`:
+
+- [ ] First start: the Cards page shows "Reading the catalogue" with a bar. Note how long
+      it takes. The second start goes straight to the list.
+- [ ] The list scrolls smoothly through all the cards, and the squares match what's on
+      the SD card.
+- [ ] A letter jumps to a card. `,` and `/` move a screenful.
+- [ ] A card's page reads well, and About scrolls.
+- [ ] A catalogue card writes to a real card and runs.
+- [ ] System page: free memory with the catalogue open.
 
 ## Phase 2 checks on the board
 

@@ -25,13 +25,18 @@ struct Rig {
   FakeSystem system;
   ui::App app{system, {kBadge, false, false}};
   WriteScreen write{cards};
+  CardScreen card{cards, write};
+  CardsScreen catalogue{cards, card};
   FilesScreen files{cards, write};
   ComputerScreen computer{cards};
   SystemPage systemPage;
   ui::Canvas canvas;
   uint32_t now = 1000;
 
-  Rig() {
+  // The pages in the order the firmware has them. The file, computer and system tests start
+  // on Files, the page they were written for, unless `onCards`.
+  explicit Rig(bool onCards = false) {
+    app.addPage(&catalogue);
     app.addPage(&files);
     app.addPage(&computer);
     app.addPage(&systemPage);
@@ -39,6 +44,7 @@ struct Rig {
     cards.addFile("Simple MIDI.UF2", 1572864);
     cards.addFile("Sample Slicer.uf2", 16777216);
     app.tick(now);
+    if (!onCards) app.setPage(1);
   }
   void keys(const char* script) {
     for (const ui::RawKey& k : parseKeys(script)) {
@@ -58,6 +64,20 @@ struct Rig {
   bool toast() {
     draw();
     return canvas.at(ui::Canvas::kWidth / 2, ui::Canvas::kHeight - 22) == ui::kAccent;
+  }
+  // Fills the catalogue with a few invented cards, one of each kind of thing.
+  void fillCatalogue() {
+    cards.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "Echoes, long ones.\nMore.",
+                  {{"Alpha Delay", 262144, true, false}});
+    cards.addCard("Alto Beta", 'B', "0.5", "Bo", "", "", {{"Alto", 100000, false, false}});
+    cards.addCard("beta wip", 'W', "-", "Cy", "x", "", {{"Wip", 100000, false, false}});
+    cards.addCard("Dual", 'R', "2", "Di", "Two builds.", "About two.",
+                  {{"Dual one", 300000, true, false}, {"Dual two", 400000, false, false}});
+    cards.addCard("Empty", 'R', "1", "Ed", "None yet.", "Waiting.", {});
+    cards.addCard("Fat", 'B', "1", "Fi", "Big.", "",
+                  {{"Fat", 4096000, true, true}}, true);
+    cards.addCard("Fat wip", 'W', "1", "Fi", "Big.", "", {{"Fat wip", 4096000, false, true}});
+    cards.addCard("Gamma", 'R', "1", "Gi", "G.", "", {{"G", 5000, true, false}});
   }
   // Opens the write screen for the first file and gets to Working.
   void startWriting() {
@@ -327,7 +347,7 @@ TEST(cards_ui_write_working_takes_every_key) {
   CHECK_EQ(r.app.stackDepth(), 1);
   CHECK(r.app.top() == &r.write);
   CHECK(r.write.step() == WriteScreen::Step::Working);
-  CHECK_EQ(r.app.page(), 0);
+  CHECK_EQ(r.app.page(), 1);
   CHECK_EQ(r.cards.scans, 0);
   CHECK(!r.system.flasherRequested);
   // Even Del, which is Back too.
@@ -499,7 +519,7 @@ TEST(cards_ui_write_second_write_after_done) {
 TEST(cards_ui_computer_help_opens_and_closes) {
   Rig r;
   r.keys("tab");
-  CHECK_EQ(r.app.page(), 1);
+  CHECK_EQ(r.app.page(), 2);
   r.draw();
   r.keys("enter");
   CHECK_EQ(r.app.stackDepth(), 1);
@@ -604,6 +624,733 @@ TEST(cards_ui_pages_have_no_mode_menu_or_panic) {
   r.keys("fn+` fn+x");
   CHECK_EQ(r.app.stackDepth(), 0);
   CHECK_EQ(r.system.panics, 0);
+}
+
+// ---- Cards ----
+
+namespace {
+
+bool hasColor(const ui::Canvas& c, int x0, int y0, int x1, int y1, uint8_t color) {
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      if (c.at(x, y) == color) return true;
+    }
+  }
+  return false;
+}
+
+// Any pixel in the box that isn't the background.
+bool hasInk(const ui::Canvas& c, int x0, int y0, int x1, int y1) {
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      if (c.at(x, y) != ui::kBg) return true;
+    }
+  }
+  return false;
+}
+
+// Row `i` of the list, with the body at y = 16 and the list inset by 2.
+constexpr int rowTop(int i) { return 18 + 13 * i; }
+
+// The right-hand part of a row where its value is, clear of the title and the arrow.
+bool valueHas(const ui::Canvas& c, int row, uint8_t color) {
+  return hasColor(c, 130, rowTop(row) + 1, 222, rowTop(row) + 11, color);
+}
+
+// A catalogue of `n` plain cards, "Card 00" and on.
+void manyCards(FakeCards& cards, int n) {
+  for (int i = 0; i < n; ++i) {
+    char title[24];
+    std::snprintf(title, sizeof(title), "Card %02d", i);
+    cards.addCard(title, 'R', "1.0", "Test", "A card.", "", {{"fw", 100000, true, false}});
+  }
+}
+
+}  // namespace
+
+TEST(cards_ui_pages_are_cards_files_computer_system) {
+  Rig r(true);
+  CHECK_EQ(r.app.page(), 0);
+  CHECK(r.app.top() == &r.catalogue);
+  CHECK(std::strcmp(r.catalogue.title(), "Cards") == 0);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.files);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.computer);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.systemPage);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.catalogue);
+}
+
+TEST(cards_ui_cards_without_sd_or_catalogue_open_nothing) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.sd = false;
+  r.draw();
+  r.keys("down enter a");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.catalogue.selected(), 0);
+
+  r.cards.sd = true;
+  for (CatalogState state : {CatalogState::Missing, CatalogState::Building, CatalogState::Broken}) {
+    r.cards.catalogStatus.state = state;
+    r.draw();
+    r.keys("down enter");
+    CHECK_EQ(r.app.stackDepth(), 0);
+  }
+  // Ready with nothing in it reads as missing.
+  r.cards.cardList.clear();
+  r.cards.catalogStatus.state = CatalogState::Ready;
+  r.draw();
+  r.keys("down enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.cards.detailReads, 0);
+}
+
+TEST(cards_ui_cards_building_shows_a_bar_and_survives_zero_total) {
+  Rig r(true);
+  r.cards.catalogStatus.state = CatalogState::Building;
+  r.cards.catalogStatus.done = 60;
+  r.cards.catalogStatus.total = 100;
+  r.draw();
+  // The track is 160 px wide from x = 40, at y = 73.
+  CHECK_EQ(r.canvas.at(60, 76), ui::kAccent);
+  CHECK_EQ(r.canvas.at(190, 76), ui::kLine);
+  CHECK(hasInk(r.canvas, 100, 83, 140, 95));  // the percentage
+
+  r.cards.catalogStatus.total = 0;
+  r.cards.catalogStatus.done = 5;
+  r.draw();
+  CHECK_EQ(r.canvas.at(60, 76), ui::kLine);
+  CHECK(!hasInk(r.canvas, 100, 83, 140, 95));
+
+  r.cards.catalogStatus.total = 100;
+  r.cards.catalogStatus.done = 900;  // more than all of it
+  r.draw();
+  CHECK_EQ(r.canvas.at(190, 76), ui::kAccent);
+}
+
+TEST(cards_ui_cards_message_screens_use_their_colours) {
+  Rig r(true);
+  r.cards.catalogStatus.state = CatalogState::Broken;
+  r.draw();
+  CHECK(hasColor(r.canvas, 0, 40, 240, 70, ui::kWarn));
+  CHECK(hasColor(r.canvas, 0, 75, 240, 100, ui::kTextDim));
+  r.cards.catalogStatus.state = CatalogState::Missing;
+  r.draw();
+  CHECK(!hasColor(r.canvas, 0, 40, 240, 134, ui::kWarn));
+  CHECK(hasColor(r.canvas, 0, 75, 240, 110, ui::kTextDim));
+}
+
+TEST(cards_ui_cards_list_rows_show_status_and_firmware) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.draw();
+  // 0 Alpha Delay: released, nothing to say.
+  CHECK(!valueHas(r.canvas, 0, ui::kWarn) && !valueHas(r.canvas, 0, ui::kTextDim));
+  // 1 Alto Beta: beta in amber.
+  CHECK(valueHas(r.canvas, 1, ui::kWarn));
+  // 2 beta wip: wip, dim.
+  CHECK(valueHas(r.canvas, 2, ui::kTextDim) && !valueHas(r.canvas, 2, ui::kWarn));
+  // 4 Empty: no firmware, dim.
+  CHECK(valueHas(r.canvas, 4, ui::kTextDim));
+  // 5 Fat: beta and 16MB, amber, longer than "beta" alone.
+  CHECK(valueHas(r.canvas, 5, ui::kWarn));
+  // 6 Fat wip: wip 16MB, dim.
+  CHECK(valueHas(r.canvas, 6, ui::kTextDim) && !valueHas(r.canvas, 6, ui::kWarn));
+  // 7 Gamma: released.
+  CHECK(!valueHas(r.canvas, 7, ui::kWarn) && !valueHas(r.canvas, 7, ui::kTextDim));
+}
+
+TEST(cards_ui_cards_list_16mb_only_card_says_so) {
+  Rig r(true);
+  r.cards.addCard("Big", 'R', "1", "Me", "", "", {{"Big", 4096000, true, true}});
+  r.cards.addCard("Small", 'R', "1", "Me", "", "", {{"Small", 4096000, true, false}});
+  r.draw();
+  // "16MB" is four characters, 24 px, in dim text; the other row has no value.
+  CHECK(valueHas(r.canvas, 0, ui::kTextDim));
+  CHECK(!valueHas(r.canvas, 1, ui::kTextDim));
+}
+
+TEST(cards_ui_cards_list_markers_show_what_is_on_the_sd_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.draw();
+  const int cx = 10;
+  // 0: all of its firmware is there, a filled square.
+  CHECK_EQ(r.canvas.at(cx, rowTop(0) + 5), ui::kGood);
+  CHECK_EQ(r.canvas.at(8, rowTop(0) + 3), ui::kGood);
+  CHECK_EQ(r.canvas.at(12, rowTop(0) + 7), ui::kGood);
+  // 1: none of it: nothing, and the title is where the others' are.
+  CHECK(!hasColor(r.canvas, 6, rowTop(1), 14, rowTop(1) + 12, ui::kGood));
+  CHECK(!hasColor(r.canvas, 6, rowTop(1), 14, rowTop(1) + 12, ui::kTextDim));
+  // 3: one of two, a hollow outline.
+  CHECK_EQ(r.canvas.at(8, rowTop(3) + 3), ui::kTextDim);
+  CHECK_EQ(r.canvas.at(12, rowTop(3) + 7), ui::kTextDim);
+  CHECK_EQ(r.canvas.at(cx, rowTop(3) + 5), ui::kBg);  // hollow
+  // 4: no firmware at all: no marker.
+  CHECK(!hasColor(r.canvas, 6, rowTop(4), 14, rowTop(4) + 12, ui::kGood));
+  CHECK(!hasColor(r.canvas, 6, rowTop(4), 14, rowTop(4) + 12, ui::kTextDim));
+  // The titles start in the same column whatever the marker.
+  CHECK(hasInk(r.canvas, 18, rowTop(1) + 2, 24, rowTop(1) + 10));
+  CHECK(!hasInk(r.canvas, 14, rowTop(1) + 2, 17, rowTop(1) + 10));
+}
+
+TEST(cards_ui_cards_up_down_move_one_and_stop_at_the_ends) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.draw();
+  r.keys("up");
+  CHECK_EQ(r.catalogue.selected(), 0);
+  r.keys("down down");
+  CHECK_EQ(r.catalogue.selected(), 2);
+  for (int i = 0; i < 20; ++i) r.keys("down");
+  CHECK_EQ(r.catalogue.selected(), 7);
+  r.keys("up");
+  CHECK_EQ(r.catalogue.selected(), 6);
+}
+
+TEST(cards_ui_cards_left_right_move_a_page) {
+  Rig r(true);
+  manyCards(r.cards, 40);
+  r.draw();
+  const int page = r.catalogue.visibleRows();
+  CHECK_EQ(page, 8);
+  r.keys("right");
+  CHECK_EQ(r.catalogue.selected(), page);
+  r.keys("right right");
+  CHECK_EQ(r.catalogue.selected(), 3 * page);
+  r.draw();
+  r.keys("left");
+  CHECK_EQ(r.catalogue.selected(), 2 * page);
+  for (int i = 0; i < 10; ++i) r.keys("left");
+  CHECK_EQ(r.catalogue.selected(), 0);
+  for (int i = 0; i < 10; ++i) r.keys("right");
+  CHECK_EQ(r.catalogue.selected(), 39);
+  r.draw();
+  // The last card is in view and the list isn't scrolled past its end.
+  CHECK_EQ(r.catalogue.scroll(), 40 - page);
+}
+
+TEST(cards_ui_cards_scroll_follows_the_selection) {
+  Rig r(true);
+  manyCards(r.cards, 30);
+  r.draw();
+  CHECK_EQ(r.catalogue.scroll(), 0);
+  for (int i = 0; i < 12; ++i) r.keys("down");
+  r.draw();
+  CHECK_EQ(r.catalogue.scroll(), 12 - 8 + 1);
+  r.keys("up up up up up up up up up up");
+  r.draw();
+  CHECK_EQ(r.catalogue.scroll(), 2);
+}
+
+TEST(cards_ui_cards_scroll_mark_only_when_it_scrolls) {
+  Rig r(true);
+  r.fillCatalogue();  // 8 cards, all in view
+  r.draw();
+  CHECK_EQ(r.canvas.at(237, rowTop(1) + 2), ui::kBg);
+  Rig big(true);
+  manyCards(big.cards, 30);
+  big.draw();
+  CHECK_EQ(big.canvas.at(237, rowTop(1) + 2), ui::kTextDim);
+}
+
+TEST(cards_ui_cards_letter_jumps_to_the_next_title_with_it) {
+  Rig r(true);
+  r.fillCatalogue();  // Alpha, Alto, beta, Dual, Empty, Fat, Fat wip, Gamma
+  r.draw();
+  r.keys("a");
+  CHECK_EQ(r.catalogue.selected(), 1);
+  r.keys("a");  // wraps to the first
+  CHECK_EQ(r.catalogue.selected(), 0);
+  r.keys("b");  // lower case title, lower case key
+  CHECK_EQ(r.catalogue.selected(), 2);
+  r.keys("B");  // the only match is the current card
+  CHECK_EQ(r.catalogue.selected(), 2);
+  r.keys("D");
+  CHECK_EQ(r.catalogue.selected(), 3);
+  r.keys("f");
+  CHECK_EQ(r.catalogue.selected(), 5);
+  r.keys("f");
+  CHECK_EQ(r.catalogue.selected(), 6);
+  r.keys("f");
+  CHECK_EQ(r.catalogue.selected(), 5);
+  r.keys("e");  // from 5 round the end to 4
+  CHECK_EQ(r.catalogue.selected(), 4);
+  // No match, a digit with no match, and a key release: nothing moves.
+  r.keys("z 9");
+  CHECK_EQ(r.catalogue.selected(), 4);
+  ui::RawKey up;
+  up.key = 'g';
+  up.pressed = false;
+  r.app.handleKey(up);
+  CHECK_EQ(r.catalogue.selected(), 4);
+  r.keys("g");
+  CHECK_EQ(r.catalogue.selected(), 7);
+}
+
+TEST(cards_ui_cards_digit_jumps_to_a_title_starting_with_one) {
+  Rig r(true);
+  r.cards.addCard("Alpha", 'R', "1", "x", "", "", {});
+  r.cards.addCard("303 Bass", 'R', "1", "x", "", "", {});
+  r.cards.addCard("Zed", 'R', "1", "x", "", "", {});
+  r.draw();
+  r.keys("3");
+  CHECK_EQ(r.catalogue.selected(), 1);
+}
+
+TEST(cards_ui_cards_enter_opens_the_selected_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("down down down enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(r.app.top() == &r.card);
+  CHECK_EQ(r.card.index(), 3);
+  CHECK(r.card.loaded());
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.catalogue.selected(), 3);  // still where it was
+}
+
+TEST(cards_ui_cards_selection_stays_valid_when_the_catalogue_changes) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("down down down down down down down");
+  r.draw();
+  CHECK_EQ(r.catalogue.selected(), 7);
+  r.cards.cardList.resize(3);
+  r.draw();
+  CHECK_EQ(r.catalogue.selected(), 2);
+  r.keys("enter");
+  CHECK_EQ(r.card.index(), 2);
+  r.keys("back");
+  r.cards.catalogStatus.state = CatalogState::Building;
+  r.draw();
+  r.cards.catalogStatus.state = CatalogState::Ready;
+  r.cards.cardList.resize(1);
+  r.draw();
+  CHECK_EQ(r.catalogue.selected(), 0);
+  CHECK_EQ(r.catalogue.scroll(), 0);
+}
+
+// ---- Card ----
+
+TEST(cards_ui_card_begin_loads_and_picks_the_first_firmware_on_the_sd_card) {
+  Rig r(true);
+  r.cards.addCard("Late", 'R', "1", "x", "d", "s",
+                  {{"one", 1000, false, false}, {"two", 2000, true, false},
+                   {"three", 3000, true, false}});
+  r.cards.addCard("None", 'R', "1", "x", "d", "s",
+                  {{"one", 1000, false, false}, {"two", 2000, false, false}});
+  r.cards.addCard("Bare", 'R', "1", "x", "d", "s", {});
+  r.cards.addCard("Bare quiet", 'R', "1", "x", "d", "", {});
+  r.keys("enter");
+  CHECK(r.card.loaded());
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("back down enter");
+  CHECK_EQ(r.card.selectedRow(), 0);
+  // No firmware: the note is row 0 and can't be selected, so it starts on About.
+  r.keys("back down enter");
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.draw();
+  r.keys("up");
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("back down enter");
+  CHECK_EQ(r.card.selectedRow(), 0);
+  r.draw();
+  r.keys("enter");  // nothing to open
+  CHECK_EQ(r.app.stackDepth(), 1);
+}
+
+TEST(cards_ui_card_that_cant_be_read_says_so_and_back_leaves) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.detailFails = true;
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(r.app.top() == &r.card);
+  CHECK(!r.card.loaded());
+  r.draw();
+  CHECK(hasInk(r.canvas, 20, 60, 220, 100));
+  r.keys("down up enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(cards_ui_card_enter_on_a_firmware_opens_the_write_screen) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setLink(Link::BootRom, 0x2E8A, 0x0003);
+  r.keys("down down down enter");  // Dual: two firmwares, the first on the SD card
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 2);
+  CHECK(r.app.top() == &r.write);
+  CHECK(r.write.source().kind == WriteSource::Kind::CatalogCard);
+  CHECK_EQ(r.write.source().index, 3);
+  CHECK_EQ(r.write.source().variant, 0);
+  CHECK(std::strcmp(r.write.name(), "Dual") == 0);
+  CHECK_EQ(r.write.bytes(), 300000u);
+  CHECK(!r.write.bigCard());
+  CHECK(r.write.step() == WriteScreen::Step::Insert);
+  // And all the way: Enter, Yes starts a job for it.
+  r.ticks(2);
+  r.keys("enter right enter");
+  CHECK_EQ(r.cards.writesStarted, 1);
+  CHECK_EQ(r.cards.lastSource.index, 3);
+  CHECK(std::strcmp(r.cards.job().name, "Dual") == 0);
+}
+
+TEST(cards_ui_card_second_firmware_writes_variant_one) {
+  Rig r(true);
+  r.cards.addCard("Pair", 'R', "1", "x", "d", "s",
+                  {{"one", 1000, true, false}, {"two", 2000, true, false}});
+  r.keys("enter down enter");
+  CHECK(r.app.top() == &r.write);
+  CHECK_EQ(r.write.source().variant, 1);
+  CHECK_EQ(r.write.bytes(), 2000u);
+}
+
+TEST(cards_ui_card_big_firmware_passes_bigcard_and_the_insert_step_warns) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setLink(Link::BootRom, 0x2E8A, 0x0003);
+  r.keys("f enter");  // "Fat"
+  CHECK(std::strcmp(r.cards.cardList[static_cast<size_t>(r.card.index())].detail.title, "Fat") ==
+        0);
+  r.keys("enter");
+  CHECK(r.app.top() == &r.write);
+  CHECK(r.write.bigCard());
+  CHECK(r.write.step() == WriteScreen::Step::Insert);
+  r.draw();
+  CHECK(hasColor(r.canvas, 0, 60, 240, 90, ui::kWarn));
+  // Everything on the screen is still inside the body.
+  CHECK(hasInk(r.canvas, 0, 120, 240, 134));
+}
+
+TEST(cards_ui_write_insert_has_no_warning_for_an_ordinary_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setLink(Link::BootRom, 0x2E8A, 0x0003);
+  r.keys("enter enter");
+  CHECK(r.app.top() == &r.write);
+  CHECK(!r.write.bigCard());
+  r.draw();
+  CHECK(!hasColor(r.canvas, 0, 16, 240, 134, ui::kWarn));
+  // A second begin without the flag clears the first's.
+  r.write.begin({WriteSource::Kind::CatalogCard, 0, 0}, "x", 1, true);
+  CHECK(r.write.bigCard());
+  r.write.begin({WriteSource::Kind::CatalogCard, 0, 0}, "x", 1);
+  CHECK(!r.write.bigCard());
+}
+
+TEST(cards_ui_card_firmware_not_on_the_sd_card_toasts_instead) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setLink(Link::BootRom, 0x2E8A, 0x0003);
+  r.keys("down enter");  // Alto Beta: its only firmware isn't there
+  CHECK_EQ(r.card.selectedRow(), 0);
+  CHECK(!r.toast());
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.toast());
+  CHECK_EQ(r.cards.writesStarted, 0);
+}
+
+TEST(cards_ui_card_about_row_opens_the_description) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("enter down");  // Alpha Delay: one firmware, then About
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("down");
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 2);
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
+  CHECK_EQ(r.card.about().lineCount(), 2);
+  r.draw();
+  r.keys("back");
+  CHECK(r.app.top() == &r.card);
+}
+
+TEST(cards_ui_card_without_a_summary_has_no_about_row) {
+  Rig r(true);
+  r.cards.addCard("Quiet", 'R', "1", "x", "d", "", {{"fw", 1000, true, false}});
+  r.keys("enter");
+  r.draw();
+  r.keys("down down down");
+  CHECK_EQ(r.card.selectedRow(), 0);
+  CHECK_EQ(r.card.visibleRows(), 1);
+}
+
+TEST(cards_ui_card_header_lines_fit_whatever_they_hold) {
+  Rig r(true);
+  // Everything at its longest.
+  const std::string title(40, 'W');
+  const std::string creator(48, 'C');
+  r.cards.addCard(title.c_str(), 'W', "1.2.3.4.5.6.7.8", creator.c_str(),
+                  std::string(160, 'x').c_str(), std::string(900, 'y').c_str(),
+                  {{"a", 1, true, true}, {"b", 1, true, true}, {"c", 1, true, true},
+                   {"d", 1, true, true}},
+                  true);
+  r.keys("enter");
+  r.draw();
+  // Nothing in the right margin above the list, and the list keeps three rows.
+  CHECK(!hasInk(r.canvas, 237, 18, 240, 60));
+  CHECK(r.card.visibleRows() >= 3);
+  // The same with a short everything: all rows fit.
+  Rig q(true);
+  q.cards.addCard("Mid", 'B', "2", "Somebody", "One line.", "More.",
+                  {{"a", 1, true, false}, {"b", 1, true, false}, {"c", 1, true, false},
+                   {"d", 1, true, false}});
+  q.keys("enter");
+  q.draw();
+  CHECK_EQ(q.card.visibleRows(), 5);
+}
+
+TEST(cards_ui_card_long_description_keeps_three_rows) {
+  Rig r(true);
+  r.cards.addCard("Wobbling Moon Grain Cluster", 'B', "2.4.1", "Somebody With A Rather Long Name",
+                  std::string(150, 'x').c_str(), "A summary.",
+                  {{"a", 1, true, false}, {"b", 1, true, false}, {"c", 1, true, false},
+                   {"d", 1, true, false}});
+  r.keys("enter");
+  r.draw();
+  CHECK(r.card.visibleRows() >= 3);
+  CHECK(r.card.visibleRows() < 5);
+  // The list scrolls to reach About.
+  r.keys("down down down down");
+  CHECK_EQ(r.card.selectedRow(), 4);
+  r.draw();
+  r.keys("enter");
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
+}
+
+TEST(cards_ui_card_short_fits_in_the_body) {
+  // The hint is only drawn when it costs no row: a card that fills the list has none.
+  Rig r(true);
+  r.cards.addCard("Mid", 'R', "2", "Somebody", "One line.", "More.",
+                  {{"a", 1, true, false}, {"b", 1, true, false}, {"c", 1, true, false},
+                   {"d", 1, true, false}});
+  r.keys("enter");
+  r.draw();
+  CHECK_EQ(r.card.visibleRows(), 5);
+  Rig q(true);
+  q.cards.addCard("Mid", 'R', "2", "Somebody", "One line.", "", {{"a", 1, true, false}});
+  q.keys("enter");
+  q.draw();
+  CHECK(hasColor(q.canvas, 4, 72, 200, 90, ui::kTextDim));  // the hint, under the one row
+  // Five rows use all the room: the bottom of the body holds the last row, not a hint.
+  CHECK(!hasColor(r.canvas, 4, 124, 200, 134, ui::kTextDim));
+}
+
+// ---- About ----
+
+namespace {
+
+// `n` lines "line 1", "line 2" and so on, joined by '\n'.
+std::string numbered(int n) {
+  std::string text;
+  for (int i = 1; i <= n; ++i) {
+    if (i > 1) text += '\n';
+    text += "line " + std::to_string(i);
+  }
+  return text;
+}
+
+}  // namespace
+
+TEST(cards_ui_about_scrolls_by_line_and_page_and_clamps) {
+  Rig r;
+  AboutScreen about;
+  const std::string text = numbered(25);
+  about.begin("Title", text.c_str());
+  r.app.push(&about);
+  r.draw();
+  const int visible = about.visibleLines();
+  CHECK_EQ(visible, 10);
+  CHECK_EQ(about.lineCount(), 25);
+  CHECK_EQ(about.scroll(), 0);
+  r.keys("up left");
+  CHECK_EQ(about.scroll(), 0);
+  r.keys("down");
+  CHECK_EQ(about.scroll(), 1);
+  r.keys("right");
+  CHECK_EQ(about.scroll(), 11);
+  r.keys("right");
+  CHECK_EQ(about.scroll(), 25 - visible);  // the last line is at the bottom, no further
+  for (int i = 0; i < 5; ++i) r.keys("down");
+  CHECK_EQ(about.scroll(), 25 - visible);
+  r.keys("left");
+  CHECK_EQ(about.scroll(), 25 - 2 * visible);
+  r.keys("up");
+  CHECK_EQ(about.scroll(), 25 - 2 * visible - 1);
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(cards_ui_about_short_text_does_not_scroll) {
+  Rig r;
+  AboutScreen about;
+  const std::string text = numbered(4);
+  about.begin("Title", text.c_str());
+  r.app.push(&about);
+  r.draw();
+  r.keys("down right down");
+  CHECK_EQ(about.scroll(), 0);
+  // No scroll mark.
+  CHECK(!hasColor(r.canvas, 230, 33, 240, 133, ui::kTextDim));
+
+  AboutScreen longer;
+  const std::string many = numbered(30);
+  longer.begin("Title", many.c_str());
+  r.app.push(&longer);
+  r.draw();
+  CHECK_EQ(r.canvas.at(236, 40), ui::kTextDim);
+}
+
+TEST(cards_ui_about_begin_resets_the_scroll) {
+  Rig r;
+  AboutScreen about;
+  const std::string text = numbered(40);
+  about.begin("Title", text.c_str());
+  r.app.push(&about);
+  r.draw();
+  r.keys("right right");
+  CHECK(about.scroll() > 0);
+  about.begin("Other", text.c_str());
+  CHECK_EQ(about.scroll(), 0);
+}
+
+TEST(cards_ui_about_counts_wrapped_lines_and_paragraphs) {
+  AboutScreen about;
+  // Twenty four-letter words: seven a line, so three lines.
+  std::string words;
+  for (int i = 0; i < 20; ++i) words += i ? " word" : "word";
+  about.begin("T", words.c_str());
+  CHECK_EQ(about.lineCount(), 3);
+  // A word longer than the line is broken.
+  about.begin("T", std::string(50, 'x').c_str());
+  CHECK_EQ(about.lineCount(), 2);
+  // A blank line between paragraphs counts as one line.
+  about.begin("T", "one\n\ntwo");
+  CHECK_EQ(about.lineCount(), 3);
+  about.begin("T", "one\ntwo\n");
+  CHECK_EQ(about.lineCount(), 2);
+  about.begin("T", "");
+  CHECK_EQ(about.lineCount(), 0);
+  about.begin(nullptr, nullptr);
+  CHECK_EQ(about.lineCount(), 0);
+}
+
+TEST(cards_ui_about_draws_the_blank_line_between_paragraphs) {
+  Rig r;
+  AboutScreen about;
+  about.begin("Head", "aaa\n\nbbb");
+  r.app.push(&about);
+  r.draw();
+  // Text starts at y = 33: lines at 33, 43 (blank) and 53.
+  CHECK(hasInk(r.canvas, 4, 33, 30, 41));
+  CHECK(!hasInk(r.canvas, 4, 43, 230, 51));
+  CHECK(hasInk(r.canvas, 4, 53, 30, 61));
+  // The heading is in the accent colour.
+  CHECK(hasColor(r.canvas, 4, 19, 40, 27, ui::kAccent));
+}
+
+TEST(cards_ui_about_shows_lines_from_the_scroll) {
+  Rig r;
+  AboutScreen about;
+  std::string text = "first";
+  for (int i = 0; i < 20; ++i) text += "\nmore";
+  about.begin("Head", text.c_str());
+  r.app.push(&about);
+  r.draw();
+  const bool firstShown = hasInk(r.canvas, 4, 33, 100, 41);
+  CHECK(firstShown);
+  r.keys("down");
+  r.draw();
+  // The top line is "more" now, and the rows stay inside the body.
+  CHECK(hasInk(r.canvas, 4, 33, 100, 41));
+  CHECK(!hasInk(r.canvas, 4, 133, 100, 135));
+}
+
+// ---- FakeCards catalogue ----
+
+TEST(cards_ui_fake_catalogue_serves_cards_only_when_ready) {
+  FakeCards f;
+  CHECK(f.catalog().state == CatalogState::Missing);
+  CardEntry e;
+  CHECK(!f.card(0, e));
+  const int a = f.addCard("A", 'B', "1", "me", "d", "s", {{"x", 100, true, false}});
+  const int b = f.addCard("B", 'R', "1", "me", "d", "s",
+                          {{"y", 200, false, true}, {"z", 300, true, true}});
+  CHECK_EQ(a, 0);
+  CHECK_EQ(b, 1);
+  CHECK(f.catalog().state == CatalogState::Ready);
+  CHECK_EQ(f.catalog().cards, 2);
+  CHECK(f.card(1, e));
+  CHECK(std::strcmp(e.title, "B") == 0);
+  CHECK_EQ(e.firmwares, 2);
+  CHECK(e.needs16mb);
+  CHECK(f.card(0, e));
+  CHECK(!e.needs16mb);
+  CHECK_EQ(e.status, 'B');
+  CHECK(!f.card(2, e));
+  CHECK(!f.card(-1, e));
+  CHECK_EQ(f.cardOnSd(0), 1);
+  CHECK_EQ(f.cardOnSd(1), 2);
+  f.catalogStatus.state = CatalogState::Broken;
+  CHECK(!f.card(0, e));
+}
+
+TEST(cards_ui_fake_catalogue_detail_and_firmware_bytes) {
+  FakeCards f;
+  f.addCard("A", 'R', "1", "me", "d", "s", {{"x", 100, true, false}});
+  f.addCard("B", 'R', "1", "me", "d", "s", {{"y", 200, false, false}, {"z", 300, true, false}});
+  CardDetail d;
+  CHECK(f.cardDetail(1, d));
+  CHECK_EQ(d.firmwareCount, 2);
+  CHECK(std::strlen(d.firmwares[0].sha256) == 64);
+  CHECK(std::strcmp(d.firmwares[0].sha256, d.firmwares[1].sha256) != 0);
+  CHECK_EQ(f.firmwareBytes(d.firmwares[0].sha256), 0u);  // not on the SD card
+  CHECK_EQ(f.firmwareBytes(d.firmwares[1].sha256), 300u);
+  CHECK_EQ(f.firmwareBytes("nope"), 0u);
+  CardDetail first;
+  CHECK(f.cardDetail(0, first));
+  CHECK(std::strcmp(first.firmwares[0].sha256, d.firmwares[0].sha256) != 0);
+  CHECK_EQ(f.firmwareBytes(first.firmwares[0].sha256), 100u);
+  f.detailFails = true;
+  CHECK(!f.cardDetail(0, d));
+  f.detailFails = false;
+  CHECK(!f.cardDetail(5, d));
+}
+
+TEST(cards_ui_fake_catalogue_writes_need_the_firmware_on_the_sd_card) {
+  FakeCards f;
+  f.addCard("Alpha", 'R', "1", "me", "d", "s", {{"x", 100, false, false}, {"w", 150, true, false}});
+  WriteSource s{WriteSource::Kind::CatalogCard, 0, 0};
+  CHECK(!f.startWrite(s));  // not on the SD card
+  s.variant = 1;
+  CHECK(f.startWrite(s));
+  CHECK(std::strcmp(f.job().name, "Alpha") == 0);
+  CHECK(f.job().running);
+  CHECK_EQ(f.lastSource.variant, 1);
+  CHECK(!f.startWrite(s));  // busy
+  f.finish({});
+  s.variant = 2;
+  CHECK(!f.startWrite(s));
+  s = {WriteSource::Kind::CatalogCard, 4, 0};
+  CHECK(!f.startWrite(s));
+  s = {WriteSource::Kind::CatalogCard, -1, 0};
+  CHECK(!f.startWrite(s));
+  // Local files are as before.
+  CHECK(!f.startWrite({WriteSource::Kind::LocalFile, 0, 0}));
+  f.addFile("mine.uf2", 10);
+  CHECK(f.startWrite({WriteSource::Kind::LocalFile, 0, 0}));
+  CHECK(std::strcmp(f.job().name, "mine.uf2") == 0);
 }
 
 // ---- LocalFiles ----
