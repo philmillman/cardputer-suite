@@ -41,6 +41,8 @@ ui::SplashScreen gSplash;
 
 wscards::Worker gWorker;
 cards::WriteScreen gWriteScreen(gWorker);
+cards::CardScreen gCardScreen(gWorker, gWriteScreen);
+cards::CardsScreen gCardsPage(gWorker, gCardScreen);
 cards::FilesScreen gFilesPage(gWorker, gWriteScreen);
 cards::ComputerScreen gComputerPage(gWorker);
 cards::SystemPage gSystemPage;
@@ -142,6 +144,7 @@ extern "C" void app_main(void) {
 
   setStage("worker");
   report("Worker", gWorker.begin());
+  gApp.addPage(&gCardsPage);
   gApp.addPage(&gFilesPage);
   gApp.addPage(&gComputerPage);
   gApp.addPage(&gSystemPage);

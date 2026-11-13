@@ -1,7 +1,14 @@
 #include "cards_worker.h"
 
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "esp_log.h"
 #include "platform/sd_card.h"
@@ -15,6 +22,38 @@ constexpr const char* kTag = "worker";
 constexpr uint32_t kStackBytes = 8192;
 // Below the USB tasks, so a transfer's answer is never kept waiting by the writer.
 constexpr UBaseType_t kPriority = 5;
+
+// How many firmware files the SD card is looked through for. More than the catalogue has
+// by a wide margin; any beyond it just don't show as being there.
+constexpr int kMaxFirmwareFiles = 768;
+
+// The first 16 hex characters of a hash, as a number: enough to tell every firmware in a
+// catalogue apart, at a tenth of the memory.
+bool hashPrefix(const char* hex, uint64_t& out) {
+  uint64_t value = 0;
+  for (int i = 0; i < 16; ++i) {
+    const char c = hex[i];
+    int digit;
+    if (c >= '0' && c <= '9') {
+      digit = c - '0';
+    } else if (c >= 'a' && c <= 'f') {
+      digit = c - 'a' + 10;
+    } else if (c >= 'A' && c <= 'F') {
+      digit = c - 'A' + 10;
+    } else {
+      return false;
+    }
+    value = value << 4 | static_cast<uint64_t>(digit);
+  }
+  out = value;
+  return true;
+}
+
+uint32_t fileBytes(const char* path) {
+  struct stat info;
+  if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) return 0;
+  return static_cast<uint32_t>(info.st_size);
+}
 
 // The file's name without its extension, for the screen.
 void displayName(const char* file, char* out, size_t size) {
@@ -40,13 +79,164 @@ int UsbTransport::bulkIn(uint8_t* out, int capacity, uint32_t timeoutMs) {
 
 esp_err_t Worker::begin() {
   lock_ = xSemaphoreCreateMutex();
-  if (!lock_) return ESP_ERR_NO_MEM;
+  catalogLock_ = xSemaphoreCreateMutex();
+  if (!lock_ || !catalogLock_) return ESP_ERR_NO_MEM;
   scanLocal();
   if (xTaskCreatePinnedToCore(taskEntry, "cards", kStackBytes, this, kPriority, &task_, 1) !=
       pdPASS) {
     return ESP_ERR_NO_MEM;
   }
+  // The catalogue takes a few seconds to read, so the screens come up without it.
+  queue(Request::Catalog);
   return ESP_OK;
+}
+
+bool Worker::queue(Request request) {
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  const bool free = !status_.running && request_ == Request::None;
+  if (free) request_ = request;
+  xSemaphoreGive(lock_);
+  if (free) xTaskNotifyGive(task_);
+  return free;
+}
+
+void Worker::setCatalog(cards::CatalogState state, uint32_t done, uint32_t total) {
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  catalog_.state = state;
+  catalog_.done = done;
+  catalog_.total = total;
+  catalog_.cards = state == cards::CatalogState::Ready ? index_.count() : 0;
+  xSemaphoreGive(lock_);
+}
+
+void Worker::onCatalogProgress(uint32_t done, uint32_t total, void* self) {
+  static_cast<Worker*>(self)->setCatalog(cards::CatalogState::Building, done, total);
+}
+
+cards::CatalogStatus Worker::catalog() const {
+  if (!lock_) return cards::CatalogStatus();
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  const cards::CatalogStatus copy = catalog_;
+  xSemaphoreGive(lock_);
+  return copy;
+}
+
+bool Worker::card(int index, cards::CardEntry& out) const {
+  if (catalog().state != cards::CatalogState::Ready) return false;
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  const cards::CardEntry* entry = index_.entry(index);
+  if (entry) out = *entry;
+  xSemaphoreGive(catalogLock_);
+  return entry != nullptr;
+}
+
+uint8_t Worker::cardOnSd(int index) const {
+  if (index < 0 || index >= cards::CatalogIndex::kMaxCards) return 0;
+  return catalog().state == cards::CatalogState::Ready ? onSd_[index] : 0;
+}
+
+bool Worker::cardDetail(int index, cards::CardDetail& out) {
+  if (catalog().state != cards::CatalogState::Ready) return false;
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  const bool ok = index_.read(index, out);
+  xSemaphoreGive(catalogLock_);
+  return ok;
+}
+
+uint32_t Worker::firmwareBytes(const char* sha256) const {
+  char path[112];
+  if (!cards::firmwarePath(platform::kSdMountPoint, sha256, path, sizeof(path))) return 0;
+  return fileBytes(path);
+}
+
+// Reads the firmware folder once and notes, for each card, which of its firmwares are in
+// it. Asking the SD card about each file by name would walk the folder a hundred and
+// fifty times over.
+void Worker::findFirmwareOnSd() {
+  std::memset(onSd_, 0, sizeof(onSd_));
+  std::unique_ptr<uint64_t[]> present(new (std::nothrow) uint64_t[kMaxFirmwareFiles]);
+  if (!present) return;
+  int count = 0;
+  char folder[48];
+  std::snprintf(folder, sizeof(folder), "%s/%s", platform::kSdMountPoint, cards::kFirmwareFolder);
+  if (DIR* dir = opendir(folder)) {
+    while (dirent* entry = readdir(dir)) {
+      // "<64 hex characters>.uf2"
+      const char* name = entry->d_name;
+      if (std::strlen(name) != 68 || count == kMaxFirmwareFiles) continue;
+      if (hashPrefix(name, present[count])) ++count;
+    }
+    closedir(dir);
+  }
+  std::sort(present.get(), present.get() + count);
+
+  const int cards = index_.count();
+  for (int i = 0; i < cards; ++i) {
+    xSemaphoreTake(catalogLock_, portMAX_DELAY);
+    uint8_t bits = 0;
+    if (index_.read(i, detail_)) {
+      for (int f = 0; f < detail_.firmwareCount; ++f) {
+        uint64_t prefix = 0;
+        if (hashPrefix(detail_.firmwares[f].sha256, prefix) &&
+            std::binary_search(present.get(), present.get() + count, prefix)) {
+          bits = static_cast<uint8_t>(bits | 1u << f);
+        }
+      }
+    }
+    onSd_[i] = bits;
+    xSemaphoreGive(catalogLock_);
+    if (i % 16 == 0) {
+      setCatalog(cards::CatalogState::Building, static_cast<uint32_t>(i),
+                 static_cast<uint32_t>(cards));
+    }
+  }
+}
+
+void Worker::loadCatalog() {
+  char json[64];
+  char index[64];
+  std::snprintf(json, sizeof(json), "%s/%s", platform::kSdMountPoint, cards::kCatalogFile);
+  std::snprintf(index, sizeof(index), "%s/%s", platform::kSdMountPoint, cards::kIndexFile);
+
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  index_.close();
+  xSemaphoreGive(catalogLock_);
+
+  const uint32_t jsonBytes = platform::sdMounted() ? fileBytes(json) : 0;
+  if (jsonBytes == 0) {
+    setCatalog(cards::CatalogState::Missing);
+    return;
+  }
+  setCatalog(cards::CatalogState::Building, 0, jsonBytes);
+  bool built = false;
+  if (!cards::catalogIndexIsCurrent(index, jsonBytes)) {
+    const cards::CatalogBuild build = cards::buildCatalogIndex(json, index, onCatalogProgress, this);
+    ESP_LOGI(kTag, "built the index: ok %d, %d cards, %d firmwares, %d left out", build.ok,
+             build.cards, build.firmwares, build.skipped);
+    if (!build.ok) {
+      setCatalog(cards::CatalogState::Broken);
+      return;
+    }
+    built = true;
+  }
+
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  bool open = index_.open(index);
+  xSemaphoreGive(catalogLock_);
+  if (!open && !built) {
+    // It looked whole from its first and last lines, and wasn't. Make it again.
+    if (cards::buildCatalogIndex(json, index, onCatalogProgress, this).ok) {
+      xSemaphoreTake(catalogLock_, portMAX_DELAY);
+      open = index_.open(index);
+      xSemaphoreGive(catalogLock_);
+    }
+  }
+  if (!open) {
+    setCatalog(cards::CatalogState::Broken);
+    return;
+  }
+  findFirmwareOnSd();
+  setCatalog(cards::CatalogState::Ready);
 }
 
 cards::LinkStatus Worker::link() const {
@@ -74,11 +264,27 @@ void Worker::scanLocal() {
 }
 
 bool Worker::startWrite(const cards::WriteSource& source) {
-  if (!lock_ || source.kind != cards::WriteSource::Kind::LocalFile) return false;
-  cards::LocalFile file;
+  if (!lock_) return false;
   char path[sizeof(path_)];
-  if (!files_.file(source.index, file) || !files_.path(source.index, path, sizeof(path))) {
-    return false;
+  char name[sizeof(status_.name)];
+  if (source.kind == cards::WriteSource::Kind::LocalFile) {
+    cards::LocalFile file;
+    if (!files_.file(source.index, file) || !files_.path(source.index, path, sizeof(path))) {
+      return false;
+    }
+    displayName(file.name, name, sizeof(name));
+  } else {
+    if (catalog().state != cards::CatalogState::Ready) return false;
+    xSemaphoreTake(catalogLock_, portMAX_DELAY);
+    bool found = index_.read(source.index, detail_) && source.variant >= 0 &&
+                 source.variant < detail_.firmwareCount;
+    if (found) {
+      found = cards::firmwarePath(platform::kSdMountPoint,
+                                  detail_.firmwares[source.variant].sha256, path, sizeof(path));
+      std::snprintf(name, sizeof(name), "%s", detail_.title);
+    }
+    xSemaphoreGive(catalogLock_);
+    if (!found || fileBytes(path) == 0) return false;
   }
   xSemaphoreTake(lock_, portMAX_DELAY);
   const bool free = !status_.running && request_ == Request::None;
@@ -88,7 +294,7 @@ bool Worker::startWrite(const cards::WriteSource& source) {
     status_.kind = cards::JobKind::Write;
     status_.running = true;
     status_.phase = cards::WritePhase::Checking;
-    displayName(file.name, status_.name, sizeof(status_.name));
+    std::memcpy(status_.name, name, sizeof(status_.name));
     request_ = Request::Write;
   }
   xSemaphoreGive(lock_);
@@ -106,12 +312,7 @@ cards::JobStatus Worker::job() const {
 
 bool Worker::restartComputer() {
   if (!lock_ || link().link != cards::Link::BootRom) return false;
-  xSemaphoreTake(lock_, portMAX_DELAY);
-  const bool free = !status_.running && request_ == Request::None;
-  if (free) request_ = Request::Restart;
-  xSemaphoreGive(lock_);
-  if (free) xTaskNotifyGive(task_);
-  return free;
+  return queue(Request::Restart);
 }
 
 void Worker::onWriteProgress(cards::WritePhase phase, uint32_t done, uint32_t total) {
@@ -160,6 +361,8 @@ void Worker::run() {
     } else if (request == Request::Restart) {
       cards::picoboot::Session session(transport_);
       if (session.reset()) session.reboot();
+    } else if (request == Request::Catalog) {
+      loadCatalog();
     }
   }
 }

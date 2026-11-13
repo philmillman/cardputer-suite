@@ -35,6 +35,7 @@ class FileReader : public Reader {
   int read(uint8_t* out, int length) override;
 
  private:
+  static constexpr int kBufferBytes = 4096;
   std::FILE* file_ = nullptr;
   uint32_t size_ = 0;
 };

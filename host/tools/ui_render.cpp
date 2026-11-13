@@ -415,6 +415,8 @@ std::vector<Scenario> scenarios() {
 struct CardsPages {
   FakeCards model;
   cards::WriteScreen write{model};
+  cards::CardScreen card{model, write};
+  cards::CardsScreen catalogue{model, card};
   cards::FilesScreen files{model, write};
   cards::ComputerScreen computer{model};
   cards::SystemPage system;
@@ -449,6 +451,95 @@ void fillFiles(FakeCards& c) {
   c.addFile("Sample Slicer.uf2", 16777216);
 }
 
+// Invented cards, not the real catalogue: enough to scroll, and one of each kind of thing
+// the screens treat differently.
+void fillCatalogue(FakeCards& c) {
+  const uint32_t k = 1024;
+  c.addCard("Amber Drift", 'R', "1.0", "Test Maker",
+            "A slow, drifting sample player for long ambient pieces.",
+            "Plays a sample slowly, so it drifts.\nTurn the main knob to choose where.",
+            {{"Amber Drift", 212 * k, true, false}});
+  c.addCard("Arpeggio Garden", 'B', "0.9", "Fern Studio", "Grows arpeggios from a few notes.",
+            "Hold a chord and the garden grows.", {{"Arpeggio Garden", 300 * k, false, false}});
+  c.addCard("Basil Echo", 'R', "2.1", "Test Maker", "A tape echo, with a stereo version.",
+            "Echo with wow and flutter.",
+            {{"Basil Echo", 250 * k, true, false}, {"Basil Echo Stereo", 280 * k, true, false}});
+  c.addCard("Brass Tacks", 'W', "-", "Test Maker", "Hammered metal sounds, still being tuned.", "",
+            {{"Brass Tacks", 190 * k, false, false}});
+  c.addCard("Cinder Clock", 'R', "1.2", "Ash Audio", "A clock divider with a glowing swing control.",
+            "Divides and multiplies a clock.", {{"Cinder Clock", 120 * k, true, false}});
+  c.addCard("Copper Loop", 'R', "1.0", "Ash Audio", "Loops what you play, round and round.",
+            "A looper.", {{"Copper Loop", 400 * k, false, false}});
+  c.addCard("Dust Choir", 'R', "0.3", "Fern Studio", "Choral pads from noise.", "Voices in dust.",
+            {{"Dust Choir", 330 * k, true, false}}, true);
+  c.addCard("Ember Pad", 'B', "0.5", "Ash Audio", "A warm pad with a huge sample bank.", "",
+            {{"Ember Pad", 12u * 1024 * k, false, true}});
+  c.addCard("Fern Sampler", 'R', "3.0", "Fern Studio", "Four voices of sample playback from flash.",
+            "Big samples need the big card.", {{"Fern Sampler", 3900 * k, true, true}});
+  c.addCard("Glass Bells", 'R', "1.0", "Test Maker", "Struck glass, tuned to the knob.",
+            "Bells.", {});
+  c.addCard("Harbour Fog", 'R', "1.1", "Test Maker", "Reverb.", "", {{"Harbour Fog", 260 * k, true, false}});
+  c.addCard("Ivory Grains", 'R', "1.4", "Test Maker", "Granular piano.", "",
+            {{"Ivory Grains", 500 * k, false, false}});
+  c.addCard("Juniper Gate", 'R', "1.0", "Ash Audio", "A gate and trigger toolbox.", "",
+            {{"Juniper Gate", 90 * k, true, false}});
+  c.addCard("Kelp Sequencer", 'B', "0.7", "Fern Studio", "Eight steps that wave about.", "",
+            {{"Kelp Sequencer", 140 * k, false, false}});
+  c.addCard("Lantern Delay", 'R', "1.0", "Test Maker", "A delay that glows.", "",
+            {{"Lantern Delay", 150 * k, true, false}});
+  c.addCard("Moth Oscillator", 'R', "1.3", "Test Maker", "Wobbly oscillators.", "",
+            {{"Moth Oscillator", 170 * k, true, false}});
+  c.addCard("Nettle Filter", 'W', "-", "Ash Audio", "A prickly filter.", "",
+            {{"Nettle Filter", 110 * k, false, false}});
+  c.addCard("Orbit Slicer", 'R', "2.0", "Fern Studio", "Slices audio into orbiting pieces.",
+            "Slice and rearrange.",
+            {{"Orbit Slicer", 300 * k, true, false}, {"Orbit Slicer Lite", 200 * k, false, false}});
+  c.addCard("Pebble Clock Divider", 'R', "1.0", "Test Maker", "Clocks.", "",
+            {{"Pebble Clock Divider", 80 * k, false, false}});
+  c.addCard("Quartz Verb", 'R', "1.0", "Ash Audio", "A bright reverb.", "",
+            {{"Quartz Verb", 280 * k, true, false}});
+  c.addCard("Rust Machine", 'R', "1.0", "Test Maker", "A drum machine.", "",
+            {{"Rust Machine", 640 * k, false, false}});
+  c.addCard("Static Weather", 'R', "1.0", "Test Maker", "Noise and crackle.", "",
+            {{"Static Weather", 100 * k, true, false}});
+  c.addCard("Tern Quantiser", 'R', "1.0", "Fern Studio", "Snaps notes to a scale.", "",
+            {{"Tern Quantiser", 100 * k, false, false}});
+  c.addCard("Umber Lines", 'B', "0.2", "Ash Audio", "A line drawing sequencer.", "",
+            {{"Umber Lines", 130 * k, false, false}});
+  c.addCard("Velvet Pulse", 'R', "1.0", "Test Maker", "Soft pulse waves.", "",
+            {{"Velvet Pulse", 100 * k, true, false}});
+  c.addCard("Willow Shaper", 'R', "1.0", "Test Maker", "A wave shaper.", "",
+            {{"Willow Shaper", 100 * k, false, false}});
+  static const char kSummary[] =
+      "Wobbling Moon takes whatever comes in and breaks it into tiny grains, then plays them "
+      "back in clusters that drift in and out of time.\n\n"
+      "The main knob sets the size of the grains, from a fine dust to long smears. The X knob "
+      "sets how many play at once, and Y picks how far each one is moved around.\n\n"
+      "Switch Up holds the clouds still. Switch Middle follows the input. Switch Down freezes "
+      "everything so you can play over it.\n\n"
+      "Pulse in 1 starts a new cluster. Pulse out 1 fires as each cluster begins. CV in 1 and 2 "
+      "move the grain size and the spread.\n\n"
+      "This version has four builds: mono and stereo, each in a short and a long buffer. The "
+      "long buffers use most of the flash, so they need the larger card. Start with the short "
+      "mono one if you are not sure.\n\n"
+      "Made for the Workshop System. Share what you make.";
+  c.addCard("Wobbling Moon Grain Cluster", 'B', "2.4.1", "Somebody With A Rather Long Name",
+            "Breaks sound into tiny grains and plays them back in drifting clusters. Mono and "
+            "stereo builds, short and long buffers; the long ones need the bigger card to fit.",
+            kSummary,
+            {{"Wobbling Moon mono, short buffer", 300 * k, true, false},
+             {"Wobbling Moon stereo, short buffer", 420 * k, true, false},
+             {"Wobbling Moon mono, long buffer", 6u * 1024 * k, false, true},
+             {"Wobbling Moon stereo, long buffer", 7u * 1024 * k, true, true}},
+            true);
+  c.addCard("Xylo Sprinkler", 'R', "1.0", "Test Maker", "Random xylophone.", "",
+            {{"Xylo Sprinkler", 100 * k, true, false}});
+  c.addCard("Yarrow Tape", 'R', "1.0", "Test Maker", "Tape saturation.", "",
+            {{"Yarrow Tape", 100 * k, false, false}});
+  c.addCard("Zinc Phaser", 'R', "1.0", "Ash Audio", "A phaser.", "",
+            {{"Zinc Phaser", 100 * k, true, false}});
+}
+
 cards::WriteResult failure(cards::WriteError error) {
   cards::WriteResult r;
   r.error = error;
@@ -457,7 +548,7 @@ cards::WriteResult failure(cards::WriteError error) {
 
 std::vector<CardsScenario> cardsScenarios() {
   std::vector<CardsScenario> list;
-  const char* kAsk = "enter enter";
+  const char* kAsk = "tab enter enter";
   auto add = [&](const char* name, const char* keys,
                  std::function<void(FakeCards&, FakeSystem&)> setUp,
                  std::function<void(FakeCards&)> after = nullptr) {
@@ -475,15 +566,52 @@ std::vector<CardsScenario> cardsScenarios() {
   const auto other = computer(cards::Link::Other);
   const auto boot = computer(cards::Link::BootRom);
   // Enter on the first file, then Yes in the dialog.
-  const char* kStart = "enter enter right enter";
+  const char* kStart = "tab enter enter right enter";
   auto fail = [&](const char* name, cards::WriteResult result) {
     add(name, kStart, boot, [result](FakeCards& c) { c.finish(result); });
   };
 
-  add("cards_files", "down down", files);
-  add("cards_files_empty", "", [](FakeCards&, FakeSystem&) {});
-  add("cards_files_no_sd", "", [](FakeCards& c, FakeSystem&) { c.sd = false; });
-  add("cards_files_many", "down down down down down down down down down down down down down",
+  auto catalogue = [](FakeCards& c, FakeSystem&) { fillCatalogue(c); };
+  auto bootCatalogue = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setLink(cards::Link::BootRom, 0x2E8A, 0x0003);
+  };
+  const char* kLong = "w w enter";  // Wobbling Moon, the long one
+  add("cards_list", "", catalogue);
+  add("cards_list_scrolled", "down down down down down down down down down down down down "
+                              "down down",
+      catalogue);
+  add("cards_list_jump", "m", catalogue);
+  add("cards_no_sd", "", [](FakeCards& c, FakeSystem&) { c.sd = false; });
+  add("cards_missing", "", [](FakeCards&, FakeSystem&) {});
+  add("cards_building", "", [](FakeCards& c, FakeSystem&) {
+    c.catalogStatus.state = cards::CatalogState::Building;
+    c.catalogStatus.done = 1800000;
+    c.catalogStatus.total = 3000000;
+  });
+  add("cards_broken", "", [](FakeCards& c, FakeSystem&) {
+    c.catalogStatus.state = cards::CatalogState::Broken;
+  });
+  add("cards_card", "enter", catalogue);
+  add("cards_card_two_firmwares", "b enter", catalogue);
+  add("cards_card_16mb", "f enter", catalogue);
+  add("cards_card_no_firmware", "g enter", catalogue);
+  add("cards_card_not_on_sd", "c c enter", catalogue);
+  add("cards_card_long", kLong, catalogue);
+  add("cards_card_unreadable", "enter", [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.detailFails = true;
+  });
+  add("cards_about", "w w enter down down down down enter", catalogue);
+  add("cards_about_scrolled", "w w enter down down down down enter down down down down down "
+                              "down down down",
+      catalogue);
+  add("cards_write_insert_16mb", "f enter enter", bootCatalogue);
+
+  add("cards_files", "tab down down", files);
+  add("cards_files_empty", "tab", [](FakeCards&, FakeSystem&) {});
+  add("cards_files_no_sd", "tab", [](FakeCards& c, FakeSystem&) { c.sd = false; });
+  add("cards_files_many", "tab down down down down down down down down down down down down down",
       [](FakeCards& c, FakeSystem&) {
         for (int i = 0; i < 40; ++i) {
           char name[32];
@@ -491,10 +619,10 @@ std::vector<CardsScenario> cardsScenarios() {
           c.addFile(name, 262144u + static_cast<uint32_t>(i) * 40960u);
         }
       });
-  add("cards_files_looked_again", "r", files);
-  add("cards_write_connect", "enter", none);
-  add("cards_write_other_device", "enter", other);
-  add("cards_write_insert", "enter", boot);
+  add("cards_files_looked_again", "tab r", files);
+  add("cards_write_connect", "tab enter", none);
+  add("cards_write_other_device", "tab enter", other);
+  add("cards_write_insert", "tab enter", boot);
   add("cards_write_ask", kAsk, boot);
   add("cards_write_checking", kStart, boot, [](FakeCards& c) {
     c.progress(cards::WritePhase::Checking, 100, 1000);
@@ -531,12 +659,12 @@ std::vector<CardsScenario> cardsScenarios() {
     r.address = 0x1000A011;
     fail("cards_write_failed_mismatch", r);
   }
-  add("cards_computer_none", "tab", none);
-  add("cards_computer_other", "tab", other);
-  add("cards_computer_ready", "tab", boot);
-  add("cards_computer_restart_ask", "tab down enter", boot);
-  add("cards_help", "tab enter", none);
-  add("cards_system", "tab tab", [](FakeCards& c, FakeSystem& f) {
+  add("cards_computer_none", "tab tab", none);
+  add("cards_computer_other", "tab tab", other);
+  add("cards_computer_ready", "tab tab", boot);
+  add("cards_computer_restart_ask", "tab tab down enter", boot);
+  add("cards_help", "tab tab enter", none);
+  add("cards_system", "tab tab tab", [](FakeCards& c, FakeSystem& f) {
     fillFiles(c);
     f.s.largestFreeBlock = 96 * 1024;
     f.s.freeHeap = 212 * 1024;
@@ -558,6 +686,7 @@ int renderCards(const std::string& outDir, int scale) {
     if (scenario.setUp) scenario.setUp(pages.model, system);
     syncCardsSystem(pages.model, system);
     ui::App app(system, {cards::kBadge, false, false});
+    app.addPage(&pages.catalogue);
     app.addPage(&pages.files);
     app.addPage(&pages.computer);
     app.addPage(&pages.system);

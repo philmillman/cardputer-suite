@@ -34,8 +34,9 @@ class WriteScreen : public ui::Screen {
  public:
   explicit WriteScreen(Model& model) : model_(model) {}
 
-  // Call before pushing: what to write, and what to call it on the screen.
-  void begin(const WriteSource& source, const char* name, uint32_t bytes);
+  // Call before pushing: what to write, and what to call it on the screen. `bigCard` says
+  // it only fits a 16MB card, which the Insert step then warns about.
+  void begin(const WriteSource& source, const char* name, uint32_t bytes, bool bigCard = false);
 
   const char* title() const override { return "Write card"; }
   bool overlay() const override { return step_ == Step::Working; }
@@ -50,6 +51,7 @@ class WriteScreen : public ui::Screen {
   const WriteSource& source() const { return source_; }
   const char* name() const { return name_; }
   uint32_t bytes() const { return bytes_; }
+  bool bigCard() const { return bigCard_; }
 
  private:
   void drawConnect(ui::Canvas& canvas, const ui::Rect& body, ui::App& app);
@@ -62,8 +64,92 @@ class WriteScreen : public ui::Screen {
   WriteSource source_;
   char name_[40] = "";
   uint32_t bytes_ = 0;
+  bool bigCard_ = false;
   Step step_ = Step::Connect;
   JobStatus job_;
+};
+
+// A card's long description, scrolled a line at a time. Borrows the text; it doesn't copy.
+class AboutScreen : public ui::Screen {
+ public:
+  void begin(const char* title, const char* text);
+
+  const char* title() const override { return "About"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  const char* heading_ = "";
+  const char* text_ = "";
+  int scroll_ = 0;     // the first line shown
+  int lineCount_ = 0;  // found by begin()
+  int visible_ = 10;   // lines that fit, as last drawn
+
+ public:
+  int scroll() const { return scroll_; }
+  int lineCount() const { return lineCount_; }
+  int visibleLines() const { return visible_; }
+};
+
+// One card from the catalogue: who made it, what it does, and its firmwares. Enter on a
+// firmware that's on the SD card opens the WriteScreen for it.
+class CardScreen : public ui::Screen {
+ public:
+  CardScreen(Model& model, WriteScreen& write) : model_(model), write_(write) {}
+
+  // Call before pushing. Reads the card's details from the SD card.
+  void begin(int index);
+
+  const char* title() const override { return "Card"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+  int index() const { return index_; }
+  bool loaded() const { return loaded_; }
+  int selectedRow() const { return selected_; }
+  const AboutScreen& about() const { return about_; }
+  // List rows the last draw had room for; 0 before the first draw.
+  int visibleRows() const { return visibleRows_; }
+
+ private:
+  Model& model_;
+  WriteScreen& write_;
+  AboutScreen about_;
+  int index_ = -1;
+  bool loaded_ = false;
+  CardDetail detail_;                    // about 2.8KB, so this screen is never on a stack
+  uint32_t bytes_[kMaxFirmwares] = {};   // each firmware's size on the SD card, 0 if absent
+  int selected_ = 0;                     // a firmware, or the About row after them
+  int scroll_ = 0;
+  int visibleRows_ = 0;
+
+  int rowCount() const;
+  void build(ui::ListRow* rows) const;
+  bool hasAbout() const { return detail_.summary[0] != '\0'; }
+};
+
+// The catalogue: every card the Workshop Computer site lists. The first page.
+class CardsScreen : public ui::Screen {
+ public:
+  CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
+
+  const char* title() const override { return "Cards"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+  int selected() const { return selected_; }
+  int scroll() const { return scroll_; }
+  // List rows the last draw had room for.
+  int visibleRows() const { return visible_; }
+
+ private:
+  int readyCount() const;
+
+  Model& model_;
+  CardScreen& card_;
+  int selected_ = 0;
+  int scroll_ = 0;
+  int visible_ = 8;
 };
 
 // The user's own UF2 files from the SD card. Enter on one opens the WriteScreen for it.
