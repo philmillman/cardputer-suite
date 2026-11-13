@@ -42,12 +42,24 @@ enum class Uf2Error : uint8_t {
   Payload,      // a payload that isn't one 256-byte page
   BlockNumber,  // block numbers out of step, or the file stops before its count
   Address,      // outside the card, or not on a page boundary
-  Order,        // an address at or below the one before it
+  Order,        // pieces that overlap, or too many of them
   NoData,       // no block is for the RP2040's flash
 };
 
 // Short enough for a toast: "Not an RP2040 file".
 const char* uf2ErrorText(Uf2Error error);
+
+// A file's pages mostly run upwards in one go, but some firmwares are written in pieces:
+// a settings page at the top of the card first, say, then the program from the bottom.
+// Each stretch of rising addresses is a run.
+constexpr int kUf2MaxRuns = 8;
+
+struct Uf2Run {
+  uint32_t block = 0;    // where it starts in the file
+  uint32_t blocks = 0;   // how many of the file's blocks it covers
+  uint32_t address = 0;  // of its first page
+  uint32_t end = 0;      // one past its last page
+};
 
 struct Uf2Info {
   uint32_t fileBlocks = 0;    // every block in the file
@@ -56,6 +68,9 @@ struct Uf2Info {
   uint32_t endAddress = 0;    // one past the highest page
   uint32_t sectors = 0;       // 4KB sectors holding at least one page
   uint32_t errorBlock = 0;    // which block failed, when one did
+  // The runs, lowest address first, which needn't be the order they're in the file.
+  Uf2Run runs[kUf2MaxRuns];
+  int runCount = 0;
 };
 
 // Reads the whole file once and checks every block. Stricter than a computer's UF2 copy
@@ -72,15 +87,18 @@ struct Uf2Info {
 //     refused, since there's no telling what it was built for
 //   - its payload is exactly kUf2PayloadBytes
 //   - its address is a multiple of 256 with the whole page inside kFlashBase..kFlashEnd
-//   - addresses only go up
+//   - addresses go up, apart from at most kUf2MaxRuns - 1 steps back to start another
+//     run, and no two runs touch the same 4KB sector
 // Fills `info` as far as it got; errorBlock is the failing block's position in the file.
 Uf2Error uf2Check(Reader& file, Uf2Info& info);
 
-// Walks a file that uf2Check has passed, a 4KB sector at a time, without ever holding
-// more than one sector. Sectors with no page in the file are skipped.
+// Walks a file that uf2Check has passed, a 4KB sector at a time from the lowest address
+// up, without ever holding more than one sector. Sectors with no page in the file are
+// skipped.
 class Uf2Sectors {
  public:
-  explicit Uf2Sectors(Reader& file) : file_(file) {}
+  // `info` is what uf2Check gave for this file, and has to outlive this.
+  Uf2Sectors(Reader& file, const Uf2Info& info) : file_(file), info_(info) {}
 
   // Back to the first sector. False when the file can't be moved.
   bool rewind();
@@ -91,10 +109,14 @@ class Uf2Sectors {
   int next(uint32_t& address, uint8_t* out);
 
  private:
-  // Reads blocks until one is for the flash. 1, 0 at the end, or -1.
+  // Reads blocks until one is for the flash, moving on to the next run when one ends.
+  // 1, 0 at the end, or -1.
   int readPage();
 
   Reader& file_;
+  const Uf2Info& info_;
+  int run_ = 0;             // the run being read
+  uint32_t blocksLeft_ = 0;  // of it
   bool started_ = false;
   bool pageWaiting_ = false;
   uint32_t pageAddress_ = 0;

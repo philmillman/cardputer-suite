@@ -1,0 +1,844 @@
+#include "cards/catalog.h"
+
+#include <strings.h>
+
+#include <cstdarg>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+#include "cards/json_stream.h"
+
+namespace cards {
+
+namespace {
+
+// ---- foldToAscii -------------------------------------------------------------------------
+
+// The base letters of U+00C0..U+00FF and U+0100..U+017F.
+const char* const kLatin1[64] = {
+    "A", "A", "A", "A", "A", "A", "AE", "C", "E", "E", "E", "E", "I", "I", "I", "I",
+    "D", "N", "O", "O", "O", "O", "O", "x", "O", "U", "U", "U", "U", "Y", "TH", "ss",
+    "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+    "d", "n", "o", "o", "o", "o", "o", "/", "o", "u", "u", "u", "u", "y", "th", "y",
+};
+const char* const kLatinA[128] = {
+    "A", "a", "A", "a", "A", "a", "C", "c", "C", "c", "C", "c", "C", "c", "D", "d",
+    "D", "d", "E", "e", "E", "e", "E", "e", "E", "e", "E", "e", "G", "g", "G", "g",
+    "G", "g", "G", "g", "H", "h", "H", "h", "I", "i", "I", "i", "I", "i", "I", "i",
+    "I", "i", "IJ", "ij", "J", "j", "K", "k", "k", "L", "l", "L", "l", "L", "l", "L",
+    "l", "L", "l", "N", "n", "N", "n", "N", "n", "'n", "N", "n", "O", "o", "O", "o",
+    "O", "o", "OE", "oe", "R", "r", "R", "r", "R", "r", "S", "s", "S", "s", "S", "s",
+    "S", "s", "T", "t", "T", "t", "T", "t", "U", "u", "U", "u", "U", "u", "U", "u",
+    "U", "u", "U", "u", "W", "w", "Y", "y", "Y", "Z", "z", "Z", "z", "Z", "z", "s",
+};
+
+// What a code point is written as: a string (possibly empty, to drop it), or null for '?'.
+const char* mapCodePoint(uint32_t c) {
+  if (c >= 0xC0 && c <= 0xFF) return kLatin1[c - 0xC0];
+  if (c >= 0x100 && c <= 0x17F) return kLatinA[c - 0x100];
+  switch (c) {
+    case 0xA0: return " ";
+    case 0xA9: return "(c)";
+    case 0xAB: case 0xBB: return "\"";
+    case 0xAD: return "";  // soft hyphen
+    case 0xAE: return "(R)";
+    case 0xB0: return "deg";
+    case 0xB1: return "+/-";
+    case 0xB2: return "2";
+    case 0xB3: return "3";
+    case 0xB5: return "u";
+    case 0xB7: return "*";
+    case 0xB9: return "1";
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2015:
+    case 0x2212:
+      return "-";
+    case 0x2018: case 0x2019: case 0x201A: case 0x201B: case 0x2032: case 0x2039:
+    case 0x203A:
+      return "'";
+    case 0x201C: case 0x201D: case 0x201E: case 0x201F: case 0x2033:
+      return "\"";
+    case 0x2022: case 0x2023: case 0x2027: case 0x2219: case 0x22C5: case 0x25E6:
+      return "*";
+    case 0x2026: return "...";
+    case 0x2122: return "(tm)";
+    case 0x2190: return "<-";
+    case 0x2192: return "->";
+    case 0x2194: return "<->";
+    case 0x21D0: return "<=";
+    case 0x21D2: return "=>";
+    case 0x2264: return "<=";
+    case 0x2265: return ">=";
+    case 0xFB01: return "fi";
+    case 0xFB02: return "fl";
+    case 0x200B: case 0x200C: case 0x200D: case 0x2060: case 0xFEFF:
+      return "";  // zero width
+    default: break;
+  }
+  // Every other kind of space.
+  if ((c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000 ||
+      c == 0x1680 || c == 0x2028 || c == 0x2029) {
+    return " ";
+  }
+  return nullptr;
+}
+
+// Reads one code point from `s` (`n` bytes left). Returns how many bytes it took; a bad
+// sequence comes back as 0xFFFFFFFF, its length one code point's worth.
+int decodeUtf8(const unsigned char* s, int n, uint32_t& code) {
+  const unsigned char b = s[0];
+  if (b < 0x80) {
+    code = b;
+    return 1;
+  }
+  int length;
+  uint32_t value;
+  uint32_t least;
+  if (b >= 0xC2 && b <= 0xDF) {
+    length = 2, value = b & 0x1Fu, least = 0x80;
+  } else if (b >= 0xE0 && b <= 0xEF) {
+    length = 3, value = b & 0x0Fu, least = 0x800;
+  } else if (b >= 0xF0 && b <= 0xF4) {
+    length = 4, value = b & 0x07u, least = 0x10000;
+  } else {
+    code = 0xFFFFFFFFu;  // a stray continuation byte, or never valid
+    return 1;
+  }
+  int taken = 1;
+  while (taken < length && taken < n && (s[taken] & 0xC0) == 0x80) {
+    value = (value << 6) | (s[taken] & 0x3Fu);
+    ++taken;
+  }
+  if (taken < length || value < least || value > 0x10FFFF ||
+      (value >= 0xD800 && value <= 0xDFFF)) {
+    code = 0xFFFFFFFFu;
+    return taken;
+  }
+  code = value;
+  return length;
+}
+
+// Appends whole pieces to a fixed buffer, stopping at the first that doesn't fit.
+class Writer {
+ public:
+  Writer(char* out, int size) : out_(out), room_(size - 1) {}
+  // Writes `breaks` line breaks (or one space) and then `text`, all or nothing.
+  bool put(const char* text, int breaks, bool space) {
+    const int length = static_cast<int>(std::strlen(text));
+    const int lead = breaks > 0 ? breaks * 2 : (space ? 1 : 0);
+    if (full_ || length_ + lead + length > room_) {
+      full_ = true;
+      return false;
+    }
+    if (breaks > 0) {
+      for (int i = 0; i < breaks; ++i) {
+        out_[length_++] = '\\';
+        out_[length_++] = 'n';
+      }
+    } else if (space) {
+      out_[length_++] = ' ';
+    }
+    std::memcpy(out_ + length_, text, static_cast<size_t>(length));
+    length_ += length;
+    return true;
+  }
+  bool full() const { return full_; }
+  bool empty() const { return length_ == 0; }
+  void finish() { out_[length_] = '\0'; }
+
+ private:
+  char* out_;
+  int room_;
+  int length_ = 0;
+  bool full_ = false;
+};
+
+// ---- parsing the index -------------------------------------------------------------------
+
+constexpr int kLineBytes = 1536;
+
+// Reads one line (without its newline) into `buf`. `consumed` is how many bytes of the file
+// it took, newline included. A line longer than `cap` - 1 is read to its end and dropped:
+// `tooLong` says so. False at the end of the file.
+bool readLine(std::FILE* file, char* buf, int cap, int& consumed, bool& tooLong) {
+  consumed = 0;
+  tooLong = false;
+  if (!std::fgets(buf, cap, file)) return false;
+  int length = static_cast<int>(std::strlen(buf));
+  consumed = length;
+  if (length > 0 && buf[length - 1] != '\n' && !std::feof(file)) {
+    tooLong = true;
+    char scrap[64];
+    for (;;) {
+      if (!std::fgets(scrap, sizeof(scrap), file)) break;
+      const int n = static_cast<int>(std::strlen(scrap));
+      consumed += n;
+      if (n > 0 && scrap[n - 1] == '\n') break;
+    }
+    return true;
+  }
+  while (length > 0 && (buf[length - 1] == '\n' || buf[length - 1] == '\r')) buf[--length] = 0;
+  return true;
+}
+
+// Splits `line` at tabs, in place. Returns how many fields; `fields` holds up to `max`.
+int splitTabs(char* line, char** fields, int max) {
+  int count = 0;
+  char* p = line;
+  for (;;) {
+    if (count < max) fields[count] = p;
+    ++count;
+    char* tab = std::strchr(p, '\t');
+    if (!tab) break;
+    *tab = '\0';
+    p = tab + 1;
+  }
+  return count < max ? count : max;
+}
+
+bool parseNumber(const char* text, uint32_t& value) {
+  if (!*text) return false;
+  uint64_t v = 0;
+  for (const char* p = text; *p; ++p) {
+    if (*p < '0' || *p > '9') return false;
+    v = v * 10 + static_cast<uint64_t>(*p - '0');
+    if (v > 0xFFFFFFFFull) return false;
+  }
+  value = static_cast<uint32_t>(v);
+  return true;
+}
+
+bool parseHeader(char* line, uint32_t& bytes) {
+  char* f[4];
+  if (splitTabs(line, f, 4) != 3) return false;
+  uint32_t version;
+  return std::strcmp(f[0], kIndexMagic) == 0 && parseNumber(f[1], version) &&
+         version == static_cast<uint32_t>(kIndexVersion) && parseNumber(f[2], bytes);
+}
+
+// Reads the E line from the tail of the file, which has to be its last line.
+bool readTrailer(std::FILE* file, uint32_t& cards) {
+  if (std::fseek(file, 0, SEEK_END) != 0) return false;
+  const long size = std::ftell(file);
+  if (size <= 0) return false;
+  const long start = size > 64 ? size - 64 : 0;
+  if (std::fseek(file, start, SEEK_SET) != 0) return false;
+  char tail[65];
+  const size_t got = std::fread(tail, 1, 64, file);
+  int length = static_cast<int>(got);
+  while (length > 0 && (tail[length - 1] == '\n' || tail[length - 1] == '\r')) --length;
+  tail[length] = '\0';
+  char* line = tail;
+  if (const char* newline = std::strrchr(tail, '\n')) {
+    line = tail + (newline - tail) + 1;
+  } else if (start > 0) {
+    return false;  // the last line is longer than anything the trailer could be
+  }
+  return line[0] == 'E' && line[1] == '\t' && parseNumber(line + 2, cards);
+}
+
+void copyField(char* out, int size, const char* text) {
+  std::snprintf(out, static_cast<size_t>(size), "%s", text);
+}
+
+// Turns each backslash-n back into a line break.
+void unescapeLines(char* out, int size, const char* text) {
+  int n = 0;
+  for (const char* p = text; *p && n < size - 1; ++p) {
+    if (p[0] == '\\' && p[1] == 'n') {
+      out[n++] = '\n';
+      ++p;
+    } else {
+      out[n++] = *p;
+    }
+  }
+  out[n] = '\0';
+}
+
+bool isHex64(const char* s) {
+  for (int i = 0; i < 64; ++i) {
+    const char c = s[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+      return false;
+    }
+  }
+  return s[64] == '\0';
+}
+
+// ---- building the index ------------------------------------------------------------------
+
+// A field's text as it arrives, still UTF-8, with room beyond the length it'll be cut to
+// (accents and long dashes fold to less than they take) and a note of when it didn't fit.
+struct FieldBase {
+  char* data;
+  int cap;
+  int length = 0;
+  bool over = false;
+  FieldBase(char* d, int c) : data(d), cap(c) {}
+  void clear() {
+    length = 0;
+    over = false;
+  }
+  void add(const char* text, int n) {
+    for (int i = 0; i < n; ++i) {
+      if (length < cap) {
+        data[length++] = text[i];
+      } else {
+        over = true;
+        break;
+      }
+    }
+  }
+  // Ends the text; a multi-byte character cut in half by the cap is dropped.
+  const char* done() {
+    if (over) {
+      int i = length;
+      while (i > 0 && (static_cast<unsigned char>(data[i - 1]) & 0xC0) == 0x80) --i;
+      if (i > 0 && static_cast<unsigned char>(data[i - 1]) >= 0xC0) --i;
+      length = i;
+    }
+    data[length] = '\0';
+    return data;
+  }
+};
+
+template <int N>
+struct Field : FieldBase {
+  char buffer[N + 1];
+  Field() : FieldBase(buffer, N) { buffer[0] = '\0'; }
+  Field(const Field&) = delete;
+  Field& operator=(const Field&) = delete;
+};
+
+struct Download {
+  Field<80> name;
+  Field<kFirmwareUrlLength + 1> url;  // one over, to know when it's too long
+  Field<64> sha;
+  Field<8> size;
+  bool sawSha = false;
+  void clear() {
+    name.clear();
+    url.clear();
+    sha.clear();
+    size.clear();
+  }
+};
+
+// One card's worth, held while its object is read. About 4KB, so on the heap.
+struct Card {
+  Field<48> id;
+  Field<80> title;
+  Field<8> draft;
+  Field<240> shortDescription;
+  Field<1400> summary;
+  Field<16> status;
+  Field<40> version;
+  Field<96> creator;
+  Field<48> license;
+  Field<8> requires16;
+  Download downloads[kMaxFirmwares];
+  int downloadCount = 0;
+  char scratch[kCardSummaryLength + 1];  // the folded text, on its way to the file
+
+  void clear() {
+    id.clear();
+    title.clear();
+    draft.clear();
+    shortDescription.clear();
+    summary.clear();
+    status.clear();
+    version.clear();
+    creator.clear();
+    license.clear();
+    requires16.clear();
+    downloadCount = 0;
+  }
+};
+
+class IndexSink : public JsonSink {
+ public:
+  IndexSink(Card& card, std::FILE* out) : card_(card), out_(out) {}
+
+  void onBegin(JsonType type, int depth, const char* key) override {
+    if (depth < kPathDepth) {
+      std::snprintf(path_[depth], sizeof(path_[depth]), "%s", key);
+      types_[depth] = type;
+    }
+    target_ = nullptr;
+    if (depth == 0) {
+      rootIsObject_ = type == JsonType::Object;
+    } else if (depth == 1) {
+      if (rootIsObject_ && type == JsonType::Array && std::strcmp(key, "cards") == 0) {
+        inCards_ = true;
+      }
+    } else if (depth == 2) {
+      if (inCards_ && type == JsonType::Object) {
+        inCard_ = true;
+        card_.clear();
+      }
+    } else if (inCard_ && depth <= 5) {
+      select(type, depth, key);
+    }
+  }
+
+  void onText(const char* text, int length) override {
+    if (target_) target_->add(text, length);
+  }
+
+  void onEnd(JsonType type, int depth) override {
+    target_ = nullptr;
+    if (depth == 1 && type == JsonType::Array && inCards_) {
+      inCards_ = false;
+      sawCards_ = true;
+    } else if (depth == 2 && type == JsonType::Object && inCard_) {
+      inCard_ = false;
+      writeCard();
+    } else if (depth == 4 && type == JsonType::Object && inCard_ && inDownloads()) {
+      endDownload();
+    }
+  }
+
+  bool sawCards() const { return sawCards_; }
+  bool writeFailed() const { return writeFailed_; }
+  int cards() const { return cards_; }
+  int firmwares() const { return firmwares_; }
+  int skipped() const { return skipped_; }
+
+ private:
+  static constexpr int kPathDepth = 6;
+
+  bool inDownloads() const {
+    return types_[3] == JsonType::Array && std::strcmp(path_[3], "uf2_downloads") == 0;
+  }
+
+  // Decides whether the value being begun at `depth` inside a card is one that's wanted,
+  // by its whole path from the card down.
+  void select(JsonType type, int depth, const char* key) {
+    const bool text = type == JsonType::String;
+    const bool flag = type == JsonType::Bool;
+    if (depth == 3) {
+      if (text && std::strcmp(key, "id") == 0) target_ = &card_.id;
+      else if (text && std::strcmp(key, "title") == 0) target_ = &card_.title;
+      else if (text && std::strcmp(key, "short_description") == 0) target_ = &card_.shortDescription;
+      else if (text && std::strcmp(key, "summary") == 0) target_ = &card_.summary;
+      else if (flag && std::strcmp(key, "draft") == 0) target_ = &card_.draft;
+      if (target_) target_->clear();
+    } else if (depth == 4) {
+      if (types_[3] == JsonType::Object && std::strcmp(path_[3], "metadata") == 0 && text) {
+        if (std::strcmp(key, "status") == 0) target_ = &card_.status;
+        else if (std::strcmp(key, "version") == 0) target_ = &card_.version;
+        else if (std::strcmp(key, "creator") == 0) target_ = &card_.creator;
+        else if (std::strcmp(key, "license") == 0) target_ = &card_.license;
+      } else if (types_[3] == JsonType::Object && std::strcmp(path_[3], "flash") == 0 && flag &&
+                 std::strcmp(key, "requires16mb") == 0) {
+        target_ = &card_.requires16;
+      } else if (inDownloads() && type == JsonType::Object) {
+        // A fifth download has nowhere to go; it is counted when it ends.
+        current_ = card_.downloadCount < kMaxFirmwares ? &card_.downloads[card_.downloadCount]
+                                                       : nullptr;
+        if (current_) current_->clear();
+      }
+      if (target_) target_->clear();
+    } else if (depth == 5) {
+      if (current_ && inDownloads() && types_[4] == JsonType::Object && text) {
+        if (std::strcmp(key, "name") == 0) target_ = &current_->name;
+        else if (std::strcmp(key, "url") == 0) target_ = &current_->url;
+        else if (std::strcmp(key, "sha256") == 0) target_ = &current_->sha;
+        else if (std::strcmp(key, "flash_size") == 0) target_ = &current_->size;
+      }
+      if (target_) target_->clear();
+    }
+  }
+
+  void endDownload() {
+    Download* d = current_;
+    current_ = nullptr;
+    if (!d) {
+      ++skipped_;
+      return;
+    }
+    const char* sha = d->sha.done();
+    const char* url = d->url.done();
+    const bool shaOk = d->sha.length == 64 && !d->sha.over && isHex64(sha);
+    const bool urlOk = !d->url.over && d->url.length <= kFirmwareUrlLength &&
+                       std::strncmp(url, "https://", 8) == 0 && d->url.length > 8;
+    bool plain = true;  // the file is split at tabs and lines, so nothing else may be in it
+    for (int i = 0; i < d->url.length; ++i) {
+      if (url[i] <= ' ' || url[i] > '~') plain = false;
+    }
+    if (!shaOk || !urlOk || !plain) {
+      ++skipped_;
+      return;
+    }
+    ++card_.downloadCount;
+  }
+
+  // Folds `field` into the scratch buffer, cut to `limit` characters.
+  const char* folded(FieldBase& field, int limit, bool keepLines = false) {
+    foldToAscii(field.done(), card_.scratch, limit + 1, keepLines);
+    return card_.scratch;
+  }
+
+  bool put(const char* format, ...) __attribute__((format(printf, 2, 3)));
+
+  void writeCard() {
+    char id[kCardIdLength + 1];
+    std::snprintf(id, sizeof(id), "%s", folded(card_.id, kCardIdLength));
+    if (id[0] == '\0') return;  // nothing to know the card by
+    ++cards_;
+
+    char title[kCardTitleLength + 1];
+    std::snprintf(title, sizeof(title), "%s", folded(card_.title, kCardTitleLength));
+    char status = '-';
+    {
+      const char* s = folded(card_.status, 15);
+      if (*s == 'R' || *s == 'r') status = 'R';
+      else if (*s == 'B' || *s == 'b') status = 'B';
+      else if (*s == 'W' || *s == 'w') status = 'W';
+    }
+    char version[kCardVersionLength + 1];
+    std::snprintf(version, sizeof(version), "%s", folded(card_.version, kCardVersionLength));
+    char creator[kCardCreatorLength + 1];
+    std::snprintf(creator, sizeof(creator), "%s", folded(card_.creator, kCardCreatorLength));
+    char license[kCardLicenseLength + 1];
+    std::snprintf(license, sizeof(license), "%s", folded(card_.license, kCardLicenseLength));
+    card_.draft.done();
+    card_.requires16.done();
+    char flags[3];
+    int f = 0;
+    if (card_.draft.data[0] == 't') flags[f++] = 'd';
+    if (card_.requires16.data[0] == 't') flags[f++] = 'x';
+    if (f == 0) flags[f++] = '-';
+    flags[f] = '\0';
+
+    put("C\t%s\t%s\t%c\t%s\t%s\t%s\t%s\t", id, title, status, dash(version), flags,
+        dash(creator), dash(license));
+    put("%s\n", folded(card_.shortDescription, kCardShortLength));
+    put("D\t%s\n", folded(card_.summary, kCardSummaryLength, true));
+    for (int i = 0; i < card_.downloadCount; ++i) {
+      Download& d = card_.downloads[i];
+      char sha[65];
+      for (int k = 0; k < 64; ++k) {
+        const char c = d.sha.data[k];
+        sha[k] = (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c;
+      }
+      sha[64] = '\0';
+      char name[kFirmwareNameLength + 1];
+      std::snprintf(name, sizeof(name), "%s", folded(d.name, kFirmwareNameLength));
+      const bool big = strcasecmp(d.size.done(), "16mb") == 0;
+      put("U\t%d\t%s\t%s\t%s\n", big ? 16 : 2, sha, name, d.url.data);
+      ++firmwares_;
+    }
+  }
+
+  static const char* dash(const char* s) { return *s ? s : "-"; }
+
+  Card& card_;
+  std::FILE* out_;
+  FieldBase* target_ = nullptr;
+  Download* current_ = nullptr;
+  char path_[kPathDepth][JsonStream::kKeyLength + 1] = {};
+  JsonType types_[kPathDepth] = {};
+  bool rootIsObject_ = false;
+  bool inCards_ = false;
+  bool inCard_ = false;
+  bool sawCards_ = false;
+  bool writeFailed_ = false;
+  int cards_ = 0;
+  int firmwares_ = 0;
+  int skipped_ = 0;
+};
+
+bool IndexSink::put(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  const int n = std::vfprintf(out_, format, args);
+  va_end(args);
+  if (n < 0) writeFailed_ = true;
+  return n >= 0;
+}
+
+}  // namespace
+
+void foldToAscii(const char* utf8, char* out, int size, bool keepLines) {
+  if (size <= 0) return;
+  Writer writer(out, size);
+  const unsigned char* s = reinterpret_cast<const unsigned char*>(utf8);
+  const int n = static_cast<int>(std::strlen(utf8));
+  bool space = false;  // a space is owed before the next character
+  int breaks = 0;      // line breaks owed (0 to 2)
+  for (int i = 0; i < n && !writer.full();) {
+    uint32_t code;
+    i += decodeUtf8(s + i, n - i, code);
+    const char* text;
+    char single[2] = {0, 0};
+    if (code == 0xFFFFFFFFu) {
+      text = "?";
+    } else if (code == '\n' && keepLines) {
+      if (breaks < 2) ++breaks;
+      space = false;
+      continue;
+    } else if (code < 0x20 || code == 0x7F || (code >= 0x80 && code < 0xA0)) {
+      text = " ";
+    } else if (code < 0x7F) {
+      single[0] = static_cast<char>(code);
+      // A backslash would read back as the start of a line break.
+      if (keepLines && single[0] == '\\') single[0] = '/';
+      text = single;
+    } else {
+      text = mapCodePoint(code);
+      if (!text) text = "?";
+    }
+    // Spaces (from any source) wait until something follows them; around a line break they
+    // are dropped.
+    if (text[0] == ' ' && text[1] == '\0') {
+      if (breaks == 0) space = true;
+      continue;
+    }
+    if (text[0] == '\0') continue;
+    const bool lead = !writer.empty();
+    if (writer.put(text, lead ? breaks : 0, lead && space)) {
+      breaks = 0;
+      space = false;
+    }
+  }
+  writer.finish();
+}
+
+CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
+                               CatalogProgress progress, void* context) {
+  CatalogBuild result;
+  char tempPath[200];
+  if (std::snprintf(tempPath, sizeof(tempPath), "%s.new", indexPath) >=
+      static_cast<int>(sizeof(tempPath))) {
+    return result;
+  }
+  std::FILE* in = std::fopen(jsonPath, "rb");
+  if (!in) return result;
+  uint32_t total = 0;
+  if (std::fseek(in, 0, SEEK_END) == 0) {
+    const long size = std::ftell(in);
+    if (size > 0) total = static_cast<uint32_t>(size);
+  }
+  std::rewind(in);
+  Card* card = new (std::nothrow) Card;
+  std::FILE* out = card ? std::fopen(tempPath, "wb") : nullptr;
+  if (!out) {
+    std::fclose(in);
+    delete card;
+    return result;
+  }
+
+  IndexSink sink(*card, out);
+  JsonStream json(sink);
+  bool good = std::fprintf(out, "%s\t%d\t%lu\n", kIndexMagic, kIndexVersion,
+                           static_cast<unsigned long>(total)) > 0;
+  char chunk[512];
+  uint32_t done = 0;
+  uint32_t reported = 0;
+  while (good) {
+    const size_t got = std::fread(chunk, 1, sizeof(chunk), in);
+    if (got == 0) break;
+    good = json.feed(chunk, static_cast<int>(got));
+    done += static_cast<uint32_t>(got);
+    if (progress && done - reported >= 65536) {
+      progress(done, total, context);
+      reported = done;
+    }
+  }
+  if (good && std::ferror(in)) good = false;
+  good = good && json.finish() && sink.sawCards() && !sink.writeFailed();
+  if (good && std::fprintf(out, "E\t%d\n", sink.cards()) < 0) good = false;
+  if (std::fclose(out) != 0) good = false;
+  std::fclose(in);
+  delete card;
+
+  if (good) {
+    // FAT can't rename over a file that exists.
+    std::remove(indexPath);
+    good = std::rename(tempPath, indexPath) == 0;
+  }
+  if (!good) {
+    std::remove(tempPath);
+    return result;
+  }
+  if (progress) progress(total, total, context);
+  result.ok = true;
+  result.cards = sink.cards();
+  result.firmwares = sink.firmwares();
+  result.skipped = sink.skipped();
+  return result;
+}
+
+bool CatalogIndex::open(const char* indexPath) {
+  close();
+  std::FILE* file = std::fopen(indexPath, "rb");
+  if (!file) return false;
+  std::unique_ptr<char[]> line(new (std::nothrow) char[kLineBytes]);
+  if (!line) {
+    std::fclose(file);
+    return false;
+  }
+  int consumed;
+  bool tooLong;
+  uint32_t bytes = 0;
+  uint32_t trailerCount = 0;
+  bool good = readLine(file, line.get(), kLineBytes, consumed, tooLong) && !tooLong &&
+              parseHeader(line.get(), bytes);
+  // The trailer says how many cards to make room for.
+  good = good && readTrailer(file, trailerCount);
+  const int room = trailerCount < static_cast<uint32_t>(kMaxCards) ? static_cast<int>(trailerCount)
+                                                                    : kMaxCards;
+  if (good && room > 0) {
+    entries_.reset(new (std::nothrow) CardEntry[room]);
+    good = entries_ != nullptr;
+  }
+  good = good && std::fseek(file, 0, SEEK_SET) == 0 &&
+         readLine(file, line.get(), kLineBytes, consumed, tooLong);
+
+  uint32_t offset = static_cast<uint32_t>(consumed);
+  uint32_t seen = 0;  // C lines, however many
+  int firmwares = 0;
+  bool trailer = false;
+  CardEntry* current = nullptr;
+  while (good && !trailer && readLine(file, line.get(), kLineBytes, consumed, tooLong)) {
+    const uint32_t lineStart = offset;
+    offset += static_cast<uint32_t>(consumed);
+    const char type = line[0];
+    if (tooLong) {
+      // Nothing this writes is that long: a C line is malformed, the others are skipped.
+      if (type == 'C') good = false;
+      continue;
+    }
+    if (type == 'C' && line[1] == '\t') {
+      char* f[10];
+      if (splitTabs(line.get(), f, 10) < 9) {
+        good = false;
+        break;
+      }
+      current = nullptr;
+      if (seen < static_cast<uint32_t>(room)) {
+        current = &entries_[seen];
+        *current = CardEntry();
+        current->offset = lineStart;
+        copyField(current->title, CardEntry::kTitleLength + 1, f[2]);
+        current->status = f[3][0] ? f[3][0] : '-';
+        current->draft = std::strchr(f[5], 'd') != nullptr;
+        current->needs16mb = std::strchr(f[5], 'x') != nullptr;
+      }
+      ++seen;
+      firmwares = 0;
+    } else if (type == 'U' && line[1] == '\t') {
+      if (seen == 0) {
+        good = false;
+      } else if (current && firmwares < kMaxFirmwares) {
+        current->firmwares = static_cast<uint8_t>(++firmwares);
+      }
+    } else if (type == 'E' && line[1] == '\t') {
+      uint32_t count;
+      good = parseNumber(line.get() + 2, count) && count == seen;
+      trailer = true;
+    }
+    // Any other line is from a newer version of the format, and is passed over.
+  }
+  good = good && trailer && seen == trailerCount;
+  if (!good) {
+    std::fclose(file);
+    entries_.reset();
+    count_ = 0;
+    return false;
+  }
+  file_ = file;
+  count_ = static_cast<int>(seen < static_cast<uint32_t>(kMaxCards) ? seen : kMaxCards);
+  catalogBytes_ = bytes;
+  return true;
+}
+
+void CatalogIndex::close() {
+  if (file_) std::fclose(file_);
+  file_ = nullptr;
+  entries_.reset();
+  count_ = 0;
+  catalogBytes_ = 0;
+}
+
+const CardEntry* CatalogIndex::entry(int index) const {
+  if (index < 0 || index >= count_) return nullptr;
+  return &entries_[index];
+}
+
+bool CatalogIndex::read(int index, CardDetail& out) {
+  const CardEntry* e = entry(index);
+  if (!e || !file_ || std::fseek(file_, static_cast<long>(e->offset), SEEK_SET) != 0) {
+    return false;
+  }
+  std::unique_ptr<char[]> line(new (std::nothrow) char[kLineBytes]);
+  if (!line) return false;
+  // Resets in place: a temporary CardDetail would be 2.5KB more on the stack.
+  out.~CardDetail();
+  new (&out) CardDetail();
+
+  int consumed;
+  bool tooLong;
+  bool first = true;
+  while (readLine(file_, line.get(), kLineBytes, consumed, tooLong)) {
+    const char type = line[0];
+    if (type == 'C' && !first) break;
+    if (type == 'E') break;
+    if (tooLong) {
+      if (first) return false;
+      continue;
+    }
+    if (first && !(type == 'C' && line[1] == '\t')) return false;
+    if (type == 'C' && line[1] == '\t') {
+      char* f[10];
+      if (splitTabs(line.get(), f, 10) < 9) return false;
+      copyField(out.id, sizeof(out.id), f[1]);
+      copyField(out.title, sizeof(out.title), f[2]);
+      out.status = f[3][0] ? f[3][0] : '-';
+      copyField(out.version, sizeof(out.version), std::strcmp(f[4], "-") == 0 ? "" : f[4]);
+      out.draft = std::strchr(f[5], 'd') != nullptr;
+      out.needs16mb = std::strchr(f[5], 'x') != nullptr;
+      copyField(out.creator, sizeof(out.creator), std::strcmp(f[6], "-") == 0 ? "" : f[6]);
+      copyField(out.license, sizeof(out.license), std::strcmp(f[7], "-") == 0 ? "" : f[7]);
+      copyField(out.shortDescription, sizeof(out.shortDescription), f[8]);
+      first = false;
+    } else if (type == 'D' && line[1] == '\t') {
+      unescapeLines(out.summary, sizeof(out.summary), line.get() + 2);
+    } else if (type == 'U' && line[1] == '\t') {
+      char* f[6];
+      if (splitTabs(line.get(), f, 6) < 5 || out.firmwareCount >= kMaxFirmwares) continue;
+      CardFirmware& fw = out.firmwares[out.firmwareCount++];
+      fw.needs16mb = std::strcmp(f[1], "16") == 0;
+      copyField(fw.sha256, sizeof(fw.sha256), f[2]);
+      copyField(fw.name, sizeof(fw.name), f[3]);
+      copyField(fw.url, sizeof(fw.url), f[4]);
+    }
+  }
+  return !first;
+}
+
+bool catalogIndexIsCurrent(const char* indexPath, uint32_t catalogBytes) {
+  std::FILE* file = std::fopen(indexPath, "rb");
+  if (!file) return false;
+  char line[96];
+  int consumed;
+  bool tooLong;
+  uint32_t bytes = 0;
+  uint32_t cards;
+  const bool good = readLine(file, line, sizeof(line), consumed, tooLong) && !tooLong &&
+                    parseHeader(line, bytes) && bytes == catalogBytes &&
+                    readTrailer(file, cards);
+  std::fclose(file);
+  return good;
+}
+
+bool firmwarePath(const char* root, const char* sha256, char* out, int size) {
+  if (!root || !sha256 || !out || size <= 0) return false;
+  if (std::strlen(sha256) != 64 || !isHex64(sha256)) return false;
+  const int n = std::snprintf(out, static_cast<size_t>(size), "%s/%s/%s.uf2", root,
+                              kFirmwareFolder, sha256);
+  return n > 0 && n < size;
+}
+
+}  // namespace cards

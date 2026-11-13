@@ -85,7 +85,7 @@ WriteResult CardWriter::work(bool restart) {
   report(WritePhase::Writing, 0, total);
   if (!session_.reset() || !session_.exitXip()) return linkFailure(firstSector);
 
-  Uf2Sectors sectors(file_);
+  Uf2Sectors sectors(file_, info_);
   if (!sectors.rewind()) return fileFailure(firstSector);
   uint32_t erasedTo = firstSector;
   bool probed = false;

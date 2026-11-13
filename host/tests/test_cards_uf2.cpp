@@ -82,7 +82,9 @@ TEST(cards_uf2_sparse_image) {
   CHECK_EQ(info.sectors, 3);
 
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   CHECK(sectors.rewind());
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
@@ -128,7 +130,9 @@ TEST(cards_uf2_image_not_at_flash_base) {
   CHECK_EQ(info.sectors, 1);
 
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
   CHECK_EQ(sectors.next(address, out), 1);
@@ -152,7 +156,9 @@ TEST(cards_uf2_skipped_block_in_middle) {
   CHECK_EQ(info.sectors, 2);
 
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
   CHECK_EQ(sectors.next(address, out), 1);
@@ -174,7 +180,9 @@ TEST(cards_uf2_highest_legal_page) {
   CHECK_EQ(info.sectors, 1);
 
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
   CHECK_EQ(sectors.next(address, out), 1);
@@ -263,10 +271,12 @@ TEST(cards_uf2_error_precedence) {
   poke32(file, 2, 20, 9);
   expectError(file, Uf2Error::Payload, 2);
 
+  // A step back in the addresses only starts another run, so the numbering is what's
+  // wrong with this one.
   file = goodFile();
   poke32(file, 2, 12, kBase);
   poke32(file, 2, 20, 9);
-  expectError(file, Uf2Error::Order, 2);
+  expectError(file, Uf2Error::BlockNumber, 2);
 }
 
 TEST(cards_uf2_error_size) {
@@ -292,9 +302,11 @@ TEST(cards_uf2_error_read) {
   CHECK(uf2Check(reader, info) == Uf2Error::Read);
   CHECK_EQ(info.errorBlock, 2);
 
-  // And the sector walker gives -1 on the same file.
+  // And the sector walker gives -1 when the file that passed stops reading.
+  Uf2Info sectorsInfo;
+  CHECK(check(file, sectorsInfo) == Uf2Error::None);
   FailingReader reader2(file, 1024);
-  Uf2Sectors sectors(reader2);
+  Uf2Sectors sectors(reader2, sectorsInfo);
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
   CHECK_EQ(sectors.next(address, out), -1);
@@ -306,7 +318,9 @@ TEST(cards_uf2_sectors_rewind_repeats) {
                                         .image(kBase + 0x3000, pattern(300, 2))
                                         .bytes();
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   std::vector<uint8_t> first, second;
   for (int pass = 0; pass < 2; ++pass) {
     std::vector<uint8_t>& got = pass == 0 ? first : second;
@@ -328,7 +342,9 @@ TEST(cards_uf2_sectors_without_rewind) {
   const std::vector<uint8_t> data = pattern(256, 3);
   const std::vector<uint8_t> file = Uf2File().page(kBase + 0x2000, data.data()).bytes();
   MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
-  Uf2Sectors sectors(reader);
+  Uf2Info sectorsInfo;
+  uf2Check(reader, sectorsInfo);
+  Uf2Sectors sectors(reader, sectorsInfo);
   uint8_t out[kSectorBytes];
   uint32_t address = 0;
   CHECK_EQ(sectors.next(address, out), 1);
@@ -385,7 +401,9 @@ TEST(cards_uf2_other_chips_part_is_skipped) {
     CHECK_EQ(info.sectors, 1);
 
     MemoryReader reader(bytes.data(), static_cast<uint32_t>(bytes.size()));
-    Uf2Sectors sectors(reader);
+    Uf2Info sectorsInfo;
+    uf2Check(reader, sectorsInfo);
+    Uf2Sectors sectors(reader, sectorsInfo);
     uint32_t address = 0;
     std::vector<uint8_t> sector(kSectorBytes);
     CHECK_EQ(sectors.next(address, sector.data()), 1);
@@ -433,4 +451,74 @@ TEST(cards_uf2_part_that_restarts_early) {
   file = Uf2File().image(kBase, pattern(1024, 41)).bytes();
   poke32(file, 0, 24, 0);
   expectError(file, Uf2Error::BlockNumber, 0);
+}
+
+TEST(cards_uf2_settings_page_first) {
+  // Some firmwares put a settings page at the top of a 2MB card first in the file, then
+  // the program from the bottom. The walker gives them back lowest first.
+  const uint32_t top = kBase + 0x1FC000;
+  const std::vector<uint8_t> settings = pattern(16384, 50);
+  const std::vector<uint8_t> program = pattern(3 * 4096 + 512, 51);
+  const std::vector<uint8_t> file = Uf2File().image(top, settings).image(kBase, program).bytes();
+  Uf2Info info;
+  CHECK(check(file, info) == Uf2Error::None);
+  CHECK_EQ(info.runCount, 2);
+  CHECK_EQ(info.firstAddress, kBase);
+  CHECK_EQ(info.endAddress, top + 16384);
+  CHECK_EQ(info.sectors, 4 + 4);
+  CHECK_EQ(info.runs[0].address, kBase);
+  CHECK_EQ(info.runs[0].block, 64);
+  CHECK_EQ(info.runs[1].address, top);
+  CHECK_EQ(info.runs[1].block, 0);
+  CHECK_EQ(info.runs[1].blocks, 64);
+
+  MemoryReader reader(file.data(), static_cast<uint32_t>(file.size()));
+  Uf2Sectors sectors(reader, info);
+  for (int pass = 0; pass < 2; ++pass) {
+    CHECK(sectors.rewind());
+    std::vector<uint8_t> sector(kSectorBytes);
+    uint32_t address = 0;
+    uint32_t last = 0;
+    int count = 0;
+    while (sectors.next(address, sector.data()) == 1) {
+      CHECK(address > last);
+      last = address;
+      const std::vector<uint8_t>& from = address >= top ? settings : program;
+      const uint32_t offset = address - (address >= top ? top : kBase);
+      const uint32_t have = static_cast<uint32_t>(from.size()) - offset;
+      CHECK(std::memcmp(sector.data(), from.data() + offset, have < 4096 ? have : 4096) == 0);
+      ++count;
+    }
+    CHECK_EQ(count, 8);
+  }
+}
+
+TEST(cards_uf2_runs_that_share_a_sector) {
+  // The second piece starts inside the sector the first one ends in.
+  std::vector<uint8_t> file =
+      Uf2File().image(kBase + 8192, pattern(512, 52)).image(kBase, pattern(8192 + 256, 53)).bytes();
+  expectError(file, Uf2Error::Order, 2);
+  // Side by side in neighbouring sectors is fine.
+  file = Uf2File().image(kBase + 8192, pattern(512, 54)).image(kBase, pattern(8192, 55)).bytes();
+  Uf2Info info;
+  CHECK(check(file, info) == Uf2Error::None);
+  CHECK_EQ(info.runCount, 2);
+  CHECK_EQ(info.sectors, 3);
+}
+
+TEST(cards_uf2_too_many_runs) {
+  Uf2File file;
+  for (int i = kUf2MaxRuns; i >= 0; --i) {
+    file.image(kBase + static_cast<uint32_t>(i) * 65536, pattern(256, 60));
+  }
+  // The ninth piece is one too many.
+  expectError(file.bytes(), Uf2Error::Order, kUf2MaxRuns);
+  Uf2File fits;
+  for (int i = kUf2MaxRuns - 1; i >= 0; --i) {
+    fits.image(kBase + static_cast<uint32_t>(i) * 65536, pattern(256, 61));
+  }
+  Uf2Info info;
+  CHECK(check(fits.bytes(), info) == Uf2Error::None);
+  CHECK_EQ(info.runCount, kUf2MaxRuns);
+  CHECK_EQ(info.firstAddress, kBase);
 }
