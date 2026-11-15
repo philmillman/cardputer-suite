@@ -38,7 +38,7 @@ constexpr const char* kTag = "app";
 constexpr uint32_t kStartPauseMs = 600;
 // The splash stays up at least this long after the pause: the animation and a moment on
 // the final frame. The escape key has the first part of it.
-constexpr uint32_t kSplashMinMs = ui::SplashScreen::kAnimationMs + 300;
+constexpr uint32_t kSplashMinMs = ui::BayMudSplash::kAnimationMs + 300;
 constexpr uint32_t kEscapeWindowMs = kStartPauseMs + 1200;
 constexpr uint32_t kFrameMs = 50;
 
@@ -48,7 +48,7 @@ uint16_t gPalette[256];
 ui::Settings gSettings;
 app::BoardSystem gSystem(gSettings, gDisplay);
 ui::App gApp(gSystem);
-ui::SplashScreen gSplash;
+ui::BayMudSplash gSplash;
 
 ui::GuitarSynth gGuitar(app::synthBackend());
 ui::PerformScreen gPerformPage(gGuitar);

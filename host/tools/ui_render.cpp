@@ -901,7 +901,7 @@ int main(int argc, char** argv) {
     pages.lfoMode.setDeviceStore(&gDevices);
     pages.lfoMode.begin();
     if (scenario.setUpLfo) scenario.setUpLfo(pages.lfoMode);
-    ui::SplashScreen splash;
+    ui::BayMudSplash splash;
     uint32_t now = 1000;
     if (scenario.splash) {
       scenario.setUpSplash(splash);

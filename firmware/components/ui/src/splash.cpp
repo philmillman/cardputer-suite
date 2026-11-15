@@ -1,5 +1,6 @@
-// The startup screen: the red skull's lid cracks open, the Bay Mud logo rises out of it and
-// lands beside it, and the lid drops shut.
+// The startup screen. The text under the art is the same for every firmware; Bay Mud's art
+// is here too: the red skull's lid cracks open, the Bay Mud logo rises out of it and lands
+// beside it, and the lid drops shut.
 #include <algorithm>
 #include <cmath>
 
@@ -116,15 +117,7 @@ void drawLogo(Canvas& canvas, float cx, float cy, float scale) {
 
 }  // namespace
 
-void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
-  canvas.fillRect(body, kBlack);
-  // Signed, since the screen is up before the animation starts.
-  const int32_t elapsed = static_cast<int32_t>(app.now() - startMs_);
-  if (elapsed < 0) {
-    drawMessages(canvas, body);
-    return;
-  }
-  const float t = static_cast<float>(elapsed);
+void BayMudSplash::drawArt(Canvas& canvas, float t) {
   const float open = lidOpen(t);
 
   // The logo flies from inside the skull, arcing up and over to its place on the left.
@@ -157,6 +150,19 @@ void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   if (t >= kFlightStart) drawLogo(canvas, logoX, logoY, scale);
   drawHead(canvas);
   drawLid(canvas, open);
+}
+
+int BayMudSplash::textTop() const { return kGround + 6; }
+
+void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
+  canvas.fillRect(body, kBlack);
+  // Signed, since the screen is up before the animation starts.
+  const int32_t elapsed = static_cast<int32_t>(app.now() - startMs_);
+  if (elapsed < 0) {
+    drawMessages(canvas, body);
+    return;
+  }
+  drawArt(canvas, static_cast<float>(elapsed));
 
   // Start-up text underneath: errors if there are any, otherwise the status and hint.
   // Once it's waiting, a prompt that pulses slowly, above any errors.
@@ -171,15 +177,14 @@ void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     }
     return;
   }
+  const int top = textTop();
+  canvas.text({body.x, top, body.w, 10}, status_, kTextDim, Font::Small, Align::Center);
   if (waitForKey_) {
-    canvas.text({body.x, kGround + 6, body.w, 10}, status_, kTextDim, Font::Small,
-                Align::Center);
-    canvas.text({body.x, kGround + 17, body.w, 10}, "Press any key", promptColor, Font::Small,
+    canvas.text({body.x, top + 11, body.w, 10}, "Press any key", promptColor, Font::Small,
                 Align::Center);
     return;
   }
-  canvas.text({body.x, kGround + 6, body.w, 10}, status_, kTextDim, Font::Small, Align::Center);
-  canvas.text({body.x, kGround + 17, body.w, 10}, hint_, kLine, Font::Small, Align::Center);
+  canvas.text({body.x, top + 11, body.w, 10}, hint_, kLine, Font::Small, Align::Center);
 }
 
 int SplashScreen::drawMessages(Canvas& canvas, const Rect& body) {
