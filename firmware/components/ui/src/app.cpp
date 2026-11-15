@@ -13,7 +13,8 @@ constexpr uint32_t kStatusIntervalMs = 100;
 
 }  // namespace
 
-App::App(SystemModel& system) : system_(system) {}
+App::App(SystemModel& system, const AppOptions& options)
+    : system_(system), options_(options) {}
 
 void App::addPage(Screen* page) {
   if (pageCount_ < kMaxPages) pages_[pageCount_++] = page;
@@ -43,8 +44,9 @@ void App::confirm(const char* question, Screen* owner, int id) {
   push(&dialog_);
 }
 
-void App::editText(const char* prompt, const char* initial, Screen* owner, int id) {
-  textEntry_.open(prompt, initial, owner, id);
+void App::editText(const char* prompt, const char* initial, Screen* owner, int id,
+                   int maxLength) {
+  textEntry_.open(prompt, initial, owner, id, maxLength);
   push(&textEntry_);
 }
 
@@ -58,6 +60,15 @@ void App::noticeTopChange() {
 }
 
 void App::openModeMenu() {
+  if (!options_.modes) {
+    // No modes of its own, so all there is to offer is the other firmware.
+    const OtherFirmware* other = system_.otherFirmware();
+    if (!other || top() == &dialog_) return;
+    char question[40];
+    std::snprintf(question, sizeof(question), "Restart into %s?", other->name);
+    confirm(question, &self_, kConfirmSwitch);
+    return;
+  }
   if (top() == &modeMenu_) return;
   modeMenu_.reset(system_.mode());
   push(&modeMenu_);
@@ -70,6 +81,7 @@ void App::toast(const char* text, uint32_t durationMs) {
 
 void App::Self::onConfirm(int id, App& app) {
   if (id == kConfirmFlasher) app.system().rebootToFlasher();
+  if (id == kConfirmSwitch) switchFirmware(app);
 }
 
 void App::handleKey(const RawKey& raw) {
@@ -95,6 +107,7 @@ void App::handleKeyInner(const RawKey& raw) {
   if (key.action == Action::None) return;
 
   if (key.action == Action::Panic) {
+    if (!options_.panic) return;
     system_.panic();
     toast("Panic: all notes off");
     return;
@@ -147,7 +160,7 @@ void App::drawHeader(Canvas& canvas, Screen* titled) {
   canvas.fillRect(0, 0, Canvas::kWidth, kHeaderHeight - 1, kPanel);
   canvas.hline(0, kHeaderHeight - 1, Canvas::kWidth, kLine);
 
-  const char* mode = modeShortName(system_.mode());
+  const char* mode = options_.badge ? options_.badge : modeShortName(system_.mode());
   const int pillW = Canvas::textWidth(mode, Font::Small) + 8;
   canvas.fillRect(kMargin, 2, pillW, kHeaderHeight - 5, kAccent);
   canvas.text({kMargin, 2, pillW, kHeaderHeight - 5}, mode, kBlack, Font::Small, Align::Center);

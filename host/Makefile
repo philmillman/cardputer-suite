@@ -5,15 +5,15 @@ CXX ?= clang++
 ROOT := ..
 COMP := $(ROOT)/firmware/components
 INCLUDES := -I$(COMP)/midi/include -I$(COMP)/synth/include -I$(COMP)/seq/include \
-            -I$(COMP)/ui/include -Itests
+            -I$(COMP)/ui/include -I$(COMP)/cards/include -Itests
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wdouble-promotion -Werror=double-promotion $(INCLUDES)
 LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp \
-                     $(COMP)/ui/src/*.cpp)
-LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h)
+                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp)
+LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h tests/*.h)
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting manual clean
+.PHONY: all test render bench ui sting manual clean cards-check
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -34,6 +34,16 @@ $(BUILD)/ui_render: $(LIB_SRC) tools/ui_render.cpp $(LIB_HDR)
 
 test: $(BUILD)/run_tests
 	./$(BUILD)/run_tests
+
+$(BUILD)/cards_check: $(LIB_SRC) tools/cards_check.cpp $(LIB_HDR)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/cards_check.cpp -o $@
+
+# Runs the firmware's own UF2 check over every .uf2 under DIR, to see which real files it
+# would refuse. Fill a folder with tools/fetch_cards.py first:
+#   make cards-check DIR=/Volumes/SDCARD/wscards/uf2
+cards-check: $(BUILD)/cards_check
+	./$(BUILD)/cards_check $(DIR)
 
 clean:
 	rm -rf $(BUILD) out

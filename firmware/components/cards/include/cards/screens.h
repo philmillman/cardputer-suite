@@ -1,0 +1,298 @@
+#pragma once
+#include <cstdint>
+
+#include "cards/catalog.h"
+#include "cards/model.h"
+#include "cards/net_model.h"
+#include "ui/screen.h"
+#include "ui/widgets.h"
+
+namespace cards {
+
+class NetJobScreen;
+
+constexpr const char* kProductName = "Workshop Cardputer";
+constexpr const char* kVersion = "0.1.0-dev";
+// The word in the header's pill.
+constexpr const char* kBadge = "WS";
+
+// Draws `text` in `area`, breaking lines at spaces, in the small font. Returns the y just
+// below the last line. Text that doesn't fit the area is cut off at its bottom.
+int drawWrapped(ui::Canvas& canvas, const ui::Rect& area, const char* text, uint8_t color);
+
+// "212K", "3.9M", "16M": a file size in three or four characters.
+void formatBytes(uint32_t bytes, char* out, int size);
+
+// Walks through writing one firmware to the card in a Computer. Pushed over a page.
+//
+//   Connect  The Computer isn't in its boot ROM yet. Shows how to get it there: take the
+//            card out, tap reset, plug it in. Moves on by itself when it appears.
+//   Insert   It is. Asks for the card to go in the slot, and Enter to go on. Goes back
+//            to Connect if the Computer leaves.
+//   (ask)    Enter asks "Erase the card and write this?" and a yes starts the job.
+//   Working  Shows the phase, a bar and a percentage. Takes every key, so nothing can
+//            leave the screen while a card is half written.
+//   Done     Enter or Back leaves.
+//   Failed   Says what went wrong and what to do. Enter starts again; Back leaves.
+class WriteScreen : public ui::Screen {
+ public:
+  explicit WriteScreen(Model& model) : model_(model) {}
+
+  // Call before pushing: what to write, and what to call it on the screen. `bigCard` says
+  // it only fits a 16MB card, which the Insert step then warns about.
+  void begin(const WriteSource& source, const char* name, uint32_t bytes, bool bigCard = false);
+
+  const char* title() const override { return "Write card"; }
+  bool overlay() const override { return step_ == Step::Working; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+  enum class Step : uint8_t { Connect, Insert, Working, Done, Failed };
+  Step step() const { return step_; }
+  // What begin() was given.
+  const WriteSource& source() const { return source_; }
+  const char* name() const { return name_; }
+  uint32_t bytes() const { return bytes_; }
+  bool bigCard() const { return bigCard_; }
+
+ private:
+  void drawConnect(ui::Canvas& canvas, const ui::Rect& body, ui::App& app);
+  void drawInsert(ui::Canvas& canvas, const ui::Rect& body);
+  void drawWorking(ui::Canvas& canvas, const ui::Rect& body);
+  void drawDone(ui::Canvas& canvas, const ui::Rect& body);
+  void drawFailed(ui::Canvas& canvas, const ui::Rect& body);
+
+  Model& model_;
+  WriteSource source_;
+  char name_[40] = "";
+  uint32_t bytes_ = 0;
+  bool bigCard_ = false;
+  Step step_ = Step::Connect;
+  JobStatus job_;
+};
+
+// A card's long description, scrolled a line at a time. Borrows the text; it doesn't copy.
+class AboutScreen : public ui::Screen {
+ public:
+  void begin(const char* title, const char* text);
+
+  const char* title() const override { return "About"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  const char* heading_ = "";
+  const char* text_ = "";
+  int scroll_ = 0;     // the first line shown
+  int lineCount_ = 0;  // found by begin()
+  int visible_ = 10;   // lines that fit, as last drawn
+
+ public:
+  int scroll() const { return scroll_; }
+  int lineCount() const { return lineCount_; }
+  int visibleLines() const { return visible_; }
+};
+
+// One card from the catalogue: who made it, what it does, and its firmwares. Enter on a
+// firmware that's on the SD card opens the WriteScreen for it.
+class CardScreen : public ui::Screen {
+ public:
+  CardScreen(Model& model, WriteScreen& write) : model_(model), write_(write) {}
+
+  // Call before pushing. Reads the card's details from the SD card.
+  void begin(int index);
+
+  // Lets Enter on a firmware that isn't on the SD card fetch it over WiFi, showing the job
+  // on `job`. Either may be null, which leaves it as a note that it isn't there.
+  void setNet(NetModel* net, NetJobScreen* job) {
+    net_ = net;
+    netJob_ = job;
+  }
+
+  const char* title() const override { return "Card"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+  int index() const { return index_; }
+  bool loaded() const { return loaded_; }
+  int selectedRow() const { return selected_; }
+  const AboutScreen& about() const { return about_; }
+  // List rows the last draw had room for; 0 before the first draw.
+  int visibleRows() const { return visibleRows_; }
+  // A firmware's size on the SD card as last read, 0 if it isn't there.
+  uint32_t bytesOnSd(int row) const {
+    return row >= 0 && row < kMaxFirmwares ? bytes_[row] : 0;
+  }
+
+ private:
+  void readSizes();
+
+  Model& model_;
+  WriteScreen& write_;
+  NetModel* net_ = nullptr;
+  NetJobScreen* netJob_ = nullptr;
+  uint32_t changes_ = 0;  // net_'s firmwareChanges() when the sizes were read
+  int fetchRow_ = 0;      // the firmware the dialog asked about
+  AboutScreen about_;
+  int index_ = -1;
+  bool loaded_ = false;
+  CardDetail detail_;                    // about 2.8KB, so this screen is never on a stack
+  uint32_t bytes_[kMaxFirmwares] = {};   // each firmware's size on the SD card, 0 if absent
+  int selected_ = 0;                     // a firmware, or the About row after them
+  int scroll_ = 0;
+  int visibleRows_ = 0;
+
+  int rowCount() const;
+  void build(ui::ListRow* rows) const;
+  bool hasAbout() const { return detail_.summary[0] != '\0'; }
+};
+
+// The catalogue: every card the Workshop Computer site lists. The first page. Space cycles
+// the list between all of them, the ones with firmware on the SD card, and the ones with
+// firmware still to fetch.
+class CardsScreen : public ui::Screen {
+ public:
+  enum class View : uint8_t { All, OnSd, ToFetch };
+
+  CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
+
+  // With a network, the note for a missing catalogue points at the Network page, and a fetch
+  // that finishes updates the filtered views at once.
+  void setNet(NetModel* net) { net_ = net; }
+
+  // Says which cards are showing and how many, so two views that look alike can be told
+  // apart: "All cards 148", "On SD card 3", "Not on SD 137". The header has room for about
+  // 15 characters beside the page dots.
+  const char* title() const override;
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+  // The catalogue index of the selected card. In an empty view, the card selected before it.
+  int selected() const { return rows() > 0 ? indexAt(selected_) : anchor_; }
+  // Its position in the list as shown.
+  int row() const { return selected_; }
+  int scroll() const { return scroll_; }
+  View view() const { return view_; }
+  // How many cards the current view lists.
+  int rows() const { return view_ == View::All ? readyCount() : listCount_; }
+  // List rows the last draw had room for.
+  int visibleRows() const { return visible_; }
+
+ private:
+  int readyCount() const;
+  int indexAt(int row) const { return view_ == View::All ? row : list_[row]; }
+  void rebuild(int count, int anchor);
+  void sync(int count);
+  void setView(View view);
+
+  Model& model_;
+  CardScreen& card_;
+  NetModel* net_ = nullptr;
+  View view_ = View::All;
+  int selected_ = 0;  // a row of the view
+  int scroll_ = 0;
+  int visible_ = 8;
+  int anchor_ = 0;    // the catalogue index last selected
+  // The catalogue indexes in a filtered view, in order. Not used for All.
+  uint16_t list_[CatalogIndex::kMaxCards] = {};
+  int listCount_ = 0;
+  int builtCount_ = -1;       // the catalogue size the list was built for, -1 for no list
+  uint32_t builtChanges_ = 0;  // net_'s firmwareChanges() then
+  uint32_t lastTickMs_ = 0;
+  uint32_t builtMs_ = 0;
+  mutable char title_[20] = "";
+};
+
+// The user's own UF2 files from the SD card. Enter on one opens the WriteScreen for it.
+class FilesScreen : public ui::Screen {
+ public:
+  FilesScreen(Model& model, WriteScreen& write) : model_(model), write_(write) {}
+
+  const char* title() const override { return "Files"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  Model& model_;
+  WriteScreen& write_;
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
+// How to get a Computer into its boot ROM, for reading at leisure.
+class HelpScreen : public ui::Screen {
+ public:
+  const char* title() const override { return "Connecting"; }
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+};
+
+// Reads the card in the Computer's slot and says which one it is. Pushed over the Computer
+// page; each draw shows what Model::slot() has got to. It changes nothing on the card, so it
+// isn't an overlay.
+class SlotScreen : public ui::Screen {
+ public:
+  explicit SlotScreen(Model& model) : model_(model) {}
+
+  const char* title() const override { return "Card in the slot"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  Model& model_;
+};
+
+// What's on the other end of the cable, and what can be done to it.
+class ComputerScreen : public ui::Screen {
+ public:
+  explicit ComputerScreen(Model& model) : model_(model) {}
+
+  const char* title() const override { return "Computer"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+ private:
+  enum Row { kLink, kHelp, kSlot, kRestart, kRowCount };
+  void build(ui::ListRow* rows);
+
+  Model& model_;
+  int selected_ = kHelp;
+  int scroll_ = 0;
+  HelpScreen help_;
+  SlotScreen slot_{model_};
+};
+
+// Brightness, SD card, battery, memory, and the way back to the ESP32's own flasher.
+class SystemPage : public ui::Screen {
+ public:
+  const char* title() const override { return "System"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+ private:
+  enum Row {
+    kBrightness,
+    kSdCard,
+    kBattery,
+    kMemory,
+    kBlock,
+    kOtherFirmware,  // only when the board holds Bay Mud too
+    kFlasher,
+    kVersionRow,
+    kRowCount,
+  };
+  // Fills the rows shown, in order, and which Row each is. Returns how many.
+  int build(ui::App& app, ui::ListRow* rows, Row* ids);
+
+  int selected_ = 0;
+  int scroll_ = 0;
+  char otherLabel_[28] = "";
+};
+
+}  // namespace cards

@@ -9,6 +9,11 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
+A board can also hold [Workshop Cardputer](cards.md), a second firmware, in its other app
+slot. Then the mode menu has a fourth row for it, below LFO, and choosing it restarts into
+that firmware. Bay Mud's settings stay as they were, so coming back starts the mode used
+last. On a board with only Bay Mud, the row isn't there.
+
 **Status:** done: all four phases, and the startup screen.
 
 | Phase | What it adds |
@@ -29,7 +34,7 @@ engines take up memory.
 | `` ` `` or Del | Back |
 | Tab, Shift+Tab | Next or previous page |
 | Fn+1 to Fn+9 | Go to a page |
-| Fn+`` ` `` | Mode menu |
+| Fn+`` ` `` | Mode menu, including Workshop Cardputer when it's on the board |
 | Fn+x | Panic: silence everything, on any screen |
 | Fn+b | Restart into the flasher, after a confirm |
 
@@ -474,7 +479,10 @@ need long-name support, which this build adds; an older build only sees 8.3 name
   meanwhile; if the step is under 35mV the threshold needs lowering.
 - [ ] Connected to a computer, the bolt shows.
 - [ ] On USB with the side switch off, the plug shows, and the Battery row reads well over
-  4.3V. Switch it on while still plugged in: the bolt shows.
+  4.3V. Switch it on while still plugged in: the bolt shows. (Measured 13 November 2026 on
+  the Workshop Cardputer firmware, which shares this code: 4.15V with the switch off, from
+  a Mac and from a Workshop Computer. That's under 4.3V and no higher than a full battery,
+  so the plug doesn't show and the voltage alone can't tell the two apart.)
 
 ## Phase 4 checks on the board
 
@@ -553,3 +561,6 @@ Pick Sequencer from the mode menu (Fn+`` ` ``) first.
       this mode" on Diagnostics.
 - [ ] Diagnostics: underruns stay at 0 while flipping pages quickly with notes playing.
 - [ ] Fn+b, then Yes, reaches the flasher.
+
+With Workshop Cardputer on the board too, [cards.md](cards.md#two-firmware-checks-on-the-board)
+has the checks for the mode menu's fourth row.
