@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "cards/net_screens.h"
+#include "cards/screens.h"
+#include "fake_cards.h"
 #include "fake_seq.h"
 #include "fake_synth.h"
 #include "fake_system.h"
@@ -402,9 +405,461 @@ std::vector<Scenario> scenarios() {
   add("confirm_usb_role_yes", Mode::GuitarSynth, "fn+7 enter right");
   add("mode_menu", Mode::Sequencer, "fn+`");
   add("mode_menu_confirm", Mode::GuitarSynth, "fn+` down enter");
+  // With Workshop Cardputer in the board's other slot.
+  add("mode_menu_two_firmwares", Mode::Sequencer, "fn+` down down",
+      [](FakeSystem& f) { f.hasOther = true; });
+  add("mode_menu_two_firmwares_confirm", Mode::GuitarSynth, "fn+` down down down enter",
+      [](FakeSystem& f) { f.hasOther = true; });
   add("panic_toast", Mode::GuitarSynth, "fn+x");
   add("flasher_confirm", Mode::Sequencer, "fn+b");
   return list;
+}
+
+// ---- Workshop Cardputer ----
+
+// The pages that firmware has. Mirrors what its main puts in the App.
+struct CardsPages {
+  FakeCards model;
+  cards::WriteScreen write{model};
+  cards::CardScreen card{model, write};
+  cards::CardsScreen catalogue{model, card};
+  cards::FilesScreen files{model, write};
+  cards::ComputerScreen computer{model};
+  FakeNet net;
+  cards::NetworkScreen network{net};
+  cards::SystemPage system;
+};
+
+struct CardsScenario {
+  const char* name;
+  const char* keys;
+  std::function<void(FakeCards&, FakeSystem&)> setUp;
+  // After the keys, before the frame: moves a job along or changes the link.
+  std::function<void(FakeCards&)> after;
+  // WiFi scenarios: the screens that fetch things are given the network, as the firmware
+  // does, and this sets it up and moves its job along.
+  bool wifi = false;
+  std::function<void(FakeNet&)> netSetUp;
+  std::function<void(FakeNet&)> netAfter;
+  // Typed after the keys, a character at a time with Shift where it needs it.
+  const char* typed = nullptr;
+};
+
+// Makes the fake system look like the board in host mode with the cable's state.
+void syncCardsSystem(const FakeCards& cards, FakeSystem& system) {
+  const cards::LinkStatus link = cards.link();
+  system.s.usbRole = ui::UsbRole::Host;
+  system.s.usbMounted = false;
+  system.s.hostAttached = link.link != cards::Link::None;
+  system.s.hostMidi = link.link == cards::Link::BootRom;
+  system.s.vid = link.vid;
+  system.s.pid = link.pid;
+}
+
+void fillFiles(FakeCards& c) {
+  c.addFile("Chord Blimey.uf2", 262144);
+  c.addFile("Goldfish.uf2", 311296);
+  c.addFile("Reverb+.uf2", 524288);
+  c.addFile("Simple MIDI.uf2", 262144);
+  c.addFile("Turing Machine.uf2", 1572864);
+  c.addFile("Utility Pair - 2024 revision, with the long name.uf2", 4096000);
+  c.addFile("Sample Slicer.uf2", 16777216);
+}
+
+// Invented cards, not the real catalogue: enough to scroll, and one of each kind of thing
+// the screens treat differently.
+void fillCatalogue(FakeCards& c) {
+  const uint32_t k = 1024;
+  c.addCard("Amber Drift", 'R', "1.0", "Test Maker",
+            "A slow, drifting sample player for long ambient pieces.",
+            "Plays a sample slowly, so it drifts.\nTurn the main knob to choose where.",
+            {{"Amber Drift", 212 * k, true, false}});
+  c.addCard("Arpeggio Garden", 'B', "0.9", "Fern Studio", "Grows arpeggios from a few notes.",
+            "Hold a chord and the garden grows.", {{"Arpeggio Garden", 300 * k, false, false}});
+  c.addCard("Basil Echo", 'R', "2.1", "Test Maker", "A tape echo, with a stereo version.",
+            "Echo with wow and flutter.",
+            {{"Basil Echo", 250 * k, true, false}, {"Basil Echo Stereo", 280 * k, true, false}});
+  c.addCard("Brass Tacks", 'W', "-", "Test Maker", "Hammered metal sounds, still being tuned.", "",
+            {{"Brass Tacks", 190 * k, false, false}});
+  c.addCard("Cinder Clock", 'R', "1.2", "Ash Audio", "A clock divider with a glowing swing control.",
+            "Divides and multiplies a clock.", {{"Cinder Clock", 120 * k, true, false}});
+  c.addCard("Copper Loop", 'R', "1.0", "Ash Audio", "Loops what you play, round and round.",
+            "A looper.", {{"Copper Loop", 400 * k, false, false}});
+  c.addCard("Dust Choir", 'R', "0.3", "Fern Studio", "Choral pads from noise.", "Voices in dust.",
+            {{"Dust Choir", 330 * k, true, false}}, true);
+  c.addCard("Ember Pad", 'B', "0.5", "Ash Audio", "A warm pad with a huge sample bank.", "",
+            {{"Ember Pad", 12u * 1024 * k, false, true}});
+  c.addCard("Fern Sampler", 'R', "3.0", "Fern Studio", "Four voices of sample playback from flash.",
+            "Big samples need the big card.", {{"Fern Sampler", 3900 * k, true, true}});
+  c.addCard("Glass Bells", 'R', "1.0", "Test Maker", "Struck glass, tuned to the knob.",
+            "Bells.", {});
+  c.addCard("Harbour Fog", 'R', "1.1", "Test Maker", "Reverb.", "", {{"Harbour Fog", 260 * k, true, false}});
+  c.addCard("Ivory Grains", 'R', "1.4", "Test Maker", "Granular piano.", "",
+            {{"Ivory Grains", 500 * k, false, false}});
+  c.addCard("Juniper Gate", 'R', "1.0", "Ash Audio", "A gate and trigger toolbox.", "",
+            {{"Juniper Gate", 90 * k, true, false}});
+  c.addCard("Kelp Sequencer", 'B', "0.7", "Fern Studio", "Eight steps that wave about.", "",
+            {{"Kelp Sequencer", 140 * k, false, false}});
+  c.addCard("Lantern Delay", 'R', "1.0", "Test Maker", "A delay that glows.", "",
+            {{"Lantern Delay", 150 * k, true, false}});
+  c.addCard("Moth Oscillator", 'R', "1.3", "Test Maker", "Wobbly oscillators.", "",
+            {{"Moth Oscillator", 170 * k, true, false}});
+  c.addCard("Nettle Filter", 'W', "-", "Ash Audio", "A prickly filter.", "",
+            {{"Nettle Filter", 110 * k, false, false}});
+  c.addCard("Orbit Slicer", 'R', "2.0", "Fern Studio", "Slices audio into orbiting pieces.",
+            "Slice and rearrange.",
+            {{"Orbit Slicer", 300 * k, true, false}, {"Orbit Slicer Lite", 200 * k, false, false}});
+  c.addCard("Pebble Clock Divider", 'R', "1.0", "Test Maker", "Clocks.", "",
+            {{"Pebble Clock Divider", 80 * k, false, false}});
+  c.addCard("Quartz Verb", 'R', "1.0", "Ash Audio", "A bright reverb.", "",
+            {{"Quartz Verb", 280 * k, true, false}});
+  c.addCard("Rust Machine", 'R', "1.0", "Test Maker", "A drum machine.", "",
+            {{"Rust Machine", 640 * k, false, false}});
+  c.addCard("Static Weather", 'R', "1.0", "Test Maker", "Noise and crackle.", "",
+            {{"Static Weather", 100 * k, true, false}});
+  c.addCard("Tern Quantiser", 'R', "1.0", "Fern Studio", "Snaps notes to a scale.", "",
+            {{"Tern Quantiser", 100 * k, false, false}});
+  c.addCard("Umber Lines", 'B', "0.2", "Ash Audio", "A line drawing sequencer.", "",
+            {{"Umber Lines", 130 * k, false, false}});
+  c.addCard("Velvet Pulse", 'R', "1.0", "Test Maker", "Soft pulse waves.", "",
+            {{"Velvet Pulse", 100 * k, true, false}});
+  c.addCard("Willow Shaper", 'R', "1.0", "Test Maker", "A wave shaper.", "",
+            {{"Willow Shaper", 100 * k, false, false}});
+  static const char kSummary[] =
+      "Wobbling Moon takes whatever comes in and breaks it into tiny grains, then plays them "
+      "back in clusters that drift in and out of time.\n\n"
+      "The main knob sets the size of the grains, from a fine dust to long smears. The X knob "
+      "sets how many play at once, and Y picks how far each one is moved around.\n\n"
+      "Switch Up holds the clouds still. Switch Middle follows the input. Switch Down freezes "
+      "everything so you can play over it.\n\n"
+      "Pulse in 1 starts a new cluster. Pulse out 1 fires as each cluster begins. CV in 1 and 2 "
+      "move the grain size and the spread.\n\n"
+      "This version has four builds: mono and stereo, each in a short and a long buffer. The "
+      "long buffers use most of the flash, so they need the larger card. Start with the short "
+      "mono one if you are not sure.\n\n"
+      "Made for the Workshop System. Share what you make.";
+  c.addCard("Wobbling Moon Grain Cluster", 'B', "2.4.1", "Somebody With A Rather Long Name",
+            "Breaks sound into tiny grains and plays them back in drifting clusters. Mono and "
+            "stereo builds, short and long buffers; the long ones need the bigger card to fit.",
+            kSummary,
+            {{"Wobbling Moon mono, short buffer", 300 * k, true, false},
+             {"Wobbling Moon stereo, short buffer", 420 * k, true, false},
+             {"Wobbling Moon mono, long buffer", 6u * 1024 * k, false, true},
+             {"Wobbling Moon stereo, long buffer", 7u * 1024 * k, true, true}},
+            true);
+  c.addCard("Xylo Sprinkler", 'R', "1.0", "Test Maker", "Random xylophone.", "",
+            {{"Xylo Sprinkler", 100 * k, true, false}});
+  c.addCard("Yarrow Tape", 'R', "1.0", "Test Maker", "Tape saturation.", "",
+            {{"Yarrow Tape", 100 * k, false, false}});
+  c.addCard("Zinc Phaser", 'R', "1.0", "Ash Audio", "A phaser.", "",
+            {{"Zinc Phaser", 100 * k, true, false}});
+}
+
+cards::WriteResult failure(cards::WriteError error) {
+  cards::WriteResult r;
+  r.error = error;
+  return r;
+}
+
+std::vector<CardsScenario> cardsScenarios() {
+  std::vector<CardsScenario> list;
+  const char* kAsk = "tab enter enter";
+  auto add = [&](const char* name, const char* keys,
+                 std::function<void(FakeCards&, FakeSystem&)> setUp,
+                 std::function<void(FakeCards&)> after = nullptr) {
+    list.push_back(
+        {name, keys, std::move(setUp), std::move(after), false, nullptr, nullptr, nullptr});
+  };
+  auto files = [](FakeCards& c, FakeSystem&) { fillFiles(c); };
+  auto computer = [](cards::Link link) {
+    return [link](FakeCards& c, FakeSystem&) {
+      fillFiles(c);
+      c.setLink(link, link == cards::Link::Other ? 0x16C0 : 0x2E8A,
+                link == cards::Link::Other ? 0x0489 : 0x0003);
+    };
+  };
+  const auto none = computer(cards::Link::None);
+  const auto other = computer(cards::Link::Other);
+  const auto boot = computer(cards::Link::BootRom);
+  // Enter on the first file, then Yes in the dialog.
+  const char* kStart = "tab enter enter right enter";
+  auto fail = [&](const char* name, cards::WriteResult result) {
+    add(name, kStart, boot, [result](FakeCards& c) { c.finish(result); });
+  };
+
+  auto catalogue = [](FakeCards& c, FakeSystem&) { fillCatalogue(c); };
+  auto bootCatalogue = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setLink(cards::Link::BootRom, 0x2E8A, 0x0003);
+  };
+  const char* kLong = "w w enter";  // Wobbling Moon, the long one
+  add("cards_list", "", catalogue);
+  add("cards_list_scrolled", "down down down down down down down down down down down down "
+                              "down down",
+      catalogue);
+  add("cards_list_jump", "m", catalogue);
+  add("cards_list_on_sd", "space", catalogue);
+  add("cards_list_to_fetch", "space space", catalogue);
+  // Only cards with no firmware or all of it there: nothing left to fetch.
+  add("cards_list_filter_empty", "space space", [](FakeCards& c, FakeSystem&) {
+    c.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "", {{"Alpha Delay", 262144, true, false}});
+    c.addCard("Empty", 'R', "1", "Ed", "None yet.", "", {});
+  });
+  add("cards_no_sd", "", [](FakeCards& c, FakeSystem&) { c.sd = false; });
+  add("cards_missing", "", [](FakeCards&, FakeSystem&) {});
+  add("cards_building", "", [](FakeCards& c, FakeSystem&) {
+    c.catalogStatus.state = cards::CatalogState::Building;
+    c.catalogStatus.done = 1800000;
+    c.catalogStatus.total = 3000000;
+  });
+  add("cards_broken", "", [](FakeCards& c, FakeSystem&) {
+    c.catalogStatus.state = cards::CatalogState::Broken;
+  });
+  add("cards_card", "enter", catalogue);
+  add("cards_card_two_firmwares", "b enter", catalogue);
+  add("cards_card_16mb", "f enter", catalogue);
+  add("cards_card_no_firmware", "g enter", catalogue);
+  add("cards_card_not_on_sd", "c c enter", catalogue);
+  add("cards_card_long", kLong, catalogue);
+  add("cards_card_unreadable", "enter", [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.detailFails = true;
+  });
+  add("cards_about", "w w enter down down down down enter", catalogue);
+  add("cards_about_scrolled", "w w enter down down down down enter down down down down down "
+                              "down down down",
+      catalogue);
+  add("cards_write_insert_16mb", "f enter enter", bootCatalogue);
+
+  add("cards_files", "tab down down", files);
+  add("cards_files_empty", "tab", [](FakeCards&, FakeSystem&) {});
+  add("cards_files_no_sd", "tab", [](FakeCards& c, FakeSystem&) { c.sd = false; });
+  add("cards_files_many", "tab down down down down down down down down down down down down down",
+      [](FakeCards& c, FakeSystem&) {
+        for (int i = 0; i < 40; ++i) {
+          char name[32];
+          std::snprintf(name, sizeof(name), "Card number %02d.uf2", i);
+          c.addFile(name, 262144u + static_cast<uint32_t>(i) * 40960u);
+        }
+      });
+  add("cards_files_looked_again", "tab r", files);
+  add("cards_write_connect", "tab enter", none);
+  add("cards_write_other_device", "tab enter", other);
+  add("cards_write_insert", "tab enter", boot);
+  add("cards_write_ask", kAsk, boot);
+  add("cards_write_checking", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Checking, 100, 1000);
+  });
+  add("cards_write_writing", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Writing, 40, 100);
+  });
+  add("cards_write_verifying", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Verifying, 80, 100);
+  });
+  add("cards_write_restarting", kStart, boot, [](FakeCards& c) {
+    c.progress(cards::WritePhase::Restarting, 0, 0);
+  });
+  add("cards_write_done", kStart, boot, [](FakeCards& c) { c.finish({}); });
+  fail("cards_write_failed_nocard", failure(cards::WriteError::NoCard));
+  {
+    cards::WriteResult r = failure(cards::WriteError::TooSmall);
+    r.cardBytes = 2u << 20;
+    fail("cards_write_failed_small", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::Link);
+    r.deviceStatus = 99;
+    r.address = 0x1000A000;
+    fail("cards_write_failed_link", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::File);
+    r.fileError = cards::Uf2Error::Family;
+    fail("cards_write_failed_file", r);
+  }
+  {
+    cards::WriteResult r = failure(cards::WriteError::Mismatch);
+    r.address = 0x1000A011;
+    fail("cards_write_failed_mismatch", r);
+  }
+  add("cards_computer_none", "tab tab", none);
+  add("cards_computer_other", "tab tab", other);
+  add("cards_computer_ready", "tab tab", boot);
+  add("cards_computer_restart_ask", "tab tab down down enter", boot);
+  {
+    const char* kSlot = "tab tab down enter";
+    using cards::SlotState;
+    auto slot = [&](const char* name, SlotState state, const char* title, const char* fw,
+                    int sharing) {
+      add(name, kSlot, boot, [=](FakeCards& c) { c.setSlot(state, title, fw, sharing); });
+    };
+    add("cards_slot_reading", kSlot, boot);
+    slot("cards_slot_known", SlotState::Known, "Chord Blimey", "chord_blimey_v1.2", 0);
+    slot("cards_slot_known_shared", SlotState::Known, "Wobbling Moon Sequencer Deluxe",
+         "wobbling_moon_v0.9", 3);
+    slot("cards_slot_unlisted", SlotState::Unlisted, "", "", 0);
+    slot("cards_slot_blank", SlotState::Blank, "", "", 0);
+    slot("cards_slot_no_list", SlotState::NoList, "", "", 0);
+    slot("cards_slot_failed", SlotState::Failed, "", "", 0);
+  }
+  add("cards_help", "tab tab enter", none);
+  add("cards_system", "tab tab tab tab", [](FakeCards& c, FakeSystem& f) {
+    fillFiles(c);
+    f.s.largestFreeBlock = 96 * 1024;
+    f.s.freeHeap = 212 * 1024;
+    f.s.minFreeHeap = 180 * 1024;
+  });
+  // With Bay Mud in the board's other slot.
+  auto twoFirmwares = [](FakeCards& c, FakeSystem& f) {
+    fillFiles(c);
+    f.s.largestFreeBlock = 96 * 1024;
+    f.s.freeHeap = 212 * 1024;
+    f.s.minFreeHeap = 180 * 1024;
+    f.hasOther = true;
+    f.other = {"Bay Mud", "Guitar Synth, Sequencer, LFO"};
+  };
+  add("cards_system_two_firmwares", "tab tab tab tab down down", twoFirmwares);
+  add("cards_back_to_bay_mud", "fn+`", twoFirmwares);
+  // ---- WiFi ----
+  using NetSetUp = std::function<void(FakeNet&)>;
+  auto addNet = [&](const char* name, const char* keys, NetSetUp setUp, NetSetUp after = nullptr,
+                    const char* typed = nullptr,
+                    std::function<void(FakeCards&, FakeSystem&)> cardsSetUp = nullptr) {
+    CardsScenario scenario{name, keys, cardsSetUp ? cardsSetUp : [](FakeCards&, FakeSystem&) {},
+                           nullptr, true, std::move(setUp), std::move(after), typed};
+    list.push_back(std::move(scenario));
+  };
+  using cards::NetError;
+  const char* kNetwork = "tab tab tab";
+  // The networks in range, some of them invented. The saved one is second.
+  auto inRange = [](FakeNet& n) {
+    n.instantScan = true;
+    n.addNetwork("Orchard Lane", -48);
+    n.addNetwork("Studio WiFi", -55);
+    n.addNetwork("Cafe Guest", -63, true);
+    n.addNetwork("Upstairs neighbour's router", -67);
+    n.addNetwork("BT-7K2P9X", -71);
+    n.addNetwork("Hotspot 5G", -78);
+    n.addNetwork("Printer-Direct", -86);
+    n.setSaved("Studio WiFi");
+  };
+  // As above, with the saved one first, so Enter joins it without a password.
+  auto savedFirst = [](FakeNet& n) {
+    n.instantScan = true;
+    n.addNetwork("Studio WiFi", -55);
+    n.addNetwork("Orchard Lane", -48);
+    n.setSaved("Studio WiFi");
+  };
+  addNet("cards_net_off", kNetwork, [](FakeNet& n) { n.setSaved("Studio WiFi"); });
+  addNet("cards_net_on", kNetwork, [](FakeNet& n) {
+    n.setSaved("Studio WiFi");
+    n.setOn();
+  });
+  addNet("cards_net_joined", kNetwork, [](FakeNet& n) {
+    n.setSaved("Studio WiFi");
+    n.setJoined("Studio WiFi", -55);
+  });
+  addNet("cards_net_networks_scanning", "tab tab tab enter", inRange);
+  addNet("cards_net_networks", "tab tab tab enter down", inRange);
+  addNet("cards_net_networks_none", "tab tab tab enter",
+         [](FakeNet& n) { n.instantScan = true; });
+  addNet("cards_net_networks_failed", "tab tab tab enter", [](FakeNet& n) {
+    n.instantScan = true;
+    n.scanError = NetError::NoMemory;
+  });
+  addNet("cards_net_password", "tab tab tab enter enter", inRange, nullptr,
+         "Tr1cky-P@ss_w0rd!x?#");
+  addNet("cards_net_joining", "tab tab tab enter enter", savedFirst);
+  addNet("cards_net_joined_done", "tab tab tab enter enter", savedFirst, [](FakeNet& n) {
+    n.setJoined("Studio WiFi", -55);
+    n.finish();
+  });
+  addNet("cards_net_join_wrong_password", "tab tab tab enter enter", savedFirst,
+         [](FakeNet& n) { n.finish(NetError::WrongPassword); });
+  addNet("cards_net_join_not_found", "tab tab tab enter enter", savedFirst,
+         [](FakeNet& n) { n.finish(NetError::NotFound); });
+  const char* kUpdate = "tab tab tab down enter";
+  const uint32_t kCatalogue = 3355443;  // 3.2M
+  addNet("cards_net_updating", kUpdate, [](FakeNet&) {},
+         [=](FakeNet& n) { n.progress(kCatalogue * 4 / 10, kCatalogue); });
+  addNet("cards_net_updated", kUpdate, [](FakeNet&) {}, [](FakeNet& n) { n.finish(); });
+  addNet("cards_net_up_to_date", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::None, 0, true); });
+  addNet("cards_net_update_no_network", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::NoNetwork); });
+  addNet("cards_net_update_connection", kUpdate, [](FakeNet&) {},
+         [](FakeNet& n) { n.finish(NetError::Connection); });
+  // Enter on Copper Loop's firmware, which isn't on the SD card, and Yes.
+  const char* kFetch = "c c enter enter right enter";
+  auto copper = [](FakeNet& n) { n.downloadName = "Copper Loop"; };
+  addNet("cards_net_fetching", kFetch, copper,
+         [](FakeNet& n) { n.progress(240 * 1024, 400 * 1024); }, nullptr, catalogue);
+  addNet("cards_net_fetched", kFetch, copper, [](FakeNet& n) { n.finish(); }, nullptr, catalogue);
+  addNet("cards_net_fetch_damaged", kFetch, copper,
+         [](FakeNet& n) { n.finish(NetError::Damaged); }, nullptr, catalogue);
+  addNet("cards_net_fetch_sd", kFetch, copper, [](FakeNet& n) { n.finish(NetError::SdCard); },
+         nullptr, catalogue);
+  addNet("cards_net_fetch_server", kFetch, copper,
+         [](FakeNet& n) { n.finish(NetError::Server, 404); }, nullptr, catalogue);
+  addNet("cards_card_fetch_ask", "c c enter enter", copper, nullptr, nullptr, catalogue);
+  addNet("cards_missing_with_wifi", "", [](FakeNet&) {});
+  return list;
+}
+
+int renderCards(const std::string& outDir, int scale) {
+  int failures = 0;
+  for (const CardsScenario& scenario : cardsScenarios()) {
+    FakeSystem system;
+    system.s.audioRunning = false;
+    system.s.largestFreeBlock = 96 * 1024;
+    system.s.freeHeap = 212 * 1024;
+    system.s.minFreeHeap = 180 * 1024;
+    static ui::Canvas canvas;
+    CardsPages pages;
+    if (scenario.setUp) scenario.setUp(pages.model, system);
+    if (scenario.wifi) {
+      pages.card.setNet(&pages.net, &pages.network.jobScreen());
+      pages.catalogue.setNet(&pages.net);
+    }
+    if (scenario.netSetUp) scenario.netSetUp(pages.net);
+    syncCardsSystem(pages.model, system);
+    ui::App app(system, {cards::kBadge, false, false});
+    app.addPage(&pages.catalogue);
+    app.addPage(&pages.files);
+    app.addPage(&pages.computer);
+    app.addPage(&pages.network);
+    app.addPage(&pages.system);
+    uint32_t now = 1000;
+    app.tick(now);
+    for (const ui::RawKey& key : parseKeys(scenario.keys)) {
+      app.handleKey(key);
+      now += 50;
+      app.tick(now);
+    }
+    if (scenario.typed) {
+      for (const ui::RawKey& key : typedKeys(scenario.typed)) {
+        app.handleKey(key);
+        now += 50;
+        app.tick(now);
+      }
+    }
+    if (scenario.after) scenario.after(pages.model);
+    if (scenario.netAfter) scenario.netAfter(pages.net);
+    syncCardsSystem(pages.model, system);
+    for (int i = 0; i < 3; ++i) {
+      now += 50;
+      app.tick(now);
+    }
+    app.draw(canvas);
+    const std::string path = outDir + "/" + scenario.name + ".png";
+    if (!save(canvas, path, scale)) {
+      std::fprintf(stderr, "couldn't write %s\n", path.c_str());
+      ++failures;
+    } else {
+      std::printf("%s\n", path.c_str());
+    }
+  }
+  return failures;
 }
 
 }  // namespace
@@ -469,5 +924,6 @@ int main(int argc, char** argv) {
       std::printf("%s\n", path.c_str());
     }
   }
+  failures += renderCards(outDir, scale);
   return failures ? 1 : 0;
 }

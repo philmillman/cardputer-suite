@@ -20,6 +20,14 @@ The board starts in the mode used last. The mode menu (Fn+`` ` ``) switches mode
 restarts the board. Every mode ends with the same System page: USB role, volume,
 brightness, SD card, battery, the startup sound and the flasher.
 
+## Workshop Cardputer
+
+The repo also holds a second firmware for the same board, built separately: **Workshop
+Cardputer** browses the Music Thing Modular Workshop Computer's program cards and writes
+one to the card in a Computer over USB, from the SD card or fetched over WiFi.
+[docs/cards.md](docs/cards.md) has how it works, how to build it, and what's still to be
+checked on a board.
+
 ## Starting up
 
 After a moment of black screen, the red skull's lid cracks open, and the Bay Mud logo flies
@@ -103,6 +111,22 @@ pio run -e app -t upload
 | `app` | The default: the firmware, with USB MIDI plus a serial port for logs |
 | `app-release` | The firmware with USB MIDI only |
 | `bringup`, `diag`, `release` | The hardware test page from `docs/bringup.md` |
+| `cards`, `cards-diag` | Workshop Cardputer, a separate firmware: see [docs/cards.md](docs/cards.md) |
+
+Bay Mud and Workshop Cardputer can both be on the board, one per app slot, and each
+restarts into the other from its own menu. `app` and the bring-up builds upload to the
+first slot and start there; `cards` uploads to the second and starts there. Neither
+touches the other's slot, settings or files. To put both on a board:
+
+```bash
+pio run -e app -t upload
+```
+
+```bash
+pio run -e cards -t upload
+```
+
+The board then starts in Workshop Cardputer; Fn+`` ` `` goes to Bay Mud.
 
 To flash, press Fn+b on a running board, or switch it off and hold G0 while plugging in
 USB.
@@ -118,9 +142,11 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `firmware/components/seq` | Sequencer, arps, MIDI effects, CC modulation, recording, project files |
 | `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD and battery drivers |
 | `firmware/components/ui` | Screens, widgets, splash art, key handling, settings and profiles, with no hardware |
+| `firmware/components/cards` | Workshop Cardputer: the card writer and its screens, with no hardware |
 | `firmware/main/app` | The app: start-up, engines, storage |
+| `firmware/main/cards` | Workshop Cardputer: start-up, settings, the task that writes a card |
 | `firmware/main/bringup.cpp` | The bring-up test page |
-| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool |
+| `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool, Workshop Computer card fetcher |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
 | `docs/manual.pdf` | The user manual, in the splash screen's style. `make manual` in `host/` rebuilds it |

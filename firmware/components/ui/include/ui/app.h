@@ -9,6 +9,17 @@
 
 namespace ui {
 
+// What a firmware built on the App can switch off. The defaults are the Bay Mud app's.
+struct AppOptions {
+  // The word in the header's pill. Null shows the mode's short name.
+  const char* badge = nullptr;
+  // Fn+` opens the mode menu. Without modes it offers to restart into the other firmware,
+  // when the board has one.
+  bool modes = true;
+  // Fn+x sends all notes off.
+  bool panic = true;
+};
+
 // Holds a mode's pages and the screens pushed on top of them, routes keys, and draws
 // the header. Tab and Fn+1-9 move between pages; Back leaves a pushed screen.
 class App {
@@ -16,7 +27,7 @@ class App {
   static constexpr int kMaxPages = 9;
   static constexpr int kMaxStack = 6;
 
-  explicit App(SystemModel& system);
+  explicit App(SystemModel& system, const AppOptions& options = {});
 
   SystemModel& system() { return system_; }
   const SystemStatus& status() const { return status_; }
@@ -41,7 +52,11 @@ class App {
   // On yes, calls owner->onConfirm(id).
   void confirm(const char* question, Screen* owner, int id);
   // On Enter, calls owner->onText(id, text).
-  void editText(const char* prompt, const char* initial, Screen* owner, int id);
+  // At most `maxLength` characters can be typed.
+  void editText(const char* prompt, const char* initial, Screen* owner, int id,
+                int maxLength = TextEntryDialog::kDefaultLength);
+  // The mode menu, or with no modes, the question whether to restart into the other
+  // firmware.
   void openModeMenu();
   void toast(const char* text, uint32_t durationMs = 1500);
 
@@ -50,7 +65,7 @@ class App {
   void draw(Canvas& canvas);
 
  private:
-  enum OwnConfirm { kConfirmFlasher = 1 };
+  enum OwnConfirm { kConfirmFlasher = 1, kConfirmSwitch };
   class Self : public Screen {
    public:
     const char* title() const override { return ""; }
@@ -64,6 +79,7 @@ class App {
   void refreshStatus();
 
   SystemModel& system_;
+  AppOptions options_;
   SystemStatus status_;
   Screen* pages_[kMaxPages] = {};
   int pageCount_ = 0;

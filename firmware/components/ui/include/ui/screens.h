@@ -64,11 +64,13 @@ class ConfirmDialog : public Screen {
   bool yes_ = false;
 };
 
-// Types a short name. Every plain key types, Shift gives capitals, Del rubs out, Enter
-// confirms and ` cancels.
+// Types a short text: a name, or with a longer limit a WiFi password. Every plain key types,
+// Shift gives capitals and the symbols on the keycaps, Del rubs out, Enter confirms and `
+// cancels.
 class TextEntryDialog : public Screen {
  public:
-  static constexpr int kMaxLength = 16;
+  static constexpr int kDefaultLength = 16;
+  static constexpr int kMaxLength = 63;
 
   const char* title() const override { return "Name"; }
   bool overlay() const override { return true; }
@@ -76,16 +78,23 @@ class TextEntryDialog : public Screen {
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
 
-  void open(const char* prompt, const char* initial, Screen* owner, int id);
+  // `maxLength` is how many characters can be typed, up to kMaxLength.
+  void open(const char* prompt, const char* initial, Screen* owner, int id,
+            int maxLength = kDefaultLength);
 
  private:
   char prompt_[32] = "";
   char text_[kMaxLength + 1] = "";
+  int maxLength_ = kDefaultLength;
   Screen* owner_ = nullptr;
   int id_ = 0;
 };
 
-// Picks the mode for the next start. Changing it restarts the board.
+// Restarts into the other firmware on the board, or says why it can't.
+void switchFirmware(App& app);
+
+// Picks the mode for the next start. Changing it restarts the board. When the board holds
+// a second firmware, it's the last row, and choosing it restarts into that firmware.
 class ModeMenuScreen : public Screen {
  public:
   const char* title() const override { return "Modes"; }
@@ -165,5 +174,8 @@ class SystemScreen : public Screen {
 
 // Formats the codec volume register as decibels, or "mute".
 void formatVolume(uint8_t reg, char* out, int size);
+
+// The battery row's text and colour: percentage and volts, or why there isn't a percentage.
+void formatBattery(const SystemStatus& status, char* out, int size, uint8_t& color);
 
 }  // namespace ui

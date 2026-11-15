@@ -32,6 +32,7 @@ struct SystemStatus {
 
   uint32_t freeHeap = 0;
   uint32_t minFreeHeap = 0;
+  uint32_t largestFreeBlock = 0;  // 0 when the board doesn't report it
   int stackAudio = -1;  // least free stack seen, in bytes; -1 means no such task
   int stackSequencer = -1;
   int stackUi = -1;
@@ -43,6 +44,13 @@ struct SystemStatus {
   BatteryState batteryState = BatteryState::Unknown;
   char lastKey[12] = "-";
   uint32_t uptimeSeconds = 0;
+};
+
+// The other firmware on the board, in the other app slot. The mode menu offers to restart
+// into it.
+struct OtherFirmware {
+  const char* name;         // "Workshop Cardputer"
+  const char* description;  // one short line, as a mode's
 };
 
 // What the UI can ask of the board. The firmware implements it; the desktop renderer
@@ -67,6 +75,12 @@ class SystemModel {
   virtual void requestUsbRole(UsbRole role) = 0;
   virtual void requestMode(Mode mode) = 0;
   virtual void rebootToFlasher() = 0;
+
+  // Null when the board holds only this firmware.
+  virtual const OtherFirmware* otherFirmware() const { return nullptr; }
+  // Restarts into the other firmware. Returns false, having changed nothing, when its
+  // image can't be started.
+  virtual bool switchFirmware() { return false; }
 
   // The result shows up in SystemStatus::sd.
   virtual void runSdTest() = 0;

@@ -1,0 +1,16 @@
+# Settings for the Workshop Cardputer targets (cards, cards-diag), on top of
+# sdkconfig.defaults. WiFi, lwIP and mbedTLS stay at ESP-IDF's defaults, as in M5Stack's own
+# Cardputer-ADV firmware. WiFi buffers are left alone until their cost is measured on the board.
+
+# Keep the USB PHY enabled when WiFi starts: the USB port is a host here and must stay up.
+# (This is already the ESP32-S3 default; it's pinned so a change of default can't break it.)
+CONFIG_ESP_PHY_ENABLE_USB=y
+
+# Check HTTPS servers against Espressif's bundle of root certificates (the full default
+# bundle), for esp_crt_bundle_attach.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# Only ever a TLS client, which leaves the server half of mbedTLS out, as in Espressif's
+# esp_http_client example.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y

@@ -39,6 +39,35 @@ void formatVolume(uint8_t reg, char* out, int size) {
                 (halfDb % 2) ? 5 : 0);
 }
 
+void formatBattery(const SystemStatus& status, char* out, int size, uint8_t& color) {
+  const int volts = status.batteryMv / 1000;
+  const int centivolts = (status.batteryMv % 1000) / 10;
+  switch (status.batteryState) {
+    case BatteryState::OnBattery:
+      std::snprintf(out, static_cast<size_t>(size), "%d%%  %d.%02dV", status.batteryPercent,
+                    volts, centivolts);
+      color = batteryColor(status.batteryPercent);
+      break;
+    case BatteryState::Charging:
+      // The charge current lifts the voltage, so no percentage.
+      std::snprintf(out, static_cast<size_t>(size), "charging  %d.%02dV", volts,
+                    centivolts);
+      color = kWarn;
+      break;
+    case BatteryState::SwitchedOff:
+      // On USB with the battery disconnected, so the voltage is USB's, not the battery's.
+      // It only charges with the switch on.
+      std::snprintf(out, static_cast<size_t>(size), "switched off  %d.%02dV", volts,
+                    centivolts);
+      color = kInfo;
+      break;
+    default:
+      copyText(out, static_cast<size_t>(size), "-");
+      color = kTextDim;
+      break;
+  }
+}
+
 // ---- Splash ----
 
 void SplashScreen::setStatus(const char* text) { copyText(status_, sizeof(status_), text); }
@@ -112,9 +141,27 @@ void ConfirmDialog::draw(Canvas& canvas, const Rect& body, App& app) {
 
 // ---- Text entry ----
 
-void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id) {
+namespace {
+
+// What Shift gives on a US keyboard, which is what the Cardputer's keycaps show. Only the
+// keys the Cardputer has. ` is Cancel, so it and ~ can't be typed.
+char shifted(char c) {
+  if (c >= 'a' && c <= 'z') return static_cast<char>(c - 'a' + 'A');
+  static constexpr char kPairs[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+  for (int i = 0; kPairs[i] && kPairs[i + 1]; i += 2) {
+    if (kPairs[i] == c) return kPairs[i + 1];
+  }
+  return c;
+}
+
+}  // namespace
+
+void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id,
+                           int maxLength) {
   copyText(prompt_, sizeof(prompt_), prompt);
+  maxLength_ = clampInt(maxLength, 1, kMaxLength);
   copyText(text_, sizeof(text_), initial);
+  text_[maxLength_] = '\0';
   owner_ = owner;
   id_ = id;
 }
@@ -137,13 +184,13 @@ bool TextEntryDialog::onKey(const KeyAction& key, App& app) {
       break;
   }
   // On a play view only Char reports releases, and only presses type.
-  if (!key.pressed || length >= static_cast<size_t>(kMaxLength)) return true;
+  if (!key.pressed || length >= static_cast<size_t>(maxLength_)) return true;
   char c = 0;
   if (key.action == Action::Char) c = key.ch;
   if (key.action == Action::Inc) c = '=';
   if (key.action == Action::Dec) c = '-';
-  if (c >= 'a' && c <= 'z' && key.shift) c = static_cast<char>(c - 'a' + 'A');
   if (c >= 0x20 && c <= 0x7E) {
+    if (key.shift) c = shifted(c);
     text_[length] = c;
     text_[length + 1] = '\0';
   }
@@ -157,31 +204,59 @@ void TextEntryDialog::draw(Canvas& canvas, const Rect& body, App& app) {
   const Rect field{box.x + 8, box.y + 22, box.w - 16, 18};
   canvas.fillRect(field, kBg);
   canvas.rect(field, kLine);
-  const int w = canvas.text(field.x + 5, field.y + 5, text_, kWhite);
+  // Room for the text, leaving a character's width for the cursor.
+  const int fit = (field.w - 5 - 4 - 2) / Canvas::charWidth(Font::Small);
+  const int length = static_cast<int>(std::strlen(text_));
+  // Past the end of the box, the tail, so what's being typed stays in view.
+  const char* shown = length > fit ? text_ + (length - fit) : text_;
+  const int w = canvas.text(field.x + 5, field.y + 5, shown, kWhite);
   // A blinking cursor.
   if ((app.now() / 400) % 2 == 0) canvas.fillRect(field.x + 6 + w, field.y + 4, 2, 10, kAccent);
+  if (maxLength_ > kDefaultLength) {
+    char count[12];
+    std::snprintf(count, sizeof(count), "%d/%d", length, maxLength_);
+    canvas.text({field.x, field.bottom() + 2, field.w, 8}, count, kTextDim, Font::Small,
+                Align::Right);
+  }
   canvas.text({box.x, box.bottom() - 16, box.w, 10}, "Enter saves   ` cancels", kTextDim,
               Font::Small, Align::Center);
 }
 
 // ---- Mode menu ----
 
+namespace {
+
+// This firmware's modes, then the other firmware when the board has one.
+int menuRows(App& app) {
+  return static_cast<int>(Mode::kCount) + (app.system().otherFirmware() ? 1 : 0);
+}
+
+}  // namespace
+
 bool ModeMenuScreen::onKey(const KeyAction& key, App& app) {
   constexpr int kModes = static_cast<int>(Mode::kCount);
+  const int rows = menuRows(app);
   switch (key.action) {
     case Action::Up:
-      selected_ = clampInt(selected_ - 1, 0, kModes - 1);
+      selected_ = clampInt(selected_ - 1, 0, rows - 1);
       return true;
     case Action::Down:
-      selected_ = clampInt(selected_ + 1, 0, kModes - 1);
+      selected_ = clampInt(selected_ + 1, 0, rows - 1);
       return true;
     case Action::Enter: {
+      selected_ = clampInt(selected_, 0, rows - 1);
+      char question[40];
+      if (selected_ == kModes) {
+        std::snprintf(question, sizeof(question), "Restart into %s?",
+                      app.system().otherFirmware()->name);
+        app.confirm(question, this, selected_);
+        return true;
+      }
       const Mode mode = static_cast<Mode>(selected_);
       if (mode == app.system().mode()) {
         app.pop();
         return true;
       }
-      char question[40];
       std::snprintf(question, sizeof(question), "Restart into %s?", modeName(mode));
       app.confirm(question, this, selected_);
       return true;
@@ -192,22 +267,47 @@ bool ModeMenuScreen::onKey(const KeyAction& key, App& app) {
 }
 
 void ModeMenuScreen::onConfirm(int id, App& app) {
-  app.system().requestMode(static_cast<Mode>(id));
+  if (id < static_cast<int>(Mode::kCount)) {
+    app.system().requestMode(static_cast<Mode>(id));
+    return;
+  }
+  switchFirmware(app);
+}
+
+void switchFirmware(App& app) {
+  const OtherFirmware* other = app.system().otherFirmware();
+  if (!other || app.system().switchFirmware()) return;
+  char text[40];
+  std::snprintf(text, sizeof(text), "Can't start %s", other->name);
+  app.toast(text, 3000);
 }
 
 void ModeMenuScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   constexpr int kModes = static_cast<int>(Mode::kCount);
   const Mode current = app.system().mode();
-  const int rowH = 30;
-  for (int i = 0; i < kModes; ++i) {
-    const Mode mode = static_cast<Mode>(i);
-    const Rect row{kMargin, body.y + 4 + i * (rowH + 4), body.w - 2 * kMargin, rowH};
+  const OtherFirmware* other = app.system().otherFirmware();
+  const int rows = menuRows(app);
+  // Three rows fit with room to spare; a fourth needs them closer.
+  const bool tight = rows > 3;
+  const int rowH = tight ? 26 : 30;
+  const int gap = tight ? 2 : 4;
+  for (int i = 0; i < rows; ++i) {
+    const bool isOther = i == kModes;
+    const Rect row{kMargin, body.y + (tight ? 2 : 4) + i * (rowH + gap), body.w - 2 * kMargin,
+                   rowH};
     const bool selected = i == selected_;
     canvas.fillRect(row, selected ? kPanelHi : kPanel);
     if (selected) canvas.fillRect(row.x, row.y, 3, row.h, kAccent);
-    canvas.text(row.x + 10, row.y + 5, modeName(mode), selected ? kWhite : kText,
-                Font::Medium);
-    canvas.text(row.x + 10, row.y + 21, modeDescription(mode), kTextDim);
+    const int nameY = row.y + (tight ? 3 : 5);
+    const int detailY = row.y + (tight ? 18 : 21);
+    if (isOther) {
+      canvas.text(row.x + 10, nameY, other->name, selected ? kWhite : kText, Font::Medium);
+      canvas.text(row.x + 10, detailY, other->description, kTextDim);
+      continue;
+    }
+    const Mode mode = static_cast<Mode>(i);
+    canvas.text(row.x + 10, nameY, modeName(mode), selected ? kWhite : kText, Font::Medium);
+    canvas.text(row.x + 10, detailY, modeDescription(mode), kTextDim);
     if (mode == current) {
       canvas.text({row.x, row.y + 4, row.w - 8, 10}, "current", kGood, Font::Small,
                   Align::Right);
@@ -388,32 +488,7 @@ void SystemScreen::build(App& app, ListRow* rows) {
   ListRow& battery = rows[kBattery];
   battery.label = "Battery";
   battery.info = true;
-  const int volts = s.batteryMv / 1000;
-  const int centivolts = (s.batteryMv % 1000) / 10;
-  switch (s.batteryState) {
-    case BatteryState::OnBattery:
-      std::snprintf(battery.value, sizeof(battery.value), "%d%%  %d.%02dV", s.batteryPercent,
-                    volts, centivolts);
-      battery.valueColor = batteryColor(s.batteryPercent);
-      break;
-    case BatteryState::Charging:
-      // The charge current lifts the voltage, so no percentage.
-      std::snprintf(battery.value, sizeof(battery.value), "charging  %d.%02dV", volts,
-                    centivolts);
-      battery.valueColor = kWarn;
-      break;
-    case BatteryState::SwitchedOff:
-      // On USB with the battery disconnected, so the voltage is USB's, not the battery's.
-      // It only charges with the switch on.
-      std::snprintf(battery.value, sizeof(battery.value), "switched off  %d.%02dV", volts,
-                    centivolts);
-      battery.valueColor = kInfo;
-      break;
-    default:
-      copyText(battery.value, sizeof(battery.value), "-");
-      battery.valueColor = kTextDim;
-      break;
-  }
+  formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
 
   ListRow& version = rows[kVersion];
   version.label = "Firmware";
