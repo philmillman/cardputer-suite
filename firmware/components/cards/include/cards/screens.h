@@ -276,11 +276,23 @@ class SystemPage : public ui::Screen {
   void onConfirm(int id, ui::App& app) override;
 
  private:
-  enum Row { kBrightness, kSdCard, kBattery, kMemory, kBlock, kFlasher, kVersionRow, kRowCount };
-  void build(ui::App& app, ui::ListRow* rows);
+  enum Row {
+    kBrightness,
+    kSdCard,
+    kBattery,
+    kMemory,
+    kBlock,
+    kOtherFirmware,  // only when the board holds Bay Mud too
+    kFlasher,
+    kVersionRow,
+    kRowCount,
+  };
+  // Fills the rows shown, in order, and which Row each is. Returns how many.
+  int build(ui::App& app, ui::ListRow* rows, Row* ids);
 
-  int selected_ = kBrightness;
+  int selected_ = 0;
   int scroll_ = 0;
+  char otherLabel_[28] = "";
 };
 
 }  // namespace cards

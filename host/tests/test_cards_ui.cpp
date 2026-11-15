@@ -715,6 +715,41 @@ TEST(cards_ui_system_flasher_asks) {
   CHECK(r.system.flasherRequested);
 }
 
+TEST(cards_ui_system_back_to_bay_mud) {
+  Rig r;
+  r.system.hasOther = true;
+  // Brightness, SD card, then past the info rows to Back to Bay Mud, above Flash mode.
+  r.keys("tab tab down down enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("enter");  // No
+  CHECK_EQ(r.system.switchRequests, 0);
+  r.keys("enter right enter");
+  CHECK_EQ(r.system.switchRequests, 1);
+  CHECK(!r.system.flasherRequested);
+  // One more down is Flash mode.
+  r.keys("down enter right enter");
+  CHECK(r.system.flasherRequested);
+}
+
+TEST(cards_ui_fn_backtick_offers_bay_mud) {
+  Rig r;
+  r.keys("fn+`");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  r.system.hasOther = true;
+  r.keys("fn+` y");
+  CHECK_EQ(r.system.switchRequests, 1);
+}
+
+TEST(cards_ui_write_working_keeps_bay_mud_away) {
+  Rig r;
+  r.system.hasOther = true;
+  r.startWriting();
+  CHECK(r.write.step() == WriteScreen::Step::Working);
+  r.keys("fn+` y right enter");
+  CHECK_EQ(r.system.switchRequests, 0);
+  CHECK(r.app.top() == &r.write);
+}
+
 TEST(cards_ui_system_draws_memory_rows) {
   Rig r;
   r.keys("tab tab");

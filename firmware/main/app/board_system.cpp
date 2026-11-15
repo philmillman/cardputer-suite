@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform/battery.h"
+#include "platform/firmware_slot.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
@@ -150,6 +151,21 @@ void BoardSystem::requestMode(ui::Mode mode) {
   settings_.mode = mode;
   char message[40];
   std::snprintf(message, sizeof(message), "Restarting into %s", ui::modeName(mode));
+  restart(message);
+}
+
+const ui::OtherFirmware* BoardSystem::otherFirmware() const {
+  // Bay Mud is in factory, so the other slot is Workshop Cardputer's.
+  static constexpr ui::OtherFirmware kWorkshop{"Workshop Cardputer",
+                                               "Writes Workshop Computer cards"};
+  return platform::otherFirmwareSlot() == platform::FirmwareSlot::Ota0 ? &kWorkshop : nullptr;
+}
+
+bool BoardSystem::switchFirmware() {
+  const ui::OtherFirmware* other = otherFirmware();
+  if (!other || platform::bootOtherFirmwareNext() != ESP_OK) return false;
+  char message[40];
+  std::snprintf(message, sizeof(message), "Restarting into %s", other->name);
   restart(message);
 }
 

@@ -90,7 +90,11 @@ class TextEntryDialog : public Screen {
   int id_ = 0;
 };
 
-// Picks the mode for the next start. Changing it restarts the board.
+// Restarts into the other firmware on the board, or says why it can't.
+void switchFirmware(App& app);
+
+// Picks the mode for the next start. Changing it restarts the board. When the board holds
+// a second firmware, it's the last row, and choosing it restarts into that firmware.
 class ModeMenuScreen : public Screen {
  public:
   const char* title() const override { return "Modes"; }

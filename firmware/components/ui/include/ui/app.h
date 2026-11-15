@@ -13,7 +13,8 @@ namespace ui {
 struct AppOptions {
   // The word in the header's pill. Null shows the mode's short name.
   const char* badge = nullptr;
-  // Fn+` opens the mode menu.
+  // Fn+` opens the mode menu. Without modes it offers to restart into the other firmware,
+  // when the board has one.
   bool modes = true;
   // Fn+x sends all notes off.
   bool panic = true;
@@ -54,6 +55,8 @@ class App {
   // At most `maxLength` characters can be typed.
   void editText(const char* prompt, const char* initial, Screen* owner, int id,
                 int maxLength = TextEntryDialog::kDefaultLength);
+  // The mode menu, or with no modes, the question whether to restart into the other
+  // firmware.
   void openModeMenu();
   void toast(const char* text, uint32_t durationMs = 1500);
 
@@ -62,7 +65,7 @@ class App {
   void draw(Canvas& canvas);
 
  private:
-  enum OwnConfirm { kConfirmFlasher = 1 };
+  enum OwnConfirm { kConfirmFlasher = 1, kConfirmSwitch };
   class Self : public Screen {
    public:
     const char* title() const override { return ""; }

@@ -58,6 +58,13 @@ class FakeSystem : public ui::SystemModel {
   }
   void requestMode(ui::Mode mode) override { requestedMode = static_cast<int>(mode); }
   void rebootToFlasher() override { flasherRequested = true; }
+  const ui::OtherFirmware* otherFirmware() const override {
+    return hasOther ? &other : nullptr;
+  }
+  bool switchFirmware() override {
+    ++switchRequests;
+    return switchWorks;
+  }
   void runSdTest() override { ++sdTests; }
   void panic() override { ++panics; }
 
@@ -70,6 +77,11 @@ class FakeSystem : public ui::SystemModel {
   int requestedRole = -1;
   int requestedMode = -1;
   bool flasherRequested = false;
+  // The other firmware on the board. Off, as on a board with only the one.
+  bool hasOther = false;
+  ui::OtherFirmware other{"Workshop Cardputer", "Writes Workshop Computer cards"};
+  bool switchWorks = true;
+  int switchRequests = 0;
   int sdTests = 0;
   int panics = 0;
 };

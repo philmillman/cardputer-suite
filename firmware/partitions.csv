@@ -1,7 +1,11 @@
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x4000
+# Which app slot boots. Blank boots factory.
 otadata,  data, ota,     0xd000,   0x2000
 phy_init, data, phy,     0xf000,   0x1000
-factory,  app,  factory, 0x10000,  4M
+# Two firmwares, one per slot, and the mode menu restarts into the other (docs/cards.md).
+# upload_slot.py puts each build in its own slot.
+factory,  app,  factory, 0x10000,  2M
+ota_0,    app,  ota_0,   0x210000, 2M
 # LittleFS, for user presets and projects. esp_littlefs finds it by name.
 storage,  data, spiffs,  0x410000, 2M
