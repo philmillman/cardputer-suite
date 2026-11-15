@@ -1211,6 +1211,11 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   std::snprintf(brightness.value, sizeof(brightness.value), "%d%%", app.system().brightness());
   brightness.bar = static_cast<float>(app.system().brightness()) / 100.0f;
 
+  // Whether the start-up screen waits for a key, as in the Bay Mud app.
+  ui::ListRow& wait = add(kWaitForKey, "Press any key");
+  copyText(wait.value, sizeof(wait.value), app.system().waitForKey() ? "On" : "Off");
+  wait.valueColor = app.system().waitForKey() ? ui::kText : ui::kTextDim;
+
   ui::ListRow& sd = add(kSdCard, "SD card");
   copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
   sd.opens = true;
@@ -1266,11 +1271,15 @@ bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
       const int step = key.big ? 25 : 5;
       app.system().setBrightness(static_cast<uint8_t>(
           clampInt(app.system().brightness() + direction * step, ui::kMinBrightness, 100)));
+    } else if (row == kWaitForKey) {
+      app.system().setWaitForKey(!app.system().waitForKey());
     }
     return true;
   }
   if (key.action != ui::Action::Enter) return false;
-  if (row == kSdCard) {
+  if (row == kWaitForKey) {
+    app.system().setWaitForKey(!app.system().waitForKey());
+  } else if (row == kSdCard) {
     app.system().runSdTest();
     app.toast("Testing SD card");
   } else if (row == kOtherFirmware) {

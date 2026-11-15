@@ -697,16 +697,26 @@ TEST(cards_ui_system_brightness_steps_and_clamps) {
   CHECK_EQ(r.system.bright, ui::kMinBrightness);
 }
 
+TEST(cards_ui_system_wait_for_key) {
+  Rig r;
+  r.system.waitKey = true;
+  // Under Brightness. Enter, or left and right, turn it on and off.
+  r.keys("tab tab down enter");
+  CHECK(!r.system.waitKey);
+  r.keys("right");
+  CHECK(r.system.waitKey);
+}
+
 TEST(cards_ui_system_sd_test) {
   Rig r;
-  r.keys("tab tab down enter");
+  r.keys("tab tab down down enter");
   CHECK_EQ(r.system.sdTests, 1);
   CHECK(r.toast());
 }
 
 TEST(cards_ui_system_flasher_asks) {
   Rig r;
-  // Brightness, SD card, then past the info rows to Flash mode.
+  // Brightness, Press any key, SD card, then past the info rows to Flash mode.
   r.keys("tab tab down down down enter");
   CHECK_EQ(r.app.stackDepth(), 1);
   r.keys("enter");  // No
@@ -718,8 +728,9 @@ TEST(cards_ui_system_flasher_asks) {
 TEST(cards_ui_system_back_to_bay_mud) {
   Rig r;
   r.system.hasOther = true;
-  // Brightness, SD card, then past the info rows to Back to Bay Mud, above Flash mode.
-  r.keys("tab tab down down enter");
+  // Brightness, Press any key, SD card, then past the info rows to Back to Bay Mud, above
+  // Flash mode.
+  r.keys("tab tab down down down enter");
   CHECK_EQ(r.app.stackDepth(), 1);
   r.keys("enter");  // No
   CHECK_EQ(r.system.switchRequests, 0);

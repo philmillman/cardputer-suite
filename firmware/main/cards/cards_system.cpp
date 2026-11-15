@@ -67,6 +67,12 @@ void CardsSystem::setBrightness(uint8_t percent) {
   changedAt_ = static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
 
+void CardsSystem::setWaitForKey(bool on) {
+  settings_.waitForKey = on;
+  dirty_ = true;
+  changedAt_ = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+}
+
 void CardsSystem::applySettings() {
   display_.setBrightness(static_cast<uint8_t>(settings_.brightness * 255 / 100));
 }
