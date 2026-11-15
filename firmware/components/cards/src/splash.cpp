@@ -18,7 +18,8 @@ constexpr uint8_t kPanelColors[16] = {ui::kWsPanel, ui::kWsGold,    ui::kWsGoldD
                                       ui::kWsScrew, ui::kWsScrewHi, ui::kWhite,     ui::kWsPanel,
                                       ui::kWsPanel, ui::kWsPanel,   ui::kWsPanel,   ui::kWsPanel,
                                       ui::kWsPanel, ui::kWsPanel,   ui::kWsPanel,   ui::kWsPanel};
-constexpr uint8_t kCardColors[4] = {0, ui::kWsCard, ui::kWhite, ui::kWsCardEdge};
+// Code 2 isn't used: the label hole is clear, and the panel shows through it.
+constexpr uint8_t kCardColors[4] = {0, ui::kWsCard, 0, ui::kWsCardEdge};
 
 // The card goes in this far: the top, with its label, stands proud of the panel, as a
 // real one does.
@@ -50,6 +51,19 @@ uint8_t code(const uint8_t* row, int x) {
   return (x % 2 == 0) ? static_cast<uint8_t>(pair >> 4) : static_cast<uint8_t>(pair & 0x0F);
 }
 
+// The name, as big as the wordmark it stands in for: the font at twice its size, a column
+// closer together than usual so "Cardputer" fits on the panel.
+constexpr int kNameAdvance = 11;
+constexpr int kNameLine = 16;
+
+void drawName(ui::Canvas& canvas, int y, const char* text) {
+  char one[2] = {0, 0};
+  for (int i = 0; text[i]; ++i) {
+    one[0] = text[i];
+    canvas.text(kNameX + i * kNameAdvance, y, one, ui::kWhite, ui::Font::Medium);
+  }
+}
+
 void drawPanel(ui::Canvas& canvas) {
   for (int y = 0; y < kPanelHeight; ++y) {
     for (int x = 0; x < kPanelWidth; ++x) {
@@ -57,8 +71,8 @@ void drawPanel(ui::Canvas& canvas) {
     }
   }
   // Where the panel has its wordmark.
-  canvas.text(kNameX, kNameY, "Workshop", ui::kWhite);
-  canvas.text(kNameX, kNameY + 9, "Cardputer", ui::kWhite);
+  drawName(canvas, kNameY, "Workshop");
+  drawName(canvas, kNameY + kNameLine, "Cardputer");
 }
 
 void disc(ui::Canvas& canvas, int cx, int cy, int r, uint8_t color) {

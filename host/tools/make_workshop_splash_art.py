@@ -301,7 +301,8 @@ def render_card(root):
     """The card as drawn in the SVG is on its side, with the label hole top left and the
     notched edge along the bottom. Turned upright and flipped over, which is transposing
     it, the hole stays top left, the notch runs down the right, and the short end without
-    the hole goes into the slot first."""
+    the hole goes into the slot first. The SVG draws the hole white; here it's see-through,
+    so the panel shows through it."""
     vb = [float(n) for n in NUMBER.findall(root.get("viewBox"))]
     # On its side, its height becomes the upright card's width.
     side_h = CARD_W
@@ -321,12 +322,14 @@ def render_card(root):
         row = []
         for x in range(small.width):
             r, g, b, a = small.getpixel((x, y))
-            if a < 96:
+            # The label hole is drawn white in the SVG; here it's a hole, so how much of
+            # the pixel is card is the alpha less however white it is.
+            white = min(1.0, max(0.0, (r - CARD_GREEN[0]) / (CARD_LABEL[0] - CARD_GREEN[0])))
+            cover = a / 255 * (1.0 - white)
+            if cover < 0.375:
                 row.append(0)
-            elif a < 200:
+            elif cover < 0.78:
                 row.append(3)  # the edge, half covered
-            elif r > 160:
-                row.append(2)  # label
             else:
                 row.append(1)  # green
         codes.append(row)
@@ -394,7 +397,7 @@ def main():
         out.write("// The program card, upright: label hole top left, short end without it at the bottom.\n")
         out.write("constexpr int kCardWidth = %d;\nconstexpr int kCardHeight = %d;\n" % (cw, ch))
         out.write("constexpr int kCardStride = %d;\n" % ((cw + 1) // 2))
-        out.write("// Codes: 0 clear, 1 green, 2 label, 3 the edge, half covering a pixel.\n")
+        out.write("// Codes: 0 clear, label hole included, 1 green, 3 the edge, half covering a pixel.\n")
         out.write("constexpr uint8_t kCard[kCardHeight][kCardStride] = {\n")
         out.write(c_rows(packed(card)) + "\n};\n\n")
         out.write("}  // namespace splash_art\n}  // namespace cards\n")
@@ -410,7 +413,7 @@ def main():
             cx, cy = sx(l[0]), sy(l[1])
             draw.ellipse((cx - led_r, cy - led_r, cx + led_r, cy + led_r),
                          fill=LED_LIT if l[3] else (0x1D, 0x1D, 0x1B))
-        card_rgb = {1: CARD_GREEN, 2: CARD_LABEL, 3: (0x1B, 0x52, 0x29)}
+        card_rgb = {1: CARD_GREEN, 3: (0x1B, 0x52, 0x29)}
         left = slot_px[0] + (slot_px[2] - cw) // 2
         top = slot_px[1] + slot_px[3] // 2 - 24
         for y in range(ch):
