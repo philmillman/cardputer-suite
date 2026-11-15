@@ -154,11 +154,11 @@ System page, restarts into it after a confirm
 
 After 0.6 seconds of black, the bottom of a Workshop Computer panel comes up: its six
 LEDs, the card slot, the gold traces and a screw. A program card drops in from the top and
-clicks home with its label still showing. Then the LEDs come on one at a time, flash
-together, and settle on the panel's own pattern. That takes 1.4 seconds, and the splash
-stays up 0.3 seconds more, or 4 seconds when there are errors to read along the bottom.
-Where the real panel has its Workshop Computer wordmark, the splash writes Workshop
-Cardputer in the firmware's own font. Nothing on it is Bay Mud's.
+clicks home with its top still showing, the panel through the hole in it. Then the LEDs
+come on one at a time, flash together, and settle on the panel's own pattern. That takes
+1.4 seconds, and the splash stays up 0.3 seconds more, or 4 seconds when there are errors
+to read along the bottom. Where the real panel has its Workshop Computer wordmark, the
+splash writes Workshop Cardputer in the firmware's own font. Nothing on it is Bay Mud's.
 
 The art is in `firmware/components/cards/src/workshop_splash_art.h`, made by
 `host/tools/make_workshop_splash_art.py` (it needs Pillow). It crops the bottom of the
