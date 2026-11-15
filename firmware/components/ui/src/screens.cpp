@@ -224,22 +224,39 @@ void TextEntryDialog::draw(Canvas& canvas, const Rect& body, App& app) {
 
 // ---- Mode menu ----
 
+namespace {
+
+// This firmware's modes, then the other firmware when the board has one.
+int menuRows(App& app) {
+  return static_cast<int>(Mode::kCount) + (app.system().otherFirmware() ? 1 : 0);
+}
+
+}  // namespace
+
 bool ModeMenuScreen::onKey(const KeyAction& key, App& app) {
   constexpr int kModes = static_cast<int>(Mode::kCount);
+  const int rows = menuRows(app);
   switch (key.action) {
     case Action::Up:
-      selected_ = clampInt(selected_ - 1, 0, kModes - 1);
+      selected_ = clampInt(selected_ - 1, 0, rows - 1);
       return true;
     case Action::Down:
-      selected_ = clampInt(selected_ + 1, 0, kModes - 1);
+      selected_ = clampInt(selected_ + 1, 0, rows - 1);
       return true;
     case Action::Enter: {
+      selected_ = clampInt(selected_, 0, rows - 1);
+      char question[40];
+      if (selected_ == kModes) {
+        std::snprintf(question, sizeof(question), "Restart into %s?",
+                      app.system().otherFirmware()->name);
+        app.confirm(question, this, selected_);
+        return true;
+      }
       const Mode mode = static_cast<Mode>(selected_);
       if (mode == app.system().mode()) {
         app.pop();
         return true;
       }
-      char question[40];
       std::snprintf(question, sizeof(question), "Restart into %s?", modeName(mode));
       app.confirm(question, this, selected_);
       return true;
@@ -250,22 +267,47 @@ bool ModeMenuScreen::onKey(const KeyAction& key, App& app) {
 }
 
 void ModeMenuScreen::onConfirm(int id, App& app) {
-  app.system().requestMode(static_cast<Mode>(id));
+  if (id < static_cast<int>(Mode::kCount)) {
+    app.system().requestMode(static_cast<Mode>(id));
+    return;
+  }
+  switchFirmware(app);
+}
+
+void switchFirmware(App& app) {
+  const OtherFirmware* other = app.system().otherFirmware();
+  if (!other || app.system().switchFirmware()) return;
+  char text[40];
+  std::snprintf(text, sizeof(text), "Can't start %s", other->name);
+  app.toast(text, 3000);
 }
 
 void ModeMenuScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   constexpr int kModes = static_cast<int>(Mode::kCount);
   const Mode current = app.system().mode();
-  const int rowH = 30;
-  for (int i = 0; i < kModes; ++i) {
-    const Mode mode = static_cast<Mode>(i);
-    const Rect row{kMargin, body.y + 4 + i * (rowH + 4), body.w - 2 * kMargin, rowH};
+  const OtherFirmware* other = app.system().otherFirmware();
+  const int rows = menuRows(app);
+  // Three rows fit with room to spare; a fourth needs them closer.
+  const bool tight = rows > 3;
+  const int rowH = tight ? 26 : 30;
+  const int gap = tight ? 2 : 4;
+  for (int i = 0; i < rows; ++i) {
+    const bool isOther = i == kModes;
+    const Rect row{kMargin, body.y + (tight ? 2 : 4) + i * (rowH + gap), body.w - 2 * kMargin,
+                   rowH};
     const bool selected = i == selected_;
     canvas.fillRect(row, selected ? kPanelHi : kPanel);
     if (selected) canvas.fillRect(row.x, row.y, 3, row.h, kAccent);
-    canvas.text(row.x + 10, row.y + 5, modeName(mode), selected ? kWhite : kText,
-                Font::Medium);
-    canvas.text(row.x + 10, row.y + 21, modeDescription(mode), kTextDim);
+    const int nameY = row.y + (tight ? 3 : 5);
+    const int detailY = row.y + (tight ? 18 : 21);
+    if (isOther) {
+      canvas.text(row.x + 10, nameY, other->name, selected ? kWhite : kText, Font::Medium);
+      canvas.text(row.x + 10, detailY, other->description, kTextDim);
+      continue;
+    }
+    const Mode mode = static_cast<Mode>(i);
+    canvas.text(row.x + 10, nameY, modeName(mode), selected ? kWhite : kText, Font::Medium);
+    canvas.text(row.x + 10, detailY, modeDescription(mode), kTextDim);
     if (mode == current) {
       canvas.text({row.x, row.y + 4, row.w - 8, 10}, "current", kGood, Font::Small,
                   Align::Right);

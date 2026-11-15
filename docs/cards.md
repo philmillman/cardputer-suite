@@ -125,7 +125,7 @@ after it, which is why the check takes a file in several rising runs.
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
-| System | Brightness, SD card test, battery, free memory, and Flash mode |
+| System | Brightness, SD card test, battery, free memory, Back to Bay Mud, and Flash mode |
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. Space changes which cards show: all of them, the ones with firmware
@@ -144,7 +144,9 @@ something else is plugged in.
 
 Keys are the Bay Mud app's: `;` and `.` move up and down, Enter opens, `` ` `` or Del goes
 back, Tab changes page. Fn+b, or Flash mode on the System page, restarts the Cardputer
-into its own flasher, which is how to put the Bay Mud app back.
+into its own flasher. With Bay Mud on the board too, Fn+`` ` ``, or Back to Bay Mud on the
+System page, restarts into it after a confirm
+([Two firmwares on one board](#two-firmwares-on-one-board)).
 
 ## What's in the slot?
 
@@ -202,8 +204,59 @@ pio run -e cards -t upload
 | `cards` | Workshop Cardputer. The USB port is a host, so there are no logs |
 | `cards-diag` | The same with the USB host left out, so the chip's serial port stays up for logs. It can't write a card |
 
-It keeps its settings apart from the Bay Mud app's, so flashing one over the other loses
-neither's.
+Both go in the board's second app slot and start there, next to Bay Mud if it's on the
+board and on their own if it isn't. It keeps its settings apart from the Bay Mud app's
+(NVS namespaces `cards` and `baymud`), so neither loses the other's.
+
+## Two firmwares on one board
+
+The board's 4MB for firmware is split into two app slots, so Bay Mud and Workshop
+Cardputer can both be on it, each taking only its own memory:
+
+| Slot | Offset | Size | Holds |
+|---|---|---|---|
+| `factory` | `0x10000` | 2MB | Bay Mud, and the bring-up builds |
+| `ota_0` | `0x210000` | 2MB | Workshop Cardputer |
+
+`otadata` says which one starts: blank starts `factory`, anything else `ota_0`. Everything
+else in `firmware/partitions.csv` is where it was before the split, so settings, presets
+and projects survive it.
+
+From the keyboard it feels like a fourth mode:
+
+| In | Goes to the other with | And when the other isn't on the board |
+|---|---|---|
+| Bay Mud | Its mode menu (Fn+`` ` ``): a fourth row, Workshop Cardputer | No fourth row |
+| Workshop Cardputer | Fn+`` ` ``, or Back to Bay Mud on the System page | Neither does anything, and the row isn't there |
+
+Both ask first. Choosing it checks the other firmware's whole image and points `otadata`
+at its slot, then restarts. A damaged image gets "Can't start ..." and nothing changes.
+The boot choice is kept in flash, so the board comes back in the same firmware after a
+power cycle.
+
+There's always a way out of either:
+
+- **Fn+b** restarts either one into the flasher.
+- **Holding `` ` `` at power-on** opens Bay Mud's mode menu in Bay Mud. In Workshop
+  Cardputer it restarts straight into Bay Mud, before the SD card, WiFi or USB are started,
+  so it works even when Workshop Cardputer can't get through start-up.
+- **Uploading `app`** writes `otadata` blank, so the board starts in Bay Mud whatever was
+  chosen before.
+
+How the uploads know where to go: PlatformIO sends every build to `ota_0` once the table
+has one, so `firmware/upload_slot.py` gives the upload its own offset, from
+`custom_app_slot` in `platformio.ini` (`factory` unless it says otherwise). A `factory`
+upload writes `otadata` blank, as before; an `ota_0` upload writes it pointing at
+`ota_0`, so the firmware just uploaded is the one that starts. Neither writes the other
+slot, `nvs` or `storage`.
+
+The code: `firmware/components/platform/src/firmware_slot.cpp` finds the other slot and
+whether it holds a firmware; each firmware's system model (`main/app/board_system.cpp`,
+`main/cards/cards_system.cpp`) gives the other's name, since each knows which slot it
+lives in. Brightness is kept by each firmware separately.
+
+This doesn't make room for Bluetooth MIDI, which has to be in the same image as the mode
+it serves. One image per mode might: see [issue 2](https://github.com/philmillman/baymud-cardputer/issues/2).
 
 ## How it's built
 
@@ -250,14 +303,32 @@ up. With 31KB less, the Sequencer still would, and Guitar Synth would have 9KB l
 its lowest. So one image needs 30 to 50KB found in the audio modes first, which is the
 same wall Bluetooth MIDI met (`docs/bluetooth-midi-notes.md`).
 
-A way round it that keeps the feel of a fourth mode: two images in two app partitions.
-Changing mode already restarts the board, so the mode menu could restart into the other
-image, and neither would pay for the other's memory. The partition table already has the
-boot-choice partition that needs, and both images fit in the 4MB the app has now. Not
-built.
+The way round it that keeps the feel of a fourth mode is two images in two app slots,
+with the mode menu restarting into the other one, so neither pays for the other's memory.
+That's [Two firmwares on one board](#two-firmwares-on-one-board).
 
 The builds for this are on the local branch `claude/cards-mode-memory-experiment`, not
 for merging.
+
+## Two-firmware checks on the board
+
+Not yet run on a board.
+
+- [ ] Upload `app` to a board flashed before the split: settings, presets and projects
+      are all still there.
+- [ ] Upload `cards` after it: Workshop Cardputer starts, and its WiFi network is
+      remembered.
+- [ ] Bay Mud's mode menu has four rows, all readable, and the fourth asks before
+      restarting into Workshop Cardputer.
+- [ ] Workshop Cardputer: Fn+`` ` `` and Back to Bay Mud both ask, and Yes starts Bay Mud
+      in the mode used last.
+- [ ] Power off and on after each way: the board comes back in the firmware it was in.
+- [ ] Hold `` ` `` at power-on in Workshop Cardputer: Bay Mud starts.
+- [ ] Fn+b reaches the flasher from both.
+- [ ] Upload `app` again with Workshop Cardputer chosen: Bay Mud starts, and the mode
+      menu still has the fourth row.
+- [ ] A board with only Workshop Cardputer on it (erase, then upload `cards`): it starts,
+      and offers no way to Bay Mud.
 
 ## First board run, 13 November 2026
 

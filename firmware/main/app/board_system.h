@@ -34,6 +34,8 @@ class BoardSystem : public ui::SystemModel {
   void requestUsbRole(ui::UsbRole role) override;
   void requestMode(ui::Mode mode) override;
   void rebootToFlasher() override;
+  const ui::OtherFirmware* otherFirmware() const override;
+  bool switchFirmware() override;
   void runSdTest() override;
   void panic() override;
 
