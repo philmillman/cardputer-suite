@@ -278,6 +278,7 @@ class SystemPage : public ui::Screen {
  private:
   enum Row {
     kBrightness,
+    kWaitForKey,
     kSdCard,
     kBattery,
     kMemory,

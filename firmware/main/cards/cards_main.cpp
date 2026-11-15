@@ -199,13 +199,20 @@ extern "C" void app_main(void) {
   report("USB host", platform::usbPicobootBegin());
 #endif
 
-  // Errors stay readable for a while; a clean start only waits out the animation.
-  const uint32_t splashMs = gSplash.messageCount() > 0 ? 4000 : kSplashMinMs;
+  // Errors stay readable for a while; a clean start only waits out the animation. Waiting
+  // for a key leaves them up as long as needed, so it only waits out the animation.
+  const bool waitForKey = gSettings.waitForKey;
+  const uint32_t splashMs = gSplash.messageCount() > 0 && !waitForKey ? 4000 : kSplashMinMs;
   while (static_cast<int32_t>(nowMs() - splashStartMs) < static_cast<int32_t>(splashMs)) {
     render();
     vTaskDelay(pdMS_TO_TICKS(30));
   }
-  gApp.dismissSplash();
+  if (waitForKey) {
+    // The main loop runs underneath, and the next key press dismisses the splash.
+    gSplash.setWaitForKey(true);
+  } else {
+    gApp.dismissSplash();
+  }
 
   setStage("running");
   uint32_t lastDraw = 0;

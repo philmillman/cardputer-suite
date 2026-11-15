@@ -23,8 +23,8 @@ class CardsSystem : public ui::SystemModel {
   void setBrightness(uint8_t percent) override;
   bool startupSound() const override { return false; }
   void setStartupSound(bool) override {}
-  bool waitForKey() const override { return false; }
-  void setWaitForKey(bool) override {}
+  bool waitForKey() const override { return settings_.waitForKey; }
+  void setWaitForKey(bool on) override;
 
   void requestUsbRole(ui::UsbRole) override {}
   void requestMode(ui::Mode) override {}

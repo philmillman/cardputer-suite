@@ -9,6 +9,7 @@ namespace wscards {
 // app's survive flashing one firmware over the other.
 struct Settings {
   uint8_t brightness = 50;  // percent
+  bool waitForKey = true;  // the splash stays up until a key is pressed
 };
 
 // The WiFi network joined last, kept as M5Stack's own firmware keeps it: in NVS, saved

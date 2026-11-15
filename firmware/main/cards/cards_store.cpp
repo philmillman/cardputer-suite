@@ -9,6 +9,7 @@ namespace {
 
 constexpr const char* kNamespace = "cards";
 constexpr const char* kBrightnessKey = "bright";
+constexpr const char* kWaitForKeyKey = "wait_key";
 constexpr const char* kWifiSsidKey = "wifi_ssid";
 constexpr const char* kWifiPasswordKey = "wifi_password";
 
@@ -32,6 +33,8 @@ Settings loadSettings() {
       brightness >= ui::kMinBrightness && brightness <= 100) {
     settings.brightness = brightness;
   }
+  uint8_t wait = 1;
+  if (nvs_get_u8(handle, kWaitForKeyKey, &wait) == ESP_OK) settings.waitForKey = wait != 0;
   nvs_close(handle);
   return settings;
 }
@@ -41,6 +44,7 @@ esp_err_t saveSettings(const Settings& settings) {
   esp_err_t err = nvs_open(kNamespace, NVS_READWRITE, &handle);
   if (err != ESP_OK) return err;
   err = nvs_set_u8(handle, kBrightnessKey, settings.brightness);
+  if (err == ESP_OK) err = nvs_set_u8(handle, kWaitForKeyKey, settings.waitForKey ? 1 : 0);
   if (err == ESP_OK) err = nvs_commit(handle);
   nvs_close(handle);
   return err;
