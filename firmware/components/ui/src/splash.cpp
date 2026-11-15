@@ -167,12 +167,12 @@ void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   // Start-up text underneath: errors if there are any, otherwise the status and hint.
   // Once it's waiting, a prompt that pulses slowly, above any errors.
   const bool pulse = waitForKey_ && (app.now() / 600) % 2 == 0;
-  const uint8_t promptColor = pulse ? kMintLight : kMint;
+  const uint8_t prompt = promptColor(pulse);
   if (count_ > 0) {
     const int top = drawMessages(canvas, body);
     if (waitForKey_) {
       canvas.fillRect(body.x, top - 13, body.w, 11, kBlack);
-      canvas.text({body.x, top - 12, body.w, 10}, "Press any key", promptColor, Font::Small,
+      canvas.text({body.x, top - 12, body.w, 10}, "Press any key", prompt, Font::Small,
                   Align::Center);
     }
     return;
@@ -180,7 +180,7 @@ void SplashScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   const int top = textTop();
   canvas.text({body.x, top, body.w, 10}, status_, kTextDim, Font::Small, Align::Center);
   if (waitForKey_) {
-    canvas.text({body.x, top + 11, body.w, 10}, "Press any key", promptColor, Font::Small,
+    canvas.text({body.x, top + 11, body.w, 10}, "Press any key", prompt, Font::Small,
                 Align::Center);
     return;
   }

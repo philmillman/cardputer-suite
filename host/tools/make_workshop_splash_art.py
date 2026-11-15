@@ -33,7 +33,7 @@ SCALE = 1.6  # screen pixels per SVG unit
 SCREEN_W = 240
 SS = 4  # supersampling
 
-CARD_W = 54  # pixels, a little narrower than the slot
+CARD_W = 52  # pixels, a little narrower than the slot: the card goes in short end first
 
 # Panel pixel codes, and the colours they're matched against. splash.cpp maps the codes to
 # palette colours.
@@ -298,10 +298,16 @@ def render_panel(root):
 
 
 def render_card(root):
+    """The card as drawn in the SVG is on its side, with the label hole top left and the
+    notched edge along the bottom. Turned upright and flipped over, which is transposing
+    it, the hole stays top left, the notch runs down the right, and the short end without
+    the hole goes into the slot first."""
     vb = [float(n) for n in NUMBER.findall(root.get("viewBox"))]
-    k = CARD_W * SS / vb[2]
-    h = round(vb[3] * CARD_W / vb[2])
-    img = Image.new("RGBA", (CARD_W * SS, h * SS), (0, 0, 0, 0))
+    # On its side, its height becomes the upright card's width.
+    side_h = CARD_W
+    side_w = round(vb[2] * CARD_W / vb[3])
+    k = side_h * SS / vb[3]
+    img = Image.new("RGBA", (side_w * SS, side_h * SS), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     for tag, e, m, _ in shapes(root):
         subs, closed = outline(tag, e, m)
@@ -309,11 +315,11 @@ def render_card(root):
         for sub in subs:
             draw.polygon([((p[0] - vb[0]) * k, (p[1] - vb[1]) * k) for p in sub],
                          fill=fill + (255,))
-    small = img.resize((CARD_W, h), Image.BOX)
+    small = img.resize((side_w, side_h), Image.BOX).transpose(Image.Transpose.TRANSPOSE)
     codes = []
-    for y in range(h):
+    for y in range(small.height):
         row = []
-        for x in range(CARD_W):
+        for x in range(small.width):
             r, g, b, a = small.getpixel((x, y))
             if a < 96:
                 row.append(0)
@@ -385,7 +391,7 @@ def main():
         out.write("constexpr int kLedY[kLedCount] = {%s};\n" % ", ".join(str(sy(l[1])) for l in leds))
         out.write("constexpr bool kLedLit[kLedCount] = {%s};\n\n" %
                   ", ".join("true" if l[3] else "false" for l in leds))
-        out.write("// The program card, upright with its notched edge down.\n")
+        out.write("// The program card, upright: label hole top left, short end without it at the bottom.\n")
         out.write("constexpr int kCardWidth = %d;\nconstexpr int kCardHeight = %d;\n" % (cw, ch))
         out.write("constexpr int kCardStride = %d;\n" % ((cw + 1) // 2))
         out.write("// Codes: 0 clear, 1 green, 2 label, 3 the edge, half covering a pixel.\n")
@@ -406,8 +412,10 @@ def main():
                          fill=LED_LIT if l[3] else (0x1D, 0x1D, 0x1B))
         card_rgb = {1: CARD_GREEN, 2: CARD_LABEL, 3: (0x1B, 0x52, 0x29)}
         left = slot_px[0] + (slot_px[2] - cw) // 2
-        top = slot_px[1] - ch - 2
+        top = slot_px[1] + slot_px[3] // 2 - 24
         for y in range(ch):
+            if top + y >= slot_px[1] + slot_px[3] // 2:
+                break  # in the slot
             for x in range(cw):
                 if card[y][x]:
                     img.putpixel((left + x, top + y), card_rgb[card[y][x]])

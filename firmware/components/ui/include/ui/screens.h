@@ -38,6 +38,8 @@ class SplashScreen : public Screen {
   virtual void drawArt(Canvas& canvas, float t) = 0;
   // Where the status line goes; the hint or prompt goes one line under it.
   virtual int textTop() const = 0;
+  // "Press any key" pulses between these.
+  virtual uint8_t promptColor(bool bright) const { return bright ? kMintLight : kMint; }
 
  private:
   // Returns the top of the message block.

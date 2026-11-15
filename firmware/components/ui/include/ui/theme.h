@@ -31,6 +31,19 @@ enum Color : uint8_t {
   kSkullInside,
   kMint,
   kMintLight,
+  // Workshop Cardputer's splash: a Workshop Computer panel and a program card.
+  kWsPanel,
+  kWsGold,
+  kWsGoldDim,
+  kWsSlot,
+  kWsScrew,
+  kWsScrewHi,
+  kWsLedOff,
+  kWsLedOn,
+  kWsLedHi,
+  kWsLedGlow,
+  kWsCard,
+  kWsCardEdge,
   kColorCount,
 };
 
