@@ -29,7 +29,7 @@ namespace {
 
 constexpr const char* kTag = "cards";
 constexpr uint32_t kStartPauseMs = 600;
-constexpr uint32_t kSplashMinMs = ui::SplashScreen::kAnimationMs + 300;
+constexpr uint32_t kSplashMinMs = ui::BayMudSplash::kAnimationMs + 300;
 // As long as Bay Mud's, so holding ` from power-on works the same in both.
 constexpr uint32_t kEscapeWindowMs = kStartPauseMs + 1200;
 constexpr uint32_t kFrameMs = 50;
@@ -40,7 +40,7 @@ uint16_t gPalette[256];
 wscards::Settings gSettings;
 wscards::CardsSystem gSystem(gSettings, gDisplay);
 ui::App gApp(gSystem, {cards::kBadge, false, false});
-ui::SplashScreen gSplash;
+ui::BayMudSplash gSplash;
 
 wscards::Worker gWorker;
 cards::WriteScreen gWriteScreen(gWorker);

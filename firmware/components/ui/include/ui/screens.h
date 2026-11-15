@@ -11,16 +11,15 @@ namespace ui {
 
 constexpr const char* kFirmwareVersion = "0.1.0-dev";
 
-// Shown while the board starts: the red skull's lid cracks open, and the Bay Mud logo rises
-// out and lands beside it. Status and any errors show underneath.
+// Shown while the board starts: the firmware's own animation, with status and any errors
+// underneath. Each firmware subclasses it for its art and gives its own kAnimationMs: how
+// long the animation runs, which the splash should stay up at least.
 class SplashScreen : public Screen {
  public:
   static constexpr int kMaxMessages = 3;
-  // How long the animation runs. The splash should stay up at least this long.
-  static constexpr uint32_t kAnimationMs = 1400;
 
   const char* title() const override { return ""; }
-  void draw(Canvas& canvas, const Rect& body, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) final;
 
   // When the animation starts, in App::now() time. Before that the screen stays black.
   void setStart(uint32_t ms) { startMs_ = ms; }
@@ -34,6 +33,12 @@ class SplashScreen : public Screen {
   void addMessage(const char* text, uint8_t color = kWarn);
   int messageCount() const { return count_; }
 
+ protected:
+  // The art at `t` ms into the animation, on a black screen.
+  virtual void drawArt(Canvas& canvas, float t) = 0;
+  // Where the status line goes; the hint or prompt goes one line under it.
+  virtual int textTop() const = 0;
+
  private:
   // Returns the top of the message block.
   int drawMessages(Canvas& canvas, const Rect& body);
@@ -45,6 +50,17 @@ class SplashScreen : public Screen {
   int count_ = 0;
   uint32_t startMs_ = 0;
   bool waitForKey_ = false;
+};
+
+// Bay Mud's: the red skull's lid cracks open, and the Bay Mud logo rises out and lands
+// beside it.
+class BayMudSplash : public SplashScreen {
+ public:
+  static constexpr uint32_t kAnimationMs = 1400;
+
+ protected:
+  void drawArt(Canvas& canvas, float t) override;
+  int textTop() const override;
 };
 
 // Yes or no, over the screen that asked. No is selected first, so a stray Enter is safe.
