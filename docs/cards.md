@@ -312,19 +312,22 @@ for merging.
 
 ## Two-firmware checks on the board
 
-Not yet run on a board.
+Run on 15 November 2026 on the Bay Mud Cardputer, a board flashed before the split:
+`app` uploaded first, then `cards`. Switching works both ways. The last two checks
+weren't run.
 
-- [ ] Upload `app` to a board flashed before the split: settings, presets and projects
-      are all still there.
-- [ ] Upload `cards` after it: Workshop Cardputer starts, and its WiFi network is
+- [x] Upload `app` to a board flashed before the split: settings, presets and projects
+      are all still there, and the mode menu has only its three modes while `ota_0` is
+      empty.
+- [x] Upload `cards` after it: Workshop Cardputer starts, and its WiFi network is
       remembered.
-- [ ] Bay Mud's mode menu has four rows, all readable, and the fourth asks before
+- [x] Bay Mud's mode menu has four rows, all readable, and the fourth asks before
       restarting into Workshop Cardputer.
-- [ ] Workshop Cardputer: Fn+`` ` `` and Back to Bay Mud both ask, and Yes starts Bay Mud
+- [x] Workshop Cardputer: Fn+`` ` `` and Back to Bay Mud both ask, and Yes starts Bay Mud
       in the mode used last.
-- [ ] Power off and on after each way: the board comes back in the firmware it was in.
-- [ ] Hold `` ` `` at power-on in Workshop Cardputer: Bay Mud starts.
-- [ ] Fn+b reaches the flasher from both.
+- [x] Power off and on after each way: the board comes back in the firmware it was in.
+- [x] Hold `` ` `` at power-on in Workshop Cardputer: Bay Mud starts.
+- [x] Fn+b reaches the flasher from both.
 - [ ] Upload `app` again with Workshop Cardputer chosen: Bay Mud starts, and the mode
       menu still has the fourth row.
 - [ ] A board with only Workshop Cardputer on it (erase, then upload `cards`): it starts,
