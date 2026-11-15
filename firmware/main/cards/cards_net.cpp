@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "platform/clock.h"
 #include "platform/http_fetch.h"
 #include "platform/sd_card.h"
 #include "platform/wifi.h"
@@ -32,6 +33,8 @@ constexpr int kJoinTries = 3;
 constexpr uint32_t kJoinTimeoutMs = 15000;
 constexpr uint32_t kProgressStepBytes = 16 * 1024;
 constexpr uint32_t kRssiIntervalMs = 2000;
+// How long a join waits for the time, so what it then writes to the SD card is dated.
+constexpr uint32_t kClockWaitMs = 4000;
 
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
@@ -310,6 +313,8 @@ bool Worker::join(const char* ssid, const char* password, bool remember,
       error = cards::NetError::JoinFailed;
       return false;
   }
+  // Not having the time isn't a failed join: files just keep the 1980 date.
+  platform::clockSyncFromNetwork(kClockWaitMs);
   if (remember) {
     WifiLogin login;
     std::snprintf(login.ssid, sizeof(login.ssid), "%s", ssid);
