@@ -209,7 +209,7 @@ TEST(ui_app_panic_reaches_system) {
 
 TEST(ui_app_splash_ignores_keys) {
   Rig r;
-  SplashScreen splash;
+  BayMudSplash splash;
   r.app.showSplash(&splash);
   r.keys("tab fn+x");
   CHECK_EQ(r.app.page(), 0);
@@ -221,7 +221,7 @@ TEST(ui_app_splash_ignores_keys) {
 
 TEST(ui_app_splash_waiting_for_key_dismisses_on_any_key) {
   Rig r;
-  SplashScreen splash;
+  BayMudSplash splash;
   r.app.showSplash(&splash);
   r.keys("tab");
   CHECK(r.app.splashShowing());
@@ -240,7 +240,7 @@ TEST(ui_app_splash_waiting_for_key_dismisses_on_any_key) {
 
 TEST(ui_app_splash_waiting_ignores_releases) {
   Rig r;
-  SplashScreen splash;
+  BayMudSplash splash;
   splash.setWaitForKey(true);
   r.app.showSplash(&splash);
   // A key still held from before, let go during the splash.

@@ -6,6 +6,7 @@
 #include "../app/crash_log.h"
 #include "cards/net_screens.h"
 #include "cards/screens.h"
+#include "cards/splash.h"
 #include "cards_store.h"
 #include "cards_system.h"
 #include "cards_worker.h"
@@ -29,7 +30,7 @@ namespace {
 
 constexpr const char* kTag = "cards";
 constexpr uint32_t kStartPauseMs = 600;
-constexpr uint32_t kSplashMinMs = ui::BayMudSplash::kAnimationMs + 300;
+constexpr uint32_t kSplashMinMs = cards::WorkshopSplash::kAnimationMs + 300;
 // As long as Bay Mud's, so holding ` from power-on works the same in both.
 constexpr uint32_t kEscapeWindowMs = kStartPauseMs + 1200;
 constexpr uint32_t kFrameMs = 50;
@@ -40,7 +41,7 @@ uint16_t gPalette[256];
 wscards::Settings gSettings;
 wscards::CardsSystem gSystem(gSettings, gDisplay);
 ui::App gApp(gSystem, {cards::kBadge, false, false});
-ui::BayMudSplash gSplash;
+cards::WorkshopSplash gSplash;
 
 wscards::Worker gWorker;
 cards::WriteScreen gWriteScreen(gWorker);
@@ -129,8 +130,8 @@ extern "C" void app_main(void) {
   gSettings = wscards::loadSettings();
   gSystem.applySettings();
 
-  gSplash.setStatus(cards::kProductName);
-  gSplash.setHint("Cards for the Workshop Computer");
+  // The name is on the panel in the art.
+  gSplash.setStatus("Cards for the Workshop Computer");
   const uint32_t splashStartMs = bootMs + kStartPauseMs;
   gSplash.setStart(splashStartMs);
   gApp.showSplash(&gSplash);
