@@ -463,6 +463,69 @@ TEST(ui_app_mode_menu_current_mode_just_closes) {
   CHECK_EQ(r.app.stackDepth(), 0);
 }
 
+TEST(ui_app_mode_menu_has_no_other_firmware_row_on_its_own) {
+  Rig r;
+  // Down past LFO stays on LFO.
+  r.keys("fn+` down down down down enter y");
+  CHECK_EQ(r.system.requestedMode, static_cast<int>(Mode::Lfo));
+  CHECK_EQ(r.system.switchRequests, 0);
+}
+
+TEST(ui_app_mode_menu_restarts_into_other_firmware) {
+  Rig r;
+  r.system.hasOther = true;
+  r.keys("fn+` down down down enter");
+  CHECK_EQ(r.app.stackDepth(), 2);  // the menu, and the question over it
+  r.keys("n");
+  CHECK_EQ(r.system.switchRequests, 0);
+  r.keys("enter y");
+  CHECK_EQ(r.system.switchRequests, 1);
+  CHECK_EQ(r.system.requestedMode, -1);
+}
+
+TEST(ui_app_mode_menu_says_when_other_firmware_cant_start) {
+  Rig r;
+  r.system.hasOther = true;
+  r.system.switchWorks = false;
+  r.keys("fn+` down down down enter y");
+  CHECK_EQ(r.system.switchRequests, 1);
+  // Still on the menu, with a toast over it.
+  CHECK_EQ(r.app.stackDepth(), 1);
+  Canvas canvas;
+  r.app.draw(canvas);
+  CHECK(canvas.at(Canvas::kWidth / 2, Canvas::kHeight - 22) == kAccent);
+}
+
+TEST(ui_app_mode_menu_fits_four_rows) {
+  Rig r;
+  r.system.hasOther = true;
+  r.keys("fn+` down down down");
+  Canvas canvas;
+  r.app.draw(canvas);
+  // The fourth row, selected, ends above the bottom edge with the screen's black under it.
+  const int top = kBodyTop + 2 + 3 * 28;
+  CHECK(canvas.at(kMargin + 1, top + 1) == kAccent);
+  CHECK(canvas.at(kMargin + 20, top + 24) == kPanelHi);
+  CHECK(top + 26 < Canvas::kHeight);
+  CHECK(canvas.at(kMargin + 20, Canvas::kHeight - 1) != kPanelHi);
+}
+
+TEST(ui_app_no_modes_fn_backtick_offers_other_firmware) {
+  FakeSystem system;
+  App app{system, {"WS", false, false}};
+  PlaceholderScreen page{"Cards", "Cards", ""};
+  app.addPage(&page);
+  app.tick(1000);
+  for (const RawKey& k : parseKeys("fn+`")) app.handleKey(k);
+  CHECK_EQ(app.stackDepth(), 0);  // only the one firmware: nothing to offer
+  system.hasOther = true;
+  for (const RawKey& k : parseKeys("fn+` enter")) app.handleKey(k);
+  CHECK_EQ(system.switchRequests, 0);  // No is the default
+  CHECK_EQ(app.stackDepth(), 0);
+  for (const RawKey& k : parseKeys("fn+` y")) app.handleKey(k);
+  CHECK_EQ(system.switchRequests, 1);
+}
+
 TEST(ui_app_back_pops_pushed_screen) {
   Rig r;
   r.keys("tab down down down down enter");  // Diagnostics

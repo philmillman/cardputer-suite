@@ -29,6 +29,8 @@ class CardsSystem : public ui::SystemModel {
   void requestUsbRole(ui::UsbRole) override {}
   void requestMode(ui::Mode) override {}
   void rebootToFlasher() override;
+  const ui::OtherFirmware* otherFirmware() const override;
+  bool switchFirmware() override;
   void runSdTest() override;
   void panic() override {}
 

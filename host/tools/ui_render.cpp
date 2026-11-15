@@ -405,6 +405,11 @@ std::vector<Scenario> scenarios() {
   add("confirm_usb_role_yes", Mode::GuitarSynth, "fn+7 enter right");
   add("mode_menu", Mode::Sequencer, "fn+`");
   add("mode_menu_confirm", Mode::GuitarSynth, "fn+` down enter");
+  // With Workshop Cardputer in the board's other slot.
+  add("mode_menu_two_firmwares", Mode::Sequencer, "fn+` down down",
+      [](FakeSystem& f) { f.hasOther = true; });
+  add("mode_menu_two_firmwares_confirm", Mode::GuitarSynth, "fn+` down down down enter",
+      [](FakeSystem& f) { f.hasOther = true; });
   add("panic_toast", Mode::GuitarSynth, "fn+x");
   add("flasher_confirm", Mode::Sequencer, "fn+b");
   return list;
@@ -704,6 +709,17 @@ std::vector<CardsScenario> cardsScenarios() {
     f.s.freeHeap = 212 * 1024;
     f.s.minFreeHeap = 180 * 1024;
   });
+  // With Bay Mud in the board's other slot.
+  auto twoFirmwares = [](FakeCards& c, FakeSystem& f) {
+    fillFiles(c);
+    f.s.largestFreeBlock = 96 * 1024;
+    f.s.freeHeap = 212 * 1024;
+    f.s.minFreeHeap = 180 * 1024;
+    f.hasOther = true;
+    f.other = {"Bay Mud", "Guitar Synth, Sequencer, LFO"};
+  };
+  add("cards_system_two_firmwares", "tab tab tab tab down down", twoFirmwares);
+  add("cards_back_to_bay_mud", "fn+`", twoFirmwares);
   // ---- WiFi ----
   using NetSetUp = std::function<void(FakeNet&)>;
   auto addNet = [&](const char* name, const char* keys, NetSetUp setUp, NetSetUp after = nullptr,

@@ -113,6 +113,21 @@ pio run -e app -t upload
 | `bringup`, `diag`, `release` | The hardware test page from `docs/bringup.md` |
 | `cards`, `cards-diag` | Workshop Cardputer, a separate firmware: see [docs/cards.md](docs/cards.md) |
 
+Bay Mud and Workshop Cardputer can both be on the board, one per app slot, and each
+restarts into the other from its own menu. `app` and the bring-up builds upload to the
+first slot and start there; `cards` uploads to the second and starts there. Neither
+touches the other's slot, settings or files. To put both on a board:
+
+```bash
+pio run -e app -t upload
+```
+
+```bash
+pio run -e cards -t upload
+```
+
+The board then starts in Workshop Cardputer; Fn+`` ` `` goes to Bay Mud.
+
 To flash, press Fn+b on a running board, or switch it off and hold G0 while plugging in
 USB.
 [docs/bringup.md](docs/bringup.md#flashing) has the full steps. After adding a source file,
