@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform/battery.h"
+#include "platform/firmware_slot.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_picoboot.h"
@@ -86,6 +87,27 @@ void CardsSystem::runSdTest() {
   char message[32];
   platform::sdSelfTest(message, sizeof(message));
   setSdStatus(message);
+}
+
+const ui::OtherFirmware* CardsSystem::otherFirmware() const {
+  // Workshop Cardputer is in ota_0, so the other slot is Bay Mud's. Flashed on its own
+  // into a board's only slot, there's nothing to go back to.
+  static constexpr ui::OtherFirmware kBayMud{"Bay Mud", "Guitar Synth, Sequencer, LFO"};
+  return platform::otherFirmwareSlot() == platform::FirmwareSlot::Factory ? &kBayMud : nullptr;
+}
+
+bool CardsSystem::switchFirmware() {
+  const ui::OtherFirmware* other = otherFirmware();
+  if (!other || platform::bootOtherFirmwareNext() != ESP_OK) return false;
+  saveSettings(settings_);
+  display_.fillScreen(TFT_BLACK);
+  display_.setTextColor(TFT_WHITE, TFT_BLACK);
+  display_.setCursor(8, 60);
+  display_.print("Restarting into ");
+  display_.print(other->name);
+  vTaskDelay(pdMS_TO_TICKS(200));
+  platform::usbHandBackToSerialJtag();
+  esp_restart();
 }
 
 void CardsSystem::rebootToFlasher() {

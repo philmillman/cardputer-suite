@@ -9,6 +9,11 @@ The app replaces the bring-up status page. It has three modes, run one at a time
 The board starts in the mode used last. Changing mode restarts it, so only that mode's
 engines take up memory.
 
+A board can also hold [Workshop Cardputer](cards.md), a second firmware, in its other app
+slot. Then the mode menu has a fourth row for it, below LFO, and choosing it restarts into
+that firmware. Bay Mud's settings stay as they were, so coming back starts the mode used
+last. On a board with only Bay Mud, the row isn't there.
+
 **Status:** done: all four phases, and the startup screen.
 
 | Phase | What it adds |
@@ -29,7 +34,7 @@ engines take up memory.
 | `` ` `` or Del | Back |
 | Tab, Shift+Tab | Next or previous page |
 | Fn+1 to Fn+9 | Go to a page |
-| Fn+`` ` `` | Mode menu |
+| Fn+`` ` `` | Mode menu, including Workshop Cardputer when it's on the board |
 | Fn+x | Panic: silence everything, on any screen |
 | Fn+b | Restart into the flasher, after a confirm |
 
@@ -556,3 +561,6 @@ Pick Sequencer from the mode menu (Fn+`` ` ``) first.
       this mode" on Diagnostics.
 - [ ] Diagnostics: underruns stay at 0 while flipping pages quickly with notes playing.
 - [ ] Fn+b, then Yes, reaches the flasher.
+
+With Workshop Cardputer on the board too, [cards.md](cards.md#two-firmware-checks-on-the-board)
+has the checks for the mode menu's fourth row.

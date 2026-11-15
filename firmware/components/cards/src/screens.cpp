@@ -32,6 +32,7 @@ constexpr int kConfirmWrite = 1;
 constexpr int kConfirmFetch = 1;
 constexpr int kConfirmRestart = 1;
 constexpr int kConfirmFlasher = 1;
+constexpr int kConfirmSwitch = 2;
 
 // The text in lines of at most `area.w` pixels, broken at spaces.
 int wrap(Canvas& canvas, const Rect& area, const char* text, uint8_t color, bool center) {
@@ -1195,34 +1196,36 @@ void ComputerScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app
 
 // ---- System ----
 
-void SystemPage::build(ui::App& app, ui::ListRow* rows) {
+int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   const ui::SystemStatus& s = app.status();
-  for (int i = 0; i < kRowCount; ++i) rows[i] = ui::ListRow{};
+  const ui::OtherFirmware* other = app.system().otherFirmware();
+  int n = 0;
+  auto add = [&](Row id, const char* label) -> ui::ListRow& {
+    rows[n] = ui::ListRow{};
+    rows[n].label = label;
+    ids[n] = id;
+    return rows[n++];
+  };
 
-  ui::ListRow& brightness = rows[kBrightness];
-  brightness.label = "Brightness";
+  ui::ListRow& brightness = add(kBrightness, "Brightness");
   std::snprintf(brightness.value, sizeof(brightness.value), "%d%%", app.system().brightness());
   brightness.bar = static_cast<float>(app.system().brightness()) / 100.0f;
 
-  ui::ListRow& sd = rows[kSdCard];
-  sd.label = "SD card";
+  ui::ListRow& sd = add(kSdCard, "SD card");
   copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
   sd.opens = true;
 
-  ui::ListRow& battery = rows[kBattery];
-  battery.label = "Battery";
+  ui::ListRow& battery = add(kBattery, "Battery");
   battery.info = true;
   ui::formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
 
-  ui::ListRow& memory = rows[kMemory];
-  memory.label = "Memory";
+  ui::ListRow& memory = add(kMemory, "Memory");
   memory.info = true;
   std::snprintf(memory.value, sizeof(memory.value), "%luK free  min %luK",
                 static_cast<unsigned long>(s.freeHeap / 1024),
                 static_cast<unsigned long>(s.minFreeHeap / 1024));
 
-  ui::ListRow& block = rows[kBlock];
-  block.label = "Biggest block";
+  ui::ListRow& block = add(kBlock, "Biggest block");
   block.info = true;
   if (s.largestFreeBlock > 0) {
     std::snprintf(block.value, sizeof(block.value), "%luK",
@@ -1231,26 +1234,35 @@ void SystemPage::build(ui::App& app, ui::ListRow* rows) {
     copyText(block.value, sizeof(block.value), "-");
   }
 
-  ui::ListRow& flasher = rows[kFlasher];
-  flasher.label = "Flash mode";
+  if (other) {
+    std::snprintf(otherLabel_, sizeof(otherLabel_), "Back to %s", other->name);
+    ui::ListRow& back = add(kOtherFirmware, otherLabel_);
+    copyText(back.value, sizeof(back.value), "restart");
+    back.valueColor = ui::kTextDim;
+    back.opens = true;
+  }
+
+  ui::ListRow& flasher = add(kFlasher, "Flash mode");
   copyText(flasher.value, sizeof(flasher.value), "restart");
   flasher.valueColor = ui::kTextDim;
   flasher.opens = true;
 
-  ui::ListRow& version = rows[kVersionRow];
-  version.label = "Firmware";
+  ui::ListRow& version = add(kVersionRow, "Firmware");
   copyText(version.value, sizeof(version.value), kVersion);
   version.valueColor = ui::kTextDim;
   version.info = true;
+  return n;
 }
 
 bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
   ui::ListRow rows[kRowCount];
-  build(app, rows);
-  if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
+  Row ids[kRowCount];
+  const int n = build(app, rows, ids);
+  if (ui::moveSelection(key, rows, n, selected_)) return true;
+  const Row row = ids[clampInt(selected_, 0, n - 1)];
   const int direction = directionOf(key);
   if (direction != 0) {
-    if (selected_ == kBrightness) {
+    if (row == kBrightness) {
       const int step = key.big ? 25 : 5;
       app.system().setBrightness(static_cast<uint8_t>(
           clampInt(app.system().brightness() + direction * step, ui::kMinBrightness, 100)));
@@ -1258,10 +1270,15 @@ bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
     return true;
   }
   if (key.action != ui::Action::Enter) return false;
-  if (selected_ == kSdCard) {
+  if (row == kSdCard) {
     app.system().runSdTest();
     app.toast("Testing SD card");
-  } else if (selected_ == kFlasher) {
+  } else if (row == kOtherFirmware) {
+    char question[40];
+    std::snprintf(question, sizeof(question), "Restart into %s?",
+                  app.system().otherFirmware()->name);
+    app.confirm(question, this, kConfirmSwitch);
+  } else if (row == kFlasher) {
     app.confirm("Restart into the flasher?", this, kConfirmFlasher);
   }
   return true;
@@ -1269,12 +1286,14 @@ bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
 
 void SystemPage::onConfirm(int id, ui::App& app) {
   if (id == kConfirmFlasher) app.system().rebootToFlasher();
+  if (id == kConfirmSwitch) ui::switchFirmware(app);
 }
 
 void SystemPage::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   ui::ListRow rows[kRowCount];
-  build(app, rows);
-  ui::drawList(canvas, body.inset(2), rows, kRowCount, selected_, scroll_);
+  Row ids[kRowCount];
+  const int n = build(app, rows, ids);
+  ui::drawList(canvas, body.inset(2), rows, n, selected_, scroll_);
 }
 
 }  // namespace cards

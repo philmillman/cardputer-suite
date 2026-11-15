@@ -60,7 +60,16 @@ void App::noticeTopChange() {
 }
 
 void App::openModeMenu() {
-  if (!options_.modes || top() == &modeMenu_) return;
+  if (!options_.modes) {
+    // No modes of its own, so all there is to offer is the other firmware.
+    const OtherFirmware* other = system_.otherFirmware();
+    if (!other || top() == &dialog_) return;
+    char question[40];
+    std::snprintf(question, sizeof(question), "Restart into %s?", other->name);
+    confirm(question, &self_, kConfirmSwitch);
+    return;
+  }
+  if (top() == &modeMenu_) return;
   modeMenu_.reset(system_.mode());
   push(&modeMenu_);
 }
@@ -72,6 +81,7 @@ void App::toast(const char* text, uint32_t durationMs) {
 
 void App::Self::onConfirm(int id, App& app) {
   if (id == kConfirmFlasher) app.system().rebootToFlasher();
+  if (id == kConfirmSwitch) switchFirmware(app);
 }
 
 void App::handleKey(const RawKey& raw) {

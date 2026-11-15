@@ -30,6 +30,13 @@ pio run -e bringup -t upload
 
 4. Unplug and replug USB without touching G0, to start the new firmware.
 
+Each upload writes the bootloader and the partition table along with the firmware, so a
+board flashed before the two app slots came in (15 November 2026) gets the new table from
+its first upload of any build. The settings (`nvs`) and the presets and projects
+(`storage`) are at the same place in both tables, and the upload doesn't write either, so
+they survive the change. Which slot each build goes in, and which one starts, is in
+[cards.md](cards.md#two-firmwares-on-one-board).
+
 Once it's running, **Fn+b** jumps to the flasher without holding G0. The upload then works
 with no buttons or replugs, and the board restarts into the new firmware by itself.
 

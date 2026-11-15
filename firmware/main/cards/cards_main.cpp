@@ -30,6 +30,8 @@ namespace {
 constexpr const char* kTag = "cards";
 constexpr uint32_t kStartPauseMs = 600;
 constexpr uint32_t kSplashMinMs = ui::SplashScreen::kAnimationMs + 300;
+// As long as Bay Mud's, so holding ` from power-on works the same in both.
+constexpr uint32_t kEscapeWindowMs = kStartPauseMs + 1200;
 constexpr uint32_t kFrameMs = 50;
 
 platform::Display gDisplay;
@@ -91,6 +93,26 @@ void report(const char* name, esp_err_t err) {
   render();
 }
 
+// Holding ` while the splash shows restarts into Bay Mud, before anything that could
+// crash has started, so a Workshop Cardputer that can't get through start-up still has a
+// way back without a computer. Bay Mud's own escape opens its mode menu, which leads here.
+bool watchForEscape(platform::Keyboard& keyboard, uint32_t untilMs) {
+  bool escape = false;
+  platform::KeyEvent event;
+  uint32_t lastFrame = 0;
+  while (nowMs() < untilMs) {
+    while (keyboard.poll(event)) {
+      if (event.key == '`' && event.pressed) escape = true;
+    }
+    if (nowMs() - lastFrame >= 30) {
+      lastFrame = nowMs();
+      render();
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+  return escape;
+}
+
 }  // namespace
 
 extern "C" void app_main(void) {
@@ -138,6 +160,18 @@ extern "C" void app_main(void) {
   setStage("keyboard");
   platform::Keyboard keyboard;
   report("Keyboard", keyboard.begin());
+  // Only with Bay Mud on the board, so Workshop Cardputer on its own starts no slower.
+  const ui::OtherFirmware* other = gSystem.otherFirmware();
+  if (other && watchForEscape(keyboard, bootMs + kEscapeWindowMs)) {
+    char line[40];
+    std::snprintf(line, sizeof(line), "Restarting into %s", other->name);
+    gSplash.addMessage(line, ui::kInfo);
+    render();
+    gSystem.switchFirmware();
+    std::snprintf(line, sizeof(line), "Can't start %s", other->name);
+    gSplash.addMessage(line, ui::kBad);
+    render();
+  }
   setStage("battery");
   report("Battery", platform::batteryBegin());
   setStage("sd");
