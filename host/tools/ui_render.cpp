@@ -12,6 +12,7 @@
 
 #include "cards/net_screens.h"
 #include "cards/screens.h"
+#include "cards/splash.h"
 #include "fake_cards.h"
 #include "fake_seq.h"
 #include "fake_synth.h"
@@ -51,6 +52,7 @@ struct Scenario {
   std::function<void(FakeSystem&)> setUp;
   bool splash = false;
   uint32_t splashMs = 2000;  // how far into the animation
+  bool workshopSplash = false;  // Workshop Cardputer's splash rather than Bay Mud's
   std::function<void(ui::SplashScreen&)> setUpSplash;
   std::function<void(FakeSynth&, ui::GuitarSynth&)> setUpSynth;
   std::function<void(ui::SeqMode&)> setUpSeq;
@@ -180,6 +182,30 @@ std::vector<Scenario> scenarios() {
     s.addMessage("DIN failed: ESP_ERR_TIMEOUT");
     s.setHint("Hold ` for modes and USB device");
   });
+
+  // Workshop Cardputer's, set up as firmware/main/cards does.
+  auto addWorkshopSplash = [&](const char* name, uint32_t ms,
+                               std::function<void(ui::SplashScreen&)> setUp) {
+    addSplash(name, [setUp](ui::SplashScreen& s) {
+      s.setStatus("Cards for the Workshop Computer");
+      if (setUp) setUp(s);
+    });
+    list.back().workshopSplash = true;
+    list.back().splashMs = ms;
+  };
+  addWorkshopSplash("cards_splash", 2000, nullptr);
+  static char workshopFrameNames[33][32];
+  for (int i = 0; i <= 32; ++i) {
+    std::snprintf(workshopFrameNames[i], sizeof(workshopFrameNames[i]), "cards_splash_t%04d",
+                  i * 50);
+    addWorkshopSplash(workshopFrameNames[i], static_cast<uint32_t>(i * 50), nullptr);
+  }
+  addWorkshopSplash("cards_splash_errors", 2000, [](ui::SplashScreen& s) {
+    s.addMessage("Restarted by crash, last stage: usb", ui::kBad);
+    s.addMessage("No SD card", ui::kBad);
+  });
+  addWorkshopSplash("cards_splash_waiting", 2000,
+                    [](ui::SplashScreen& s) { s.setWaitForKey(true); });
 
   auto addSynth = [&](const char* name, const char* keys,
                       std::function<void(FakeSynth&, ui::GuitarSynth&)> setUp) {
@@ -901,7 +927,11 @@ int main(int argc, char** argv) {
     pages.lfoMode.setDeviceStore(&gDevices);
     pages.lfoMode.begin();
     if (scenario.setUpLfo) scenario.setUpLfo(pages.lfoMode);
-    ui::BayMudSplash splash;
+    ui::BayMudSplash bayMudSplash;
+    cards::WorkshopSplash workshopSplash;
+    ui::SplashScreen& splash = scenario.workshopSplash
+                                   ? static_cast<ui::SplashScreen&>(workshopSplash)
+                                   : static_cast<ui::SplashScreen&>(bayMudSplash);
     uint32_t now = 1000;
     if (scenario.splash) {
       scenario.setUpSplash(splash);

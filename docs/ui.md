@@ -115,6 +115,10 @@ python3 tools/make_splash_art.py ../firmware/components/ui/assets/bay-mud-logo.j
 The motion is in `src/splash.cpp`. `make ui` renders it as `splash_t0000.png` to
 `splash_t1600.png`, a frame every 50ms.
 
+Each firmware has its own splash art over the same status and error text: `SplashScreen`
+draws the text, and `BayMudSplash` the skull and logo. Workshop Cardputer's is
+`cards::WorkshopSplash` ([cards.md](cards.md#start-up-screen)).
+
 ## Guitar Synth pages
 
 | Page | What it does |

@@ -148,6 +148,38 @@ into its own flasher. With Bay Mud on the board too, Fn+`` ` ``, or Back to Bay 
 System page, restarts into it after a confirm
 ([Two firmwares on one board](#two-firmwares-on-one-board)).
 
+## Start-up screen
+
+![The start-up animation](images/cards-splash.gif)
+
+After 0.6 seconds of black, the bottom of a Workshop Computer panel comes up: its six
+LEDs, the card slot, the gold traces and a screw. A program card drops in from the top and
+clicks home with its label still showing. Then the LEDs come on one at a time, flash
+together, and settle on the panel's own pattern. That takes 1.4 seconds, and the splash
+stays up 0.3 seconds more, or 4 seconds when there are errors to read along the bottom.
+Where the real panel has its Workshop Computer wordmark, the splash writes Workshop
+Cardputer in the firmware's own font. Nothing on it is Bay Mud's.
+
+The art is in `firmware/components/cards/src/workshop_splash_art.h`, made by
+`host/tools/make_workshop_splash_art.py` (it needs Pillow). It crops the bottom of the
+panel from `assets/Standalone_computer_rev1.svg` and turns it, and the card from
+`assets/88-blank.svg`, into 4-bit pixel art. It leaves out the LEDs, which the splash
+draws so it can light them, and the wordmark. The card is turned upright, with its label
+hole top left, as it goes into the slot. Run it from `host/`:
+
+```bash
+python3 -I tools/make_workshop_splash_art.py ../firmware/components/cards/assets/Standalone_computer_rev1.svg ../firmware/components/cards/assets/88-blank.svg ../firmware/components/cards/src/workshop_splash_art.h preview.png
+```
+
+The motion is in `components/cards/src/splash.cpp`. `make ui` renders it as
+`cards_splash_t0000.png` to `cards_splash_t1600.png`, a frame every 50ms.
+
+Both SVGs are Music Thing Modular's, from the
+[Workshop_Computer](https://github.com/TomWhitwell/Workshop_Computer) repository
+(`tools/sitegen/assets/program_cards/`). That repository has no license file, so check
+with Music Thing Modular before releasing a build that shows them
+(`firmware/components/cards/assets/README.md`).
+
 ## What's in the slot?
 
 On the Computer page, with a Computer waiting for a card and a card in its slot, "What's
