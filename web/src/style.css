@@ -52,6 +52,9 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 
 header { margin-bottom: 24px; }
 
+.manuals { margin-top: 12px; color: var(--muted); }
+.manuals a { color: var(--accent); margin-left: 8px; font-weight: 600; }
+
 section {
   background: var(--surface);
   border: 1px solid var(--border);
