@@ -77,6 +77,7 @@ sting: $(BUILD)/render_wav
 	@mkdir -p out
 	@./$(BUILD)/render_wav sting out/sting.wav
 
-# The user manual, docs/manual.pdf. Needs reportlab, fonttools and Pillow.
+# The user manuals: docs/manual.pdf (Bay Mud) and docs/workshop-manual.pdf, and both as web
+# pages in out/manual/site for the web flasher. Needs reportlab, fonttools and Pillow.
 manual: $(BUILD)/ui_render
 	python3 tools/make_manual.py
