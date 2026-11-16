@@ -68,8 +68,19 @@ kbd { color: var(--accent); font-size: 16px; }
 .bar a { color: var(--text); text-decoration: none; }
 .bar a:hover, .bar a[aria-current="page"] { color: var(--mint); }
 .bar .home { color: var(--accent); }
-.bar .books { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
+.bar .books { display: flex; align-items: center; gap: 8px; flex: 1; }
 .bar .label { color: var(--dim); }
+
+/* The manuals as tabs, the open one outlined in mint. */
+.bar .books a {
+  text-align: center;
+  padding: 2px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.bar .books a:hover { border-color: var(--dim); }
+.bar .books a[aria-current="page"] { border-color: var(--mint); }
 
 .bar .pdf {
   margin-left: auto;
@@ -291,19 +302,12 @@ progress {
 
 #log { max-height: 260px; white-space: pre-wrap; word-break: break-all; }
 
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   /* Too narrow for the bar on one line. It scrolls away, with the site's name (and the PDF)
-     on the first line, and the manuals as tabs on the second. */
+     on the first line, and the manuals' tabs sharing the second. */
   .bar { position: static; row-gap: 8px; }
-  .bar .books { order: 3; flex-basis: 100%; align-items: center; gap: 8px; flex-wrap: nowrap; }
-  .bar .books a {
-    flex: 1;
-    text-align: center;
-    padding: 2px 0;
-    background: var(--bg);
-    border: 1px solid var(--line);
-  }
-  .bar .books a[aria-current="page"] { border-color: var(--mint); }
+  .bar .books { order: 3; flex-basis: 100%; }
+  .bar .books a { flex: 1; padding: 2px 0; }
   section, h3 { scroll-margin-top: 8px; }
 }
 
