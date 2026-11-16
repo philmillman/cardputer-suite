@@ -5,27 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cardputer Flasher</title>
   <meta name="description" content="Put Bay Mud, Workshop Cardputer, or both on an M5Stack Cardputer-ADV from the browser.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
+  <nav class="bar" aria-label="Site">
+    <a class="home" href="./" aria-current="page">Cardputer Flasher</a>
+    <span class="books"><span class="label">Manuals</span><a href="manual/bay-mud/">Bay Mud</a><a href="manual/workshop/">Workshop Cardputer</a></span>
+  </nav>
+
   <main>
-    <header>
-      <h1>Cardputer Flasher</h1>
-      <p class="lede">Put Bay Mud, Workshop Cardputer, or both on an M5Stack Cardputer-ADV.
-        Each firmware has its own slot, so flashing one leaves the other, your settings,
-        presets and projects alone.</p>
-      <nav class="manuals" aria-label="Manuals">
-        Manuals:
-        <a href="manual/bay-mud/">Bay Mud</a>
-        <a href="manual/workshop/">Workshop Cardputer</a>
-      </nav>
+    <header class="cover">
+      <h1><span class="name">Cardputer</span> Flasher</h1>
+      <p class="tagline">Firmware for the M5Stack Cardputer-ADV</p>
+      <p class="lede">Put Bay Mud, Workshop Cardputer, or both on the board. Each firmware has
+        its own slot, so flashing one leaves the other, your settings, presets and projects
+        alone.</p>
     </header>
 
     <p id="unsupported" class="notice error" hidden>This browser can't talk to USB serial
       ports. Use Chrome or Edge on a computer.</p>
 
-    <section>
-      <h2>1. Choose what to flash</h2>
+    <section class="step">
+      <div class="chapter-head"><span class="pill">1</span><h2>Choose what to flash</h2></div>
       <div class="choices">
         <label class="choice">
           <input type="checkbox" id="pick-baymud" checked>
@@ -47,7 +48,7 @@
         <legend>Start in</legend>
         <label><input type="radio" name="start" value="baymud" checked> Bay Mud</label>
         <label><input type="radio" name="start" value="workshop"> Workshop Cardputer</label>
-        <p class="hint">Either one switches to the other from its menu (Fn+`).</p>
+        <p class="hint">Either one switches to the other from its menu (<kbd>Fn+`</kbd>).</p>
       </fieldset>
       <p id="start-only" class="hint"></p>
 
@@ -62,19 +63,19 @@
       </details>
     </section>
 
-    <section>
-      <h2>2. Put the Cardputer in download mode</h2>
+    <section class="step">
+      <div class="chapter-head"><span class="pill">2</span><h2>Put it in download mode</h2></div>
       <ul class="steps">
         <li><strong>If it's running Bay Mud or Workshop Cardputer:</strong> plug it in and
-          press <kbd>Fn</kbd>+<kbd>b</kbd>. The screen says "Download mode. Flash now."</li>
+          press <kbd>Fn+b</kbd>. The screen says "Download mode. Flash now."</li>
         <li><strong>Otherwise:</strong> turn the side switch off and unplug USB. Hold the
-          <kbd>G0</kbd> button, plug USB back in, and let go after a second. The screen
-          stays dark.</li>
+          <span class="m">G0</span> button, plug USB back in, and let go after a second. The
+          screen stays dark.</li>
       </ul>
     </section>
 
-    <section>
-      <h2>3. Flash</h2>
+    <section class="step">
+      <div class="chapter-head"><span class="pill">3</span><h2>Flash</h2></div>
       <button id="flash" type="button" disabled>Connect and flash</button>
       <p class="hint">Pick the port named <em>USB JTAG/serial debug unit</em>.</p>
       <div id="status" class="notice" hidden></div>
@@ -84,11 +85,13 @@
         <pre id="log"></pre>
       </details>
     </section>
-
-    <footer>
-      <p id="build"></p>
-    </footer>
   </main>
+
+  <footer>
+    <a href="manual/bay-mud/">Bay Mud manual</a> &middot;
+    <a href="manual/workshop/">Workshop Cardputer manual</a>
+    <p id="build" class="version"></p>
+  </footer>
   <script type="module" src="flasher.js"></script>
 </body>
 </html>

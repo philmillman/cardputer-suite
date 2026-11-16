@@ -1,0 +1,295 @@
+/* The whole site's look: the flasher and both manuals (host/tools/make_manual.py writes
+   their pages). Black like the boards' splash, the device's own colours
+   (firmware/components/ui/src/theme.cpp), and headings in its 5x7 pixel font. */
+
+@font-face {
+  font-family: "Bay Mud Pixel";
+  src: url("pixel.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --black: #000000;
+  --bg: #0c0e13;
+  --panel: #1b1f29;
+  --panel-hi: #2c3242;
+  --line: #3c4458;
+  --text: #ece8df;
+  --dim: #8e93a2;
+  --accent: #ffb020;
+  --good: #52d17f;
+  --bad: #ff5a55;
+  --skull: #d91f1a;
+  --mint: #00ffc8;
+  --mint-light: #c8fff0;
+  --pixel: "Bay Mud Pixel", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--black);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+a { color: var(--mint); }
+
+/* The pixel font is 8 pixels to the em, so it stays sharp at multiples of 8px. */
+kbd, .m, .px, .pill, h1, h2, h3, th, legend, button, figcaption, .bar, .tagline, .lines,
+.version, .name {
+  font-family: var(--pixel);
+  font-weight: normal;
+}
+
+kbd { color: var(--accent); font-size: 16px; }
+.m { color: var(--mint); font-size: 16px; }
+
+/* ---- The bar along the top of every page ---- */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+}
+
+.bar a { color: var(--text); text-decoration: none; }
+.bar a:hover, .bar a[aria-current="page"] { color: var(--mint); }
+.bar .home { color: var(--accent); }
+.bar .books { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
+.bar .label { color: var(--dim); }
+.bar .pdf { color: var(--accent); }
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+/* ---- Page openings ---- */
+
+.cover { text-align: center; padding-bottom: 24px; }
+
+.cover img {
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.cover h1 {
+  margin: 24px 0 4px;
+  font-size: 40px;
+  line-height: 1.2;
+  color: var(--mint);
+}
+
+.cover h1 .name { display: block; font-size: 24px; color: var(--text); }
+.tagline { color: var(--dim); margin: 0 0 16px; }
+
+.lines { display: grid; gap: 4px; margin: 0 auto 16px; max-width: 520px; }
+.lines div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lines dt { color: var(--accent); text-align: right; }
+.lines dd { margin: 0; color: var(--dim); text-align: left; }
+.version { color: var(--dim); font-size: 8px; }
+
+.toc {
+  background: var(--panel);
+  border-left: 3px solid var(--skull);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.toc h2 { margin: 0 0 8px; color: var(--mint); font-size: 16px; }
+.toc ol { list-style: none; margin: 0; padding: 0; columns: 2 220px; }
+.toc li { margin: 4px 0; break-inside: avoid; }
+.toc a { color: var(--text); text-decoration: none; }
+.toc a:hover { color: var(--mint); }
+
+/* ---- Chapters and text ---- */
+
+.pill {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--black);
+  padding: 2px 6px;
+  font-size: 16px;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+section { padding-top: 32px; scroll-margin-top: 48px; }
+
+.chapter-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--skull);
+}
+
+.chapter-head h2 { margin: 0; color: var(--mint); font-size: 32px; line-height: 1.1; }
+h3 { color: var(--accent); font-size: 24px; margin: 28px 0 8px; scroll-margin-top: 48px; }
+
+.lede { color: var(--mint-light); font-size: 18px; }
+.dim { color: var(--dim); font-size: 15px; }
+ul { padding-left: 20px; }
+li { margin: 4px 0; }
+
+.table { overflow-x: auto; margin: 12px 0 16px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { background: var(--panel-hi); color: var(--mint); font-size: 16px; }
+tbody tr:nth-child(odd) td { background: var(--panel); }
+tbody tr:nth-child(even) td { background: var(--bg); }
+
+pre {
+  background: var(--panel);
+  border-left: 3px solid var(--mint);
+  color: var(--mint-light);
+  padding: 10px 12px;
+  overflow-x: auto;
+  font: 13px/1.5 ui-monospace, Menlo, monospace;
+}
+
+figure { margin: 0; }
+
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--line);
+  background: var(--black);
+  image-rendering: pixelated;
+}
+
+figcaption { color: var(--dim); font-size: 8px; text-align: center; margin-top: 6px; }
+figure.big { margin: 16px 0; }
+
+.screens {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+footer {
+  text-align: center;
+  color: var(--dim);
+  padding: 24px 16px 40px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---- The flasher ---- */
+
+.step .chapter-head h2 { font-size: 24px; }
+
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) { border-color: var(--accent); }
+
+.choice input {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.choice img {
+  width: 100%;
+  height: auto;
+  background: var(--black);
+  image-rendering: pixelated;
+  margin-bottom: 8px;
+}
+
+.choice:not(:has(input:checked)) img { opacity: 0.35; }
+.choice .name { font-size: 16px; color: var(--text); }
+.choice:has(input:checked) .name { color: var(--accent); }
+.what, .meta, .hint { color: var(--dim); font-size: 15px; }
+.hint { margin: 12px 0 0; }
+
+fieldset { border: 0; padding: 0; margin: 20px 0 0; }
+fieldset label { margin-right: 20px; }
+legend { color: var(--accent); font-size: 16px; margin-bottom: 4px; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+
+details { margin-top: 16px; }
+summary { cursor: pointer; color: var(--dim); }
+.erase { display: block; margin-top: 8px; }
+
+.steps { padding-left: 20px; }
+.steps li + li { margin-top: 8px; }
+
+button {
+  font-size: 16px;
+  background: var(--accent);
+  color: var(--black);
+  border: 0;
+  padding: 12px 20px;
+  margin-top: 16px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { background: var(--mint); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.notice {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-left: 3px solid var(--line);
+}
+
+.notice.ok { border-color: var(--good); color: var(--good); }
+.notice.error { border-color: var(--bad); color: var(--bad); }
+
+progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-top: 16px;
+  accent-color: var(--accent);
+}
+
+#log { max-height: 260px; white-space: pre-wrap; word-break: break-all; }
+
+@media (max-width: 560px) {
+  /* Too narrow for the bar on one line: it scrolls away, the manuals on a line of their own. */
+  .bar { position: static; }
+  .bar .books { order: 3; flex-basis: 100%; }
+  section, h3 { scroll-margin-top: 8px; }
+  .screens, .choices { grid-template-columns: 1fr; }
+  .chapter-head h2 { font-size: 24px; }
+  .step .chapter-head h2 { font-size: 16px; }
+  .cover h1 { font-size: 32px; }
+}
