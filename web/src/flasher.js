@@ -109,8 +109,11 @@ async function flash() {
   let port;
   try {
     port = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF_VID }] });
-  } catch {
-    return; // the user closed the port picker
+  } catch (err) {
+    // NotFoundError is the user closing the picker without choosing a port.
+    if (err?.name !== "NotFoundError") setStatus(`Couldn't ask for a port: ${err?.message || err}`, "error");
+    else setStatus("No port chosen. Check the Cardputer is in download mode (step 2), then try again.");
+    return;
   }
 
   const { usbProductId } = port.getInfo();
