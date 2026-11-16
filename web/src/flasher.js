@@ -90,8 +90,19 @@ function partsFor(list, start) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// esptool.py's hard reset: RTS pulls EN low, with DTR (IO0) left high so it boots normally.
-async function hardReset(transport) {
+// ESP32-S3's RTC_CNTL_OPTION1_REG and its FORCE_DOWNLOAD_BOOT bit, which Fn+b sets
+// (main/app/board_system.cpp). Left set, a reset goes straight back into download mode.
+const RTC_CNTL_OPTION1_REG = 0x6000812c;
+const RTC_CNTL_FORCE_DOWNLOAD_BOOT = 0x1;
+
+// esptool.py's ESP32-S3 hard reset: clear forced download mode, then RTS pulls EN low,
+// with DTR (IO0) left high so it boots normally.
+async function hardReset(loader, transport) {
+  try {
+    await loader.writeReg(RTC_CNTL_OPTION1_REG, 0, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+  } catch (err) {
+    log(`Couldn't clear forced download mode: ${err?.message || err}`);
+  }
   await transport.setDTR(false);
   await transport.setRTS(true);
   await sleep(200);
@@ -173,7 +184,7 @@ async function flash() {
     progress.value = 1;
 
     log("Restarting…");
-    await hardReset(transport);
+    await hardReset(loader, transport);
     setStatus(`Done. The Cardputer should start in ${NAMES[start]}. If the screen stays dark, ` +
       "unplug it and plug it back in.", "ok");
   } catch (err) {
