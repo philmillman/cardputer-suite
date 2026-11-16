@@ -3,8 +3,9 @@
 
 - Bay Mud's, docs/manual.pdf
 - Workshop Cardputer's, docs/workshop-manual.pdf
-- Both as HTML, with their PDFs, in host/out/manual/site/, which web/build.py puts on the
-  web flasher under /manual/
+- Both as HTML, with their PDFs, in host/out/manual/site/manual/, which web/build.py puts
+  on the web flasher under /manual/. The pages use the site's stylesheet, web/src/site.css,
+  and the pixel font, which goes in host/out/manual/site/pixel.ttf
 
 What they say is in tools/manual_content.py, written once and drawn both ways. Pages are
 black like the splash, headings are set in the device's own 5x7 pixel font (turned into a
@@ -556,7 +557,7 @@ def html_blocks(blocks):
 
 
 def build_html(book, blocks, version):
-    folder = SITE / book.key
+    folder = SITE / "manual" / book.key
     if folder.exists():
         shutil.rmtree(folder)
     (folder / "img").mkdir(parents=True)
@@ -582,12 +583,12 @@ def build_html(book, blocks, version):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{book.name} manual</title>
 <meta name="description" content="{html.escape(book.subject)}">
-<link rel="stylesheet" href="../manual.css">
+<link rel="stylesheet" href="../../site.css">
 </head>
 <body>
 <nav class="bar" aria-label="Site">
-<a href="../../">Flasher</a>
-<span class="books">{others}</span>
+<a class="home" href="../../">Cardputer Flasher</a>
+<span class="books"><span class="label">Manuals</span>{others}</span>
 <a class="pdf" href="{book.key}-manual.pdf" download>PDF</a>
 </nav>
 <main>
@@ -612,195 +613,6 @@ def build_html(book, blocks, version):
     print(f"wrote {(folder / 'index.html').relative_to(ROOT)}")
 
 
-CSS = """\
-@font-face {
-  font-family: "Bay Mud Pixel";
-  src: url("pixel.ttf") format("truetype");
-  font-display: swap;
-}
-
-:root {
-  --black: #000000;
-  --bg: #0c0e13;
-  --panel: #1b1f29;
-  --panel-hi: #2c3242;
-  --line: #3c4458;
-  --text: #ece8df;
-  --dim: #8e93a2;
-  --accent: #ffb020;
-  --skull: #d91f1a;
-  --mint: #00ffc8;
-  --mint-light: #c8fff0;
-  --pixel: "Bay Mud Pixel", ui-monospace, Menlo, monospace;
-  color-scheme: dark;
-}
-
-* { box-sizing: border-box; }
-
-body {
-  margin: 0;
-  background: var(--black);
-  color: var(--text);
-  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-a { color: var(--mint); }
-
-/* The pixel font is 8 pixels to the em, so it stays sharp at multiples of 8px. */
-kbd, .m, .px, .pill, h1, h2, h3, th, figcaption, .bar, .tagline, .lines, .version {
-  font-family: var(--pixel);
-  font-weight: normal;
-}
-
-kbd { color: var(--accent); font-size: 16px; }
-.m { color: var(--mint); font-size: 16px; }
-
-.bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  align-items: center;
-  padding: 8px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  font-size: 16px;
-}
-
-.bar a { color: var(--text); text-decoration: none; }
-.bar a:hover, .bar a[aria-current="page"] { color: var(--mint); }
-.bar .books { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
-.bar .pdf { color: var(--accent); }
-
-main {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 24px 16px 48px;
-}
-
-.cover { text-align: center; padding-bottom: 24px; }
-
-.cover img {
-  width: 100%;
-  height: auto;
-  image-rendering: pixelated;
-}
-
-.cover h1 {
-  margin: 24px 0 4px;
-  font-size: 40px;
-  line-height: 1.2;
-  color: var(--mint);
-}
-
-.cover h1 .name { display: block; font-size: 24px; color: var(--text); }
-.tagline { color: var(--dim); margin: 0 0 16px; }
-
-.lines { display: grid; gap: 4px; margin: 0 auto 16px; max-width: 520px; }
-.lines div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.lines dt { color: var(--accent); text-align: right; }
-.lines dd { margin: 0; color: var(--dim); text-align: left; }
-.version { color: var(--dim); font-size: 8px; }
-
-.toc {
-  background: var(--panel);
-  border-left: 3px solid var(--skull);
-  padding: 12px 16px;
-  margin-bottom: 16px;
-}
-
-.toc h2 { margin: 0 0 8px; color: var(--mint); font-size: 16px; }
-.toc ol { list-style: none; margin: 0; padding: 0; columns: 2 220px; }
-.toc li { margin: 4px 0; break-inside: avoid; }
-.toc a { color: var(--text); text-decoration: none; }
-.toc a:hover { color: var(--mint); }
-
-.pill {
-  display: inline-block;
-  background: var(--accent);
-  color: var(--black);
-  padding: 2px 6px;
-  font-size: 16px;
-  line-height: 1;
-  vertical-align: middle;
-}
-
-section { padding-top: 32px; scroll-margin-top: 48px; }
-
-.chapter-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--skull);
-}
-
-.chapter-head h2 { margin: 0; color: var(--mint); font-size: 32px; line-height: 1.1; }
-h3 { color: var(--accent); font-size: 24px; margin: 28px 0 8px; scroll-margin-top: 48px; }
-
-.lede { color: var(--mint-light); font-size: 18px; }
-.dim { color: var(--dim); font-size: 15px; }
-ul { padding-left: 20px; }
-li { margin: 4px 0; }
-
-.table { overflow-x: auto; margin: 12px 0 16px; }
-table { width: 100%; border-collapse: collapse; font-size: 15px; }
-th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-th { background: var(--panel-hi); color: var(--mint); font-size: 16px; }
-tbody tr:nth-child(odd) td { background: var(--panel); }
-tbody tr:nth-child(even) td { background: var(--bg); }
-
-pre {
-  background: var(--panel);
-  border-left: 3px solid var(--mint);
-  color: var(--mint-light);
-  padding: 10px 12px;
-  overflow-x: auto;
-  font: 13px/1.5 ui-monospace, Menlo, monospace;
-}
-
-figure { margin: 0; }
-
-figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 2px solid var(--line);
-  background: var(--black);
-  image-rendering: pixelated;
-}
-
-figcaption { color: var(--dim); font-size: 8px; text-align: center; margin-top: 6px; }
-figure.big { margin: 16px 0; }
-
-.screens {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin: 16px 0;
-}
-
-@media (max-width: 560px) {
-  /* Too narrow for the bar on one line: it scrolls away, the manuals on a line of their own. */
-  .bar { position: static; }
-  .bar .books { order: 3; flex-basis: 100%; }
-  section, h3 { scroll-margin-top: 8px; }
-  .screens { grid-template-columns: 1fr; }
-  .chapter-head h2 { font-size: 24px; }
-  .cover h1 { font-size: 32px; }
-}
-
-footer {
-  text-align: center;
-  color: var(--dim);
-  padding: 24px 16px 40px;
-  border-top: 1px solid var(--line);
-}
-"""
-
-
 def main():
     global ST, SHOTS
     OUT.mkdir(parents=True, exist_ok=True)
@@ -817,8 +629,9 @@ def main():
                             cwd=ROOT, capture_output=True, text=True).stdout.strip()
     version = f"Firmware {commit}" if commit else "Firmware"
 
-    SITE.mkdir(parents=True, exist_ok=True)
-    (SITE / "manual.css").write_text(CSS)
+    if SITE.exists():
+        shutil.rmtree(SITE)
+    SITE.mkdir(parents=True)
     shutil.copyfile(font, SITE / "pixel.ttf")
     for book in BOOKS:
         blocks = book.story()

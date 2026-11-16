@@ -30,7 +30,8 @@ BUILD = os.path.join(FIRMWARE, ".pio", "build")
 SRC = os.path.join(WEB, "src")
 DIST = os.path.join(WEB, "dist")
 HOST = os.path.join(ROOT, "host")
-# host/tools/make_manual.py writes both manuals here, as HTML with their PDFs.
+# host/tools/make_manual.py writes both manuals here, as HTML with their PDFs, laid out
+# as on the site: manual/bay-mud/, manual/workshop/, and pixel.ttf.
 MANUALS = os.path.join(HOST, "out", "manual", "site")
 
 # The splash of each firmware, shown beside its checkbox.
@@ -145,7 +146,8 @@ def main():
         subprocess.run([sys.executable, "tools/make_manual.py"], cwd=HOST, check=True)
     if not os.path.isdir(MANUALS):
         raise SystemExit("build.py: %s is missing; run without --skip-manual" % MANUALS)
-    shutil.copytree(MANUALS, os.path.join(DIST, "manual"))
+    # The manuals' folder mirrors the site: manual/ and the pixel font.
+    shutil.copytree(MANUALS, DIST, dirs_exist_ok=True)
 
     parts = {}
     for path, (data, offset) in files.items():
