@@ -1,0 +1,163 @@
+"""Builds the web flasher into web/dist: the page, both firmwares and a manifest.
+
+Run from anywhere:
+
+    python3 -I web/build.py               # builds app and cards with PlatformIO first
+    python3 -I web/build.py --skip-build  # packages what's already in firmware/.pio/build
+
+The images go where `pio run -t upload` puts them (firmware/partitions.csv and
+firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
+factory and Workshop Cardputer in ota_0. The page picks which of them to write.
+"""
+
+import argparse
+import binascii
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+
+WEB = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(WEB)
+FIRMWARE = os.path.join(ROOT, "firmware")
+BUILD = os.path.join(FIRMWARE, ".pio", "build")
+SRC = os.path.join(WEB, "src")
+DIST = os.path.join(WEB, "dist")
+
+# The splash of each firmware, shown beside its checkbox.
+IMAGES = {
+    "baymud.gif": os.path.join(ROOT, "docs", "images", "splash.gif"),
+    "workshop.gif": os.path.join(ROOT, "docs", "images", "cards-splash.gif"),
+}
+
+
+def parse_size(text):
+    text = text.strip()
+    if text.lower().startswith("0x"):
+        return int(text, 16)
+    if text[-1].upper() in "KM":
+        return int(text[:-1]) * (1024 if text[-1].upper() == "K" else 1024 * 1024)
+    return int(text)
+
+
+def partitions():
+    found = {}
+    with open(os.path.join(FIRMWARE, "partitions.csv")) as fp:
+        for line in fp:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            fields = [f.strip() for f in line.split(",")]
+            if len(fields) >= 5:
+                found[fields[0]] = (parse_size(fields[3]), parse_size(fields[4]))
+    return found
+
+
+def otadata_for_ota0(size):
+    # The same image upload_slot.py writes: sequence 1 boots ota_0.
+    seq = struct.pack("<I", 1)
+    crc = binascii.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
+    entry = seq + b"\xff" * 20 + b"\xff" * 4 + struct.pack("<I", crc)
+    data = bytearray(b"\xff" * size)
+    data[0 : len(entry)] = entry
+    return bytes(data)
+
+
+def read(env, name):
+    path = os.path.join(BUILD, env, name)
+    if not os.path.exists(path):
+        raise SystemExit("build.py: %s is missing; run without --skip-build" % path)
+    with open(path, "rb") as fp:
+        return fp.read()
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def describe(data, path, offset):
+    # esptool-js pads each image to 4 bytes with 0xff before checking its MD5 on the board.
+    padded = data + b"\xff" * (-len(data) % 4)
+    return {
+        "path": path,
+        "offset": offset,
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "md5": hashlib.md5(padded).hexdigest(),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--skip-build", action="store_true",
+                        help="package the existing firmware/.pio/build outputs")
+    args = parser.parse_args()
+
+    if not args.skip_build:
+        # Clean first: an incremental build can miss source files added since the last one.
+        for env in ("app", "cards"):
+            subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
+            subprocess.run(["pio", "run", "-e", env], cwd=FIRMWARE, check=True)
+
+    table = partitions()
+    for name in ("otadata", "factory", "ota_0"):
+        if name not in table:
+            raise SystemExit("build.py: no %s in partitions.csv" % name)
+    otadata_offset, otadata_size = table["otadata"]
+
+    if read("app", "partitions.bin") != read("cards", "partitions.bin"):
+        raise SystemExit("build.py: app and cards were built with different partition tables")
+    for env, slot in (("app", "factory"), ("cards", "ota_0")):
+        size = len(read(env, "firmware.bin"))
+        if size > table[slot][1]:
+            raise SystemExit("build.py: %s's firmware.bin doesn't fit in %s" % (env, slot))
+
+    files = {
+        # app's bootloader is the one `pio run -e app -t upload` writes.
+        "common/bootloader.bin": (read("app", "bootloader.bin"), 0x0),
+        "common/partitions.bin": (read("app", "partitions.bin"), 0x8000),
+        "common/otadata-factory.bin": (b"\xff" * otadata_size, otadata_offset),
+        "common/otadata-ota0.bin": (otadata_for_ota0(otadata_size), otadata_offset),
+        "baymud/firmware.bin": (read("app", "firmware.bin"), table["factory"][0]),
+        "workshop/firmware.bin": (read("cards", "firmware.bin"), table["ota_0"][0]),
+    }
+
+    if os.path.exists(DIST):
+        shutil.rmtree(DIST)
+    shutil.copytree(SRC, DIST)
+    for name, source in IMAGES.items():
+        shutil.copyfile(source, os.path.join(DIST, name))
+
+    parts = {}
+    for path, (data, offset) in files.items():
+        out = os.path.join(DIST, "firmware", path)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "wb") as fp:
+            fp.write(data)
+        key = path.replace("/", "-").removesuffix(".bin")
+        parts[key] = describe(data, "firmware/" + path, offset)
+
+    manifest = {
+        "commit": git("rev-parse", "--short", "HEAD"),
+        "dirty": bool(git("status", "--porcelain", "--", "firmware")),
+        "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "parts": parts,
+    }
+    with open(os.path.join(DIST, "firmware", "manifest.json"), "w") as fp:
+        json.dump(manifest, fp, indent=2)
+
+    # For Cloudflare: always check for a newer page and firmware, so the two never mismatch.
+    with open(os.path.join(DIST, "_headers"), "w") as fp:
+        fp.write("/*\n  Cache-Control: no-cache\n")
+
+    print("web/dist is ready (commit %s%s)" % (manifest["commit"],
+                                                 ", firmware has local changes" if manifest["dirty"] else ""))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

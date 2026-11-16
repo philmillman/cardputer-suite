@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardputer Flasher</title>
+  <meta name="description" content="Put Bay Mud, Workshop Cardputer, or both on an M5Stack Cardputer-ADV from the browser.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Cardputer Flasher</h1>
+      <p class="lede">Put Bay Mud, Workshop Cardputer, or both on an M5Stack Cardputer-ADV.
+        Each firmware has its own slot, so flashing one leaves the other, your settings,
+        presets and projects alone.</p>
+    </header>
+
+    <p id="unsupported" class="notice error" hidden>This browser can't talk to USB serial
+      ports. Use Chrome or Edge on a computer.</p>
+
+    <section>
+      <h2>1. Choose what to flash</h2>
+      <div class="choices">
+        <label class="choice">
+          <input type="checkbox" id="pick-baymud" checked>
+          <img src="baymud.gif" alt="Bay Mud's start-up screen" width="480" height="270">
+          <span class="name">Bay Mud</span>
+          <span class="what">Guitar Synth, Sequencer and LFO modes</span>
+          <span class="meta" id="meta-baymud"></span>
+        </label>
+        <label class="choice">
+          <input type="checkbox" id="pick-workshop" checked>
+          <img src="workshop.gif" alt="Workshop Cardputer's start-up screen" width="480" height="270">
+          <span class="name">Workshop Cardputer</span>
+          <span class="what">Writes Workshop Computer program cards</span>
+          <span class="meta" id="meta-workshop"></span>
+        </label>
+      </div>
+
+      <fieldset id="start-in">
+        <legend>Start in</legend>
+        <label><input type="radio" name="start" value="baymud" checked> Bay Mud</label>
+        <label><input type="radio" name="start" value="workshop"> Workshop Cardputer</label>
+        <p class="hint">Either one switches to the other from its menu (Fn+`).</p>
+      </fieldset>
+      <p id="start-only" class="hint"></p>
+
+      <p class="hint">First time on this board? Flash both. Otherwise the empty slot keeps
+        whatever was there before.</p>
+
+      <details>
+        <summary>Advanced</summary>
+        <label class="erase"><input type="checkbox" id="erase"> Erase everything first</label>
+        <p class="hint">Wipes the whole flash: settings, presets, projects, WiFi, and the
+          firmware you didn't tick. Only for a board that won't start.</p>
+      </details>
+    </section>
+
+    <section>
+      <h2>2. Put the Cardputer in download mode</h2>
+      <ul class="steps">
+        <li><strong>If it's running Bay Mud or Workshop Cardputer:</strong> plug it in and
+          press <kbd>Fn</kbd>+<kbd>b</kbd>. The screen says "Download mode. Flash now."</li>
+        <li><strong>Otherwise:</strong> turn the side switch off and unplug USB. Hold the
+          <kbd>G0</kbd> button, plug USB back in, and let go after a second. The screen
+          stays dark.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Flash</h2>
+      <button id="flash" type="button" disabled>Connect and flash</button>
+      <p class="hint">Pick the port named <em>USB JTAG/serial debug unit</em>.</p>
+      <div id="status" class="notice" hidden></div>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <details id="log-box">
+        <summary>Log</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+
+    <footer>
+      <p id="build"></p>
+    </footer>
+  </main>
+  <script type="module" src="flasher.js"></script>
+</body>
+</html>

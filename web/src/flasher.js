@@ -1,0 +1,200 @@
+// Flashes Bay Mud, Workshop Cardputer or both, the way `pio run -t upload` does
+// (firmware/upload_slot.py): the bootloader, partition table and otadata always, then each
+// chosen firmware in its own slot. nvs and storage are left alone unless the user asks to
+// erase everything.
+import { ESPLoader, Transport } from "https://cdn.jsdelivr.net/npm/esptool-js@0.7.0/bundle.js";
+
+const ESPRESSIF_VID = 0x303a;
+const USB_JTAG_SERIAL_PID = 0x1001; // the chip's own USB serial port, as in download mode
+const BAY_MUD_USB_PID = 0x4008;     // firmware/components/platform/src/usb_midi.cpp
+
+const NAMES = { baymud: "Bay Mud", workshop: "Workshop Cardputer" };
+
+const $ = (id) => document.getElementById(id);
+const picks = { baymud: $("pick-baymud"), workshop: $("pick-workshop") };
+const flashButton = $("flash");
+const statusBox = $("status");
+const progress = $("progress");
+const logBox = $("log");
+
+let manifest = null;
+let busy = false;
+
+function log(text) {
+  logBox.textContent += text + "\n";
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function setStatus(text, kind = "") {
+  statusBox.hidden = !text;
+  statusBox.textContent = text;
+  statusBox.className = "notice" + (kind ? " " + kind : "");
+}
+
+function chosen() {
+  return Object.keys(picks).filter((k) => picks[k].checked);
+}
+
+function startsIn() {
+  const both = chosen();
+  if (both.length === 1) return both[0];
+  return document.querySelector('input[name="start"]:checked').value;
+}
+
+function update() {
+  const list = chosen();
+  $("start-in").hidden = list.length !== 2;
+  $("start-only").textContent = list.length === 1 ? `It will start in ${NAMES[list[0]]}.` : "";
+  $("start-only").hidden = list.length !== 1;
+  flashButton.disabled = busy || !manifest || !("serial" in navigator) || list.length === 0;
+  for (const k of Object.keys(picks)) picks[k].disabled = busy;
+}
+
+function kb(bytes) {
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+async function loadManifest() {
+  try {
+    const response = await fetch("firmware/manifest.json", { cache: "no-cache" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    manifest = await response.json();
+    $("meta-baymud").textContent = kb(manifest.parts["baymud-firmware"].size);
+    $("meta-workshop").textContent = kb(manifest.parts["workshop-firmware"].size);
+    $("build").textContent = `Built ${manifest.built} from ${manifest.commit}` +
+      (manifest.dirty ? " with local changes" : "");
+  } catch (err) {
+    setStatus(`Couldn't load the firmware list (${err.message}).`, "error");
+  }
+  update();
+}
+
+async function fetchPart(key) {
+  const part = manifest.parts[key];
+  const response = await fetch(part.path, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`Couldn't download ${part.path} (HTTP ${response.status})`);
+  const data = new Uint8Array(await response.arrayBuffer());
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== part.sha256) throw new Error(`${part.path} didn't download completely. Reload and try again.`);
+  return { key, data, address: part.offset, md5: part.md5 };
+}
+
+function partsFor(list, start) {
+  const keys = ["common-bootloader", "common-partitions",
+    start === "workshop" ? "common-otadata-ota0" : "common-otadata-factory"];
+  if (list.includes("baymud")) keys.push("baymud-firmware");
+  if (list.includes("workshop")) keys.push("workshop-firmware");
+  return keys;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// esptool.py's hard reset: RTS pulls EN low, with DTR (IO0) left high so it boots normally.
+async function hardReset(transport) {
+  await transport.setDTR(false);
+  await transport.setRTS(true);
+  await sleep(200);
+  await transport.setRTS(false);
+}
+
+async function flash() {
+  const list = chosen();
+  const start = startsIn();
+  const erase = $("erase").checked;
+  if (erase && !confirm("Erase everything on the Cardputer, including settings, presets and projects?")) {
+    return;
+  }
+
+  let port;
+  try {
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF_VID }] });
+  } catch {
+    return; // the user closed the port picker
+  }
+
+  const { usbProductId } = port.getInfo();
+  if (usbProductId === BAY_MUD_USB_PID) {
+    setStatus("That's Bay Mud running, not download mode. Press Fn+b on the Cardputer, then try again.", "error");
+    return;
+  }
+
+  busy = true;
+  update();
+  logBox.textContent = "";
+  progress.hidden = false;
+  progress.value = 0;
+  let transport;
+  try {
+    setStatus("Downloading the firmware…");
+    const parts = await Promise.all(partsFor(list, start).map(fetchPart));
+    for (const p of parts) log(`${p.key}: ${p.data.length} bytes at 0x${p.address.toString(16)}`);
+
+    setStatus("Connecting to the Cardputer…");
+    transport = new Transport(port, false);
+    const loader = new ESPLoader({
+      transport,
+      // The chip's own USB port runs at full speed whatever the baud rate, so there's no
+      // need to change it (and reopen the port) after the stub starts.
+      baudrate: 115200,
+      romBaudrate: 115200,
+      terminal: { clean() {}, writeLine: log, write: (t) => log(t) },
+    });
+    await loader.main();
+    if (loader.chip.CHIP_NAME !== "ESP32-S3") {
+      throw new Error(`That's an ${loader.chip.CHIP_NAME}, not a Cardputer-ADV's ESP32-S3.`);
+    }
+
+    if (erase) {
+      setStatus("Erasing the whole flash… (this takes a while)");
+      await loader.eraseFlash();
+    }
+
+    const total = parts.reduce((n, p) => n + p.data.length, 0);
+    const before = parts.map((_, i) => parts.slice(0, i).reduce((n, p) => n + p.data.length, 0));
+    let md5Index = 0;
+    setStatus(`Flashing ${list.map((k) => NAMES[k]).join(" and ")}…`);
+    await loader.writeFlash({
+      fileArray: parts.map((p) => ({ data: p.data, address: p.address })),
+      flashSize: "keep",
+      flashMode: "keep",
+      flashFreq: "keep",
+      eraseAll: false,
+      compress: true,
+      // The board checks each image's MD5 after writing it; build.py worked them out.
+      calculateMD5Hash: () => parts[md5Index++].md5,
+      reportProgress: (i, written, size) => {
+        progress.value = (before[i] + parts[i].data.length * (size ? written / size : 0)) / total;
+      },
+    });
+    progress.value = 1;
+
+    log("Restarting…");
+    await hardReset(transport);
+    setStatus(`Done. The Cardputer should start in ${NAMES[start]}. If the screen stays dark, ` +
+      "unplug it and plug it back in.", "ok");
+  } catch (err) {
+    console.error(err);
+    log(String(err?.stack || err));
+    let message = err?.message || String(err);
+    if (/Failed to connect|Timed out|timeout/i.test(message)) {
+      message = "The Cardputer didn't answer. Check it's in download mode (step 2) and try again.";
+    } else if (/Failed to open serial port/i.test(message)) {
+      message = "Couldn't open the port. Close anything else using it (a serial monitor, another tab) and try again.";
+    }
+    setStatus(message, "error");
+    $("log-box").open = true;
+  } finally {
+    try { await transport?.disconnect(); } catch { /* already gone */ }
+    busy = false;
+    update();
+  }
+}
+
+for (const input of [...Object.values(picks), ...document.querySelectorAll('input[name="start"]')]) {
+  input.addEventListener("change", update);
+}
+flashButton.addEventListener("click", flash);
+
+if (!("serial" in navigator)) $("unsupported").hidden = false;
+loadManifest();
