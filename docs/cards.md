@@ -3,7 +3,8 @@
 A second firmware for the Cardputer, in the same repo as the Bay Mud app. It writes
 firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
-laptop.
+laptop. Its user manual is [workshop-manual.pdf](workshop-manual.pdf), made by
+`host/tools/make_manual.py` from `host/tools/manual_content.py`.
 
 **Status:** all six phases are built and work on a board. On 13 November 2026 it joined
 WiFi, fetched the catalogue and firmwares, wrote two cards that run, named the card in
