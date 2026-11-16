@@ -119,6 +119,7 @@ def build_pixel_font(path):
 class Book:
     key: str        # its folder on the site, and its PDF's name there
     name: str
+    short: str      # the start of its name, for the site's bar on a phone
     pdf: pathlib.Path
     pill: str       # the header's pill before the first chapter
     footer: str
@@ -130,13 +131,13 @@ class Book:
 
 
 BOOKS = [
-    Book("bay-mud", "Bay Mud", ROOT / "docs" / "manual.pdf", "BAY MUD", "BAY MUD CARDPUTER",
+    Book("bay-mud", "Bay Mud", "Bay Mud", ROOT / "docs" / "manual.pdf", "BAY MUD", "BAY MUD CARDPUTER",
          "splash_waiting", (0, 0, 960, 440),
          [("Guitar Synth", "six voices from a MIDI guitar"),
           ("Sequencer", "8 tracks, arps and MIDI effects"),
           ("LFO", "16 LFOs and envelopes on CCs")],
          "User manual for Bay Mud, firmware for the M5Stack Cardputer-ADV", content.bay_mud),
-    Book("workshop", "Workshop Cardputer", ROOT / "docs" / "workshop-manual.pdf", "WORKSHOP",
+    Book("workshop", "Workshop Cardputer", "Workshop", ROOT / "docs" / "workshop-manual.pdf", "WORKSHOP",
          "WORKSHOP CARDPUTER", "cards_splash_waiting", (0, 0, 960, 430),
          [("Cards", "the Workshop Computer's catalogue"),
           ("Write", "to the card in a Computer's slot"),
@@ -569,8 +570,12 @@ def build_html(book, blocks, version):
 
     body, toc = html_blocks(blocks)
     current = ' aria-current="page"'
-    others = "".join(f'<a href="../{b.key}/"{current if b is book else ""}>{b.name}</a>'
-                     for b in BOOKS)
+    # On a phone the bar has room only for each manual's short name.
+    def tab(b):
+        rest = b.name[len(b.short):]
+        label = b.short + (f'<span class="long">{rest}</span>' if rest else "")
+        return f'<a href="../{b.key}/"{current if b is book else ""}>{label}</a>'
+    others = "".join(tab(b) for b in BOOKS)
     lines = "".join(f"<div><dt>{html.escape(n)}</dt><dd>{html.escape(w)}</dd></div>"
                     for n, w in book.lines)
     contents = "".join(f'<li><a href="#{a}"><span class="pill">{html.escape(c)}</span> '
