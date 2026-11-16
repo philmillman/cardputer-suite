@@ -283,7 +283,8 @@ has one, so `firmware/upload_slot.py` gives the upload its own offset, from
 `custom_app_slot` in `platformio.ini` (`factory` unless it says otherwise). A `factory`
 upload writes `otadata` blank, as before; an `ota_0` upload writes it pointing at
 `ota_0`, so the firmware just uploaded is the one that starts. Neither writes the other
-slot, `nvs` or `storage`.
+slot, `nvs` or `storage`. The web flasher in `web/` follows the same rules, and can
+write both at once (README, "Web flasher").
 
 The code: `firmware/components/platform/src/firmware_slot.cpp` finds the other slot and
 whether it holds a firmware; each firmware's system model (`main/app/board_system.cpp`,

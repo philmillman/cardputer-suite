@@ -11,3 +11,5 @@ firmware/sdkconfig.*
 !firmware/sdkconfig.defaults
 !firmware/sdkconfig.defaults.*
 backups/
+web/dist/
+web/.wrangler/

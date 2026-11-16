@@ -133,6 +133,33 @@ USB.
 [docs/bringup.md](docs/bringup.md#flashing) has the full steps. After adding a source file,
 run `pio run -e app -t clean` first, or the link can miss it.
 
+## Web flasher
+
+`web/` is a page that flashes Bay Mud (`app`), Workshop Cardputer (`cards`), or both
+from Chrome or Edge, over Web Serial, with no PlatformIO. It writes the same images to the
+same places as the uploads above: the bootloader, partition table and `otadata`, then each
+chosen firmware in its own slot. With both, it asks which one to start in. It never writes
+`nvs` or `storage` unless "Erase everything first" is ticked.
+
+To build it, which runs `pio run` for `app` and `cards` and puts the page, the images and
+a manifest in `web/dist/` (`--skip-build` packages the last builds as they are):
+
+```bash
+python3 -I web/build.py
+```
+
+To try it on this computer (Web Serial works on localhost):
+
+```bash
+python3 -m http.server -d web/dist 8000
+```
+
+To put it on Cloudflare at the domain in `web/wrangler.jsonc`, from `web/`:
+
+```bash
+npx wrangler deploy
+```
+
 ## Layout
 
 | Path | What it holds |
@@ -147,6 +174,7 @@ run `pio run -e app -t clean` first, or the link can miss it.
 | `firmware/main/cards` | Workshop Cardputer: start-up, settings, the task that writes a card |
 | `firmware/main/bringup.cpp` | The bring-up test page |
 | `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool, Workshop Computer card fetcher |
+| `web/` | The web flasher: the page in `src/`, `build.py` to package it with both firmwares |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
 | `docs/manual.pdf` | The user manual, in the splash screen's style. `make manual` in `host/` rebuilds it |
