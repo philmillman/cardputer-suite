@@ -1,5 +1,7 @@
 #include "platform/firmware_slot.h"
 
+#include <cstring>
+
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -24,7 +26,7 @@ const esp_partition_t* otherPartition() {
 
 }  // namespace
 
-FirmwareSlot otherFirmwareSlot() {
+FirmwareSlot otherFirmwareSlot(const char* name) {
   static bool read = false;
   static FirmwareSlot slot = FirmwareSlot::None;
   if (read) return slot;
@@ -36,6 +38,7 @@ FirmwareSlot otherFirmwareSlot() {
   esp_app_desc_t desc;
   if (esp_ota_get_partition_description(other, &desc) != ESP_OK) return slot;
   ESP_LOGI(kTag, "%s holds %s %s", other->label, desc.project_name, desc.version);
+  if (std::strncmp(desc.project_name, name, sizeof(desc.project_name)) != 0) return slot;
   slot = other->subtype == ESP_PARTITION_SUBTYPE_APP_FACTORY ? FirmwareSlot::Factory
                                                              : FirmwareSlot::Ota0;
   return slot;

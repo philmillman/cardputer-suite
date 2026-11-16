@@ -97,9 +97,13 @@ void CardsSystem::runSdTest() {
 
 const ui::OtherFirmware* CardsSystem::otherFirmware() const {
   // Workshop Cardputer is in ota_0, so the other slot is Bay Mud's. Flashed on its own
-  // into a board's only slot, there's nothing to go back to.
+  // into a board's only slot, or with an older image left in factory, there's nothing to
+  // go back to.
   static constexpr ui::OtherFirmware kBayMud{"Bay Mud", "Guitar Synth, Sequencer, LFO"};
-  return platform::otherFirmwareSlot() == platform::FirmwareSlot::Factory ? &kBayMud : nullptr;
+  return platform::otherFirmwareSlot(platform::kBayMudImageName) ==
+                 platform::FirmwareSlot::Factory
+             ? &kBayMud
+             : nullptr;
 }
 
 bool CardsSystem::switchFirmware() {

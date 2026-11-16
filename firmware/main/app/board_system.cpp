@@ -158,7 +158,10 @@ const ui::OtherFirmware* BoardSystem::otherFirmware() const {
   // Bay Mud is in factory, so the other slot is Workshop Cardputer's.
   static constexpr ui::OtherFirmware kWorkshop{"Workshop Cardputer",
                                                "Writes Workshop Computer cards"};
-  return platform::otherFirmwareSlot() == platform::FirmwareSlot::Ota0 ? &kWorkshop : nullptr;
+  return platform::otherFirmwareSlot(platform::kWorkshopImageName) ==
+                 platform::FirmwareSlot::Ota0
+             ? &kWorkshop
+             : nullptr;
 }
 
 bool BoardSystem::switchFirmware() {

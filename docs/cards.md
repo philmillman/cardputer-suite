@@ -287,9 +287,17 @@ slot, `nvs` or `storage`. The web flasher in `web/` follows the same rules, and 
 write both at once (README, "Web flasher").
 
 The code: `firmware/components/platform/src/firmware_slot.cpp` finds the other slot and
-whether it holds a firmware; each firmware's system model (`main/app/board_system.cpp`,
+whether it holds the other firmware; each firmware's system model (`main/app/board_system.cpp`,
 `main/cards/cards_system.cpp`) gives the other's name, since each knows which slot it
 lives in. Brightness is kept by each firmware separately.
+
+Each image carries its firmware's name, from `project()` in `firmware/CMakeLists.txt`:
+`bay_mud`, `workshop_cardputer`, or `baymud_bringup` for the bring-up builds. Each
+firmware offers the other only when the other slot holds an image with the other's name.
+Without that, a board that had Workshop Cardputer before the split still has it in
+`factory`, and Workshop Cardputer offered it as Bay Mud. Images built before 16 November
+2026 are all named `baymud_cardputer`, so neither firmware offers one: flash both again
+to switch between them.
 
 This doesn't make room for Bluetooth MIDI, which has to be in the same image as the mode
 it serves. One image per mode might: see [issue 2](https://github.com/philmillman/baymud-cardputer/issues/2).
