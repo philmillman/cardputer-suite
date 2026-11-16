@@ -139,10 +139,12 @@ run `pio run -e app -t clean` first, or the link can miss it.
 from Chrome or Edge, over Web Serial, with no PlatformIO. It writes the same images to the
 same places as the uploads above: the bootloader, partition table and `otadata`, then each
 chosen firmware in its own slot. With both, it asks which one to start in. It never writes
-`nvs` or `storage` unless "Erase everything first" is ticked.
+`nvs` or `storage` unless "Erase everything first" is ticked. Both manuals are on it too,
+as web pages and PDFs, under `/manual/`.
 
-To build it, which runs `pio run` for `app` and `cards` and puts the page, the images and
-a manifest in `web/dist/` (`--skip-build` packages the last builds as they are):
+To build it, which runs `pio run` for `app` and `cards` and `make_manual.py` for the
+manuals, and puts the page, the images, a manifest and the manuals in `web/dist/`
+(`--skip-build` and `--skip-manual` package the last ones as they are):
 
 ```bash
 python3 -I web/build.py
@@ -177,7 +179,8 @@ npx wrangler deploy
 | `web/` | The web flasher: the page in `src/`, `build.py` to package it with both firmwares |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
-| `docs/manual.pdf` | The user manual, in the splash screen's style. `make manual` in `host/` rebuilds it |
+| `docs/manual.pdf` | Bay Mud's user manual, in the splash screen's style. `make manual` in `host/` rebuilds it, with Workshop Cardputer's and the web pages of both |
+| `docs/workshop-manual.pdf` | Workshop Cardputer's user manual, in the same style |
 | `docs/ui.md` | The app's keys, pages, splash, battery and storage, and the board checks |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |

@@ -1,9 +1,11 @@
-"""Builds the web flasher into web/dist: the page, both firmwares and a manifest.
+"""Builds the web flasher into web/dist: the page, both firmwares, a manifest, and both
+manuals under manual/.
 
 Run from anywhere:
 
-    python3 -I web/build.py               # builds app and cards with PlatformIO first
-    python3 -I web/build.py --skip-build  # packages what's already in firmware/.pio/build
+    python3 -I web/build.py                # builds app and cards, and the manuals, first
+    python3 -I web/build.py --skip-build   # packages what's already in firmware/.pio/build
+    python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -27,6 +29,9 @@ FIRMWARE = os.path.join(ROOT, "firmware")
 BUILD = os.path.join(FIRMWARE, ".pio", "build")
 SRC = os.path.join(WEB, "src")
 DIST = os.path.join(WEB, "dist")
+HOST = os.path.join(ROOT, "host")
+# host/tools/make_manual.py writes both manuals here, as HTML with their PDFs.
+MANUALS = os.path.join(HOST, "out", "manual", "site")
 
 # The splash of each firmware, shown beside its checkbox.
 IMAGES = {
@@ -96,6 +101,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skip-build", action="store_true",
                         help="package the existing firmware/.pio/build outputs")
+    parser.add_argument("--skip-manual", action="store_true",
+                        help="package the manuals last made by host/tools/make_manual.py")
     args = parser.parse_args()
 
     if not args.skip_build:
@@ -132,6 +139,13 @@ def main():
     shutil.copytree(SRC, DIST)
     for name, source in IMAGES.items():
         shutil.copyfile(source, os.path.join(DIST, name))
+
+    # The manuals need reportlab, fonttools and Pillow, so they run outside -I.
+    if not args.skip_manual:
+        subprocess.run([sys.executable, "tools/make_manual.py"], cwd=HOST, check=True)
+    if not os.path.isdir(MANUALS):
+        raise SystemExit("build.py: %s is missing; run without --skip-manual" % MANUALS)
+    shutil.copytree(MANUALS, os.path.join(DIST, "manual"))
 
     parts = {}
     for path, (data, offset) in files.items():
