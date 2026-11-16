@@ -377,6 +377,14 @@ weren't run.
 - [ ] A board with only Workshop Cardputer on it (erase, then upload `cards`): it starts,
       and offers no way to Bay Mud.
 
+From the web flasher, on 16 November 2026, with the build that names each firmware:
+
+- [x] Workshop Cardputer only, onto the Workshop board, which still had a Workshop
+      Cardputer in `factory` from before the split: it restarts into Workshop Cardputer by
+      itself, and Fn+`` ` `` doesn't offer that old image as Bay Mud.
+- [x] Both, onto the same board: it starts in Bay Mud, and switching works both ways.
+- [x] Both, onto the Bay Mud board: switching works both ways again.
+
 ## First board run, 13 November 2026
 
 The logging build (`cards-diag`) first, for its serial log, then the full build with a
