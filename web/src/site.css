@@ -70,7 +70,15 @@ kbd { color: var(--accent); font-size: 16px; }
 .bar .home { color: var(--accent); }
 .bar .books { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
 .bar .label { color: var(--dim); }
-.bar .pdf { color: var(--accent); }
+
+.bar .pdf {
+  margin-left: auto;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 0 6px;
+}
+
+.bar .pdf:hover { color: var(--mint); border-color: var(--mint); }
 
 main {
   max-width: 760px;
@@ -283,11 +291,24 @@ progress {
 
 #log { max-height: 260px; white-space: pre-wrap; word-break: break-all; }
 
-@media (max-width: 560px) {
-  /* Too narrow for the bar on one line: it scrolls away, the manuals on a line of their own. */
-  .bar { position: static; }
-  .bar .books { order: 3; flex-basis: 100%; }
+@media (max-width: 760px) {
+  /* Too narrow for the bar on one line. It scrolls away, with the site's name (and the PDF)
+     on the first line, and the manuals as tabs on the second. */
+  .bar { position: static; row-gap: 8px; }
+  .bar .books { order: 3; flex-basis: 100%; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .bar .books a {
+    flex: 1;
+    text-align: center;
+    padding: 2px 0;
+    background: var(--bg);
+    border: 1px solid var(--line);
+  }
+  .bar .books a[aria-current="page"] { border-color: var(--mint); }
   section, h3 { scroll-margin-top: 8px; }
+}
+
+@media (max-width: 560px) {
+  .bar .long { display: none; }
   .screens, .choices { grid-template-columns: 1fr; }
   .chapter-head h2 { font-size: 24px; }
   .step .chapter-head h2 { font-size: 16px; }
