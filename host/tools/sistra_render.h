@@ -6,11 +6,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "fake_sistra.h"
 #include "fake_system.h"
 #include "key_script.h"
+#include "sistra/samples_screen.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "ui/app.h"
@@ -76,25 +79,37 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
 struct PageShot {
   const char* name;
   const char* keys;
+  std::function<void(FakeSistra&)> setUp;
 };
 
 inline int renderPages(const std::string& outDir, const Save& save) {
-  static const PageShot kShots[] = {
-      {"sistra_system", "fn+8"},
-      {"sistra_system_pool", "fn+8 down down down down"},
+  const std::vector<PageShot> shots = {
+      {"sistra_system", "fn+8", nullptr},
+      {"sistra_system_pool", "fn+8 down down down down", nullptr},
+      {"sistra_samples_root", "fn+4", nullptr},
+      {"sistra_samples_drums", "fn+4 enter enter down down down enter down", nullptr},
+      {"sistra_samples_loading", "fn+4 down down down enter",
+       [](FakeSistra& f) { f.holdJobs = true; }},
+      {"sistra_samples_half_rate", "fn+4 down q", nullptr},
+      {"sistra_samples_no_card", "fn+4", [](FakeSistra& f) { f.sd = false; }},
   };
   int failures = 0;
-  for (const PageShot& shot : kShots) {
+  for (const PageShot& shot : shots) {
     FakeSystem system;
     system.s.freeHeap = 118 * 1024;
     system.s.minFreeHeap = 96 * 1024;
     system.s.cpuPeak = 38;
+    auto fake = std::make_unique<FakeSistra>();
+    fillCard(*fake);
+    if (shot.setUp) shot.setUp(*fake);
     FakePool pool;
     ui::App app(system, {sistra::kBadge, false, true});
     ui::PlaceholderScreen patterns("Patterns", "Patterns", "All 16 tracks");
+    auto samples = std::make_unique<sistra::SamplesScreen>(*fake);
     sistra::SystemPage systemPage(&pool);
-    app.addPage(&patterns);
-    for (int i = 0; i < 6; ++i) app.addPage(&patterns);
+    for (int i = 0; i < 3; ++i) app.addPage(&patterns);
+    app.addPage(samples.get());
+    for (int i = 0; i < 3; ++i) app.addPage(&patterns);
     app.addPage(&systemPage);
     uint32_t now = 1000;
     app.tick(now);

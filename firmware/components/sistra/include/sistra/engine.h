@@ -25,6 +25,9 @@ class Engine {
  public:
   static constexpr int kVoices = 24;
   static constexpr uint8_t kAnyNote = 0xFF;
+  // One more than the tracks: samples heard on their own, from the Samples page.
+  static constexpr int kPreview = kTracks;
+  static constexpr int kChannels = kTracks + 1;
 
   void prepare();
 
@@ -36,6 +39,8 @@ class Engine {
   void noteOff(int track, uint8_t note, int offset);
   void fadeTrack(int track, int offset = 0);
   void fadeAll();
+  // Stops every voice at once, for when the pool is about to be written.
+  void killAll();
   // Cuts the cutoff of a track's sounding notes, for a live tweak.
   void setTrackCutoff(int track, float hz, float resonance);
 
@@ -59,9 +64,9 @@ class Engine {
 
   Voice voices_[kVoices];
   uint32_t order_ = 0;
-  int8_t chokeGroup_[kTracks] = {};
-  float gain_[kTracks] = {};
-  float gainTarget_[kTracks] = {};
+  int8_t chokeGroup_[kChannels] = {};
+  float gain_[kChannels] = {};
+  float gainTarget_[kChannels] = {};
   FxParams fx_;
   Delay delay_;
   Reverb reverb_;

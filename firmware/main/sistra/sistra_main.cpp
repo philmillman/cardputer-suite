@@ -16,6 +16,7 @@
 #include "platform/keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
+#include "sistra/samples_screen.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "sistra_engine.h"
@@ -44,11 +45,17 @@ sistra::SistraSplash gSplash;
 ui::PlaceholderScreen gPatternsPage("Patterns", "Patterns", "All 16 tracks");
 ui::PlaceholderScreen gStepsPage("Steps", "Steps", "One track's steps and locks");
 ui::PlaceholderScreen gSoundPage("Sound", "Sound", "The track's sample and shaping");
-ui::PlaceholderScreen gSamplesPage("Samples", "Samples", "/samples on the SD card");
+sistra::SamplesScreen gSamplesPage(sistra_fw::backend());
 ui::PlaceholderScreen gRecordPage("Record", "Record", "The mic, or the output");
 ui::PlaceholderScreen gMixerPage("Mixer", "Mixer", "Levels, delay and reverb");
 ui::PlaceholderScreen gProjectPage("Project", "Project", "Tempo, swing, clock, files");
-sistra::SystemPage gSystemPage;
+// The pool's fill, for the System page.
+class PoolStatus : public sistra::PoolInfo {
+ public:
+  sistra::PoolSummary poolSummary() const override { return sistra_fw::poolSummary(); }
+};
+PoolStatus gPoolStatus;
+sistra::SystemPage gSystemPage(&gPoolStatus);
 
 // Kept across a reset, so after a crash the next start can say how far it got.
 constexpr uint32_t kStageMagic = 0x5354414Eu;
@@ -150,6 +157,9 @@ extern "C" void app_main(void) {
   setStage("sd");
   const bool sd = platform::sdMount() == ESP_OK;
   gSystem.setSdStatus(sd ? "mounted" : "no card");
+  sistra_fw::setSdReady(sd);
+  setStage("pool");
+  report("Sample pool", sistra_fw::poolBegin());
 
   setStage("engine");
   if (audioErr == ESP_OK) report("Engine", sistra_fw::engineStart());

@@ -1,41 +1,206 @@
 #include "sistra_engine.h"
 
 #include <atomic>
+#include <cstring>
 
 #include "esp_cpu.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "sistra/engine.h"
+#include "sistra/import.h"
+#include "sistra/pool.h"
+#include "sistra_files.h"
 
 namespace sistra_fw {
 namespace {
 
+constexpr const char* kTag = "engine";
 constexpr uint32_t kCpuHz = 240000000;
 constexpr uint32_t kCyclesPerBlock =
     kCpuHz / platform::AudioOut::kSampleRate * platform::AudioOut::kBlockFrames;
+static_assert(sistra::kBlockFrames == platform::AudioOut::kBlockFrames, "one block size");
+static_assert(sistra::kSampleRate == platform::AudioOut::kSampleRate, "one rate");
+
+// What the UI asks of the audio task. Everything it needs comes with it, so the audio task
+// never reads the pool's directory, which the worker may be changing.
+struct Command {
+  enum Type : uint8_t { Preview, StopPreview };
+  Type type = Preview;
+  sistra::SampleRef sample;
+};
 
 using EventQueue = midi::SpscQueue<midi::Event, 128>;
+using CommandQueue = midi::SpscQueue<Command, 32>;
 EventQueue gUsbToAudio;
+CommandQueue gUiToAudio;
 
 platform::AudioOut gAudio;
+PartitionPool gFlash;
+sistra::Pool gPool(gFlash);
+sistra::Engine gEngine;
+sistra::Importer gImporter;
+
+// The worker asks the audio task to stop touching the pool before writing it.
+std::atomic<bool> gPauseRequest{false};
+std::atomic<bool> gPaused{false};
+
 TaskHandle_t gAudioTask = nullptr;
+TaskHandle_t gWorkerTask = nullptr;
 std::atomic<uint32_t> gUsbEvents{0};
 std::atomic<uint32_t> gPeakCycles{0};
 std::atomic<uint32_t> gAverageCycles{0};
 std::atomic<int> gActiveVoices{0};
+bool gSdReady = false;
+
+// ---- The worker ----
+
+struct Job {
+  char path[sistra::kPathLength];
+  uint32_t size;
+  uint32_t time;
+  uint16_t rate;
+};
+QueueHandle_t gJobs = nullptr;
+portMUX_TYPE gJobLock = portMUX_INITIALIZER_UNLOCKED;
+sistra::JobStatus gJob;
+
+void setJob(const sistra::JobStatus& status) {
+  taskENTER_CRITICAL(&gJobLock);
+  gJob = status;
+  taskEXIT_CRITICAL(&gJobLock);
+}
+
+sistra::JobStatus readJob() {
+  taskENTER_CRITICAL(&gJobLock);
+  const sistra::JobStatus copy = gJob;
+  taskEXIT_CRITICAL(&gJobLock);
+  return copy;
+}
+
+void onProgress(float fraction, void*) {
+  taskENTER_CRITICAL(&gJobLock);
+  gJob.progress = fraction;
+  taskEXIT_CRITICAL(&gJobLock);
+}
+
+bool pauseAudio() {
+  gPauseRequest.store(true);
+  if (!gAudioTask) return true;
+  for (int i = 0; i < 100 && !gPaused.load(); ++i) vTaskDelay(pdMS_TO_TICKS(2));
+  return gPaused.load();
+}
+
+void resumeAudio() {
+  gPauseRequest.store(false);
+  // Flash writes held the audio task up, so the DMA ran dry; that isn't a dropout anyone
+  // heard, since the output was silent on purpose.
+  gAudio.resetUnderruns();
+}
+
+void runImport(const Job& job) {
+  sistra::JobStatus status;
+  status.state = sistra::JobState::Running;
+  status.total = 1;
+  sistra::displayName(std::strrchr(job.path, '/') ? std::strrchr(job.path, '/') + 1 : job.path,
+                      status.label, sizeof(status.label));
+  setJob(status);
+
+  char full[sistra::kPathLength + 16];
+  samplePath(job.path, full, sizeof(full));
+  static SdFile file;
+  if (!file.open(full)) {
+    status.state = sistra::JobState::Done;
+    status.result = sistra::ImportResult::BadFile;
+    setJob(status);
+    return;
+  }
+  sistra::PoolEntry entry;
+  entry.pathHash = sistra::hashText(job.path);
+  entry.fileSize = job.size;
+  entry.fileTime = job.time;
+  const char* leaf = std::strrchr(job.path, '/');
+  std::snprintf(entry.name, sizeof(entry.name), "%s", leaf ? leaf + 1 : job.path);
+
+  pauseAudio();
+  int index = -1;
+  const sistra::ImportResult result =
+      gImporter.run(file, gPool, entry, job.rate, nullptr, nullptr, onProgress, nullptr, &index);
+  gPool.commit();
+  resumeAudio();
+  file.close();
+
+  status.state = sistra::JobState::Done;
+  status.result = result;
+  status.poolIndex = index;
+  status.done = 1;
+  status.progress = 1.0f;
+  setJob(status);
+  ESP_LOGI(kTag, "load %s: %s", job.path, sistra::importResultText(result));
+}
+
+void workerTask(void*) {
+  Job job;
+  for (;;) {
+    if (xQueueReceive(gJobs, &job, portMAX_DELAY) == pdTRUE) runImport(job);
+  }
+}
+
+// ---- The audio task ----
+
+void handleCommand(const Command& c) {
+  switch (c.type) {
+    case Command::Preview: {
+      gEngine.fadeTrack(sistra::Engine::kPreview);
+      sistra::VoiceParams p;
+      p.sample = c.sample;
+      p.gain = 0.9f;
+      gEngine.noteOn(sistra::Engine::kPreview, p, 60, 0, 0, 1);
+      break;
+    }
+    case Command::StopPreview:
+      gEngine.fadeTrack(sistra::Engine::kPreview);
+      break;
+  }
+}
 
 void audioTask(void*) {
-  int16_t block[platform::AudioOut::kBlockFrames] = {};
+  gEngine.prepare();
+  int16_t block[sistra::kBlockFrames] = {};
   uint32_t peak = 0;
   uint64_t total = 0;
   uint32_t blocks = 0;
   uint32_t blocksWritten = 0;
   for (;;) {
+    if (gPauseRequest.load(std::memory_order_acquire)) {
+      if (!gPaused.load()) {
+        // Nothing may read the pool while it's written, so every voice stops here, after
+        // one block to fade.
+        gEngine.fadeAll();
+        gEngine.render(block);
+        gAudio.write(block);
+        gEngine.killAll();
+        gPaused.store(true, std::memory_order_release);
+      }
+      Command c;
+      while (gUiToAudio.pop(c)) {
+      }
+      std::memset(block, 0, sizeof(block));
+      gAudio.write(block);
+      continue;
+    }
+    gPaused.store(false, std::memory_order_relaxed);
+
     midi::Event e;
     while (gUsbToAudio.pop(e)) {
     }
+    Command c;
+    while (gUiToAudio.pop(c)) handleCommand(c);
+
     const uint32_t start = esp_cpu_get_cycle_count();
-    for (int i = 0; i < platform::AudioOut::kBlockFrames; ++i) block[i] = 0;
+    gEngine.render(block);
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;
 
     gAudio.write(block);
@@ -49,12 +214,53 @@ void audioTask(void*) {
     if (++blocks == 500) {  // about once a second
       gPeakCycles.store(peak, std::memory_order_relaxed);
       gAverageCycles.store(static_cast<uint32_t>(total / blocks), std::memory_order_relaxed);
+      gActiveVoices.store(gEngine.activeVoices(), std::memory_order_relaxed);
       peak = 0;
       total = 0;
       blocks = 0;
     }
   }
 }
+
+// ---- What the screens see ----
+
+class FirmwareBackend : public sistra::Backend {
+ public:
+  bool sdReady() const override { return gSdReady; }
+  int listFolder(const char* path, sistra::FileInfo* out, int max) override {
+    return gSdReady ? listSampleFolder(path, out, max) : -1;
+  }
+  const sistra::Pool& pool() const override { return gPool; }
+  bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate) override {
+    if (!gJobs || readJob().state == sistra::JobState::Running) return false;
+    Job job;
+    std::snprintf(job.path, sizeof(job.path), "%s", path);
+    job.size = size;
+    job.time = time;
+    job.rate = rate;
+    sistra::JobStatus status;
+    status.state = sistra::JobState::Running;
+    std::snprintf(status.label, sizeof(status.label), "...");
+    setJob(status);
+    return xQueueSend(gJobs, &job, 0) == pdTRUE;
+  }
+  sistra::JobStatus job() const override { return readJob(); }
+  void clearJob() override {
+    if (readJob().state == sistra::JobState::Done) setJob(sistra::JobStatus{});
+  }
+  void preview(const sistra::SampleRef& sample) override {
+    Command c;
+    c.type = Command::Preview;
+    c.sample = sample;
+    gUiToAudio.push(c);
+  }
+  void stopPreview() override {
+    Command c;
+    c.type = Command::StopPreview;
+    gUiToAudio.push(c);
+  }
+};
+FirmwareBackend gBackend;
 
 }  // namespace
 
@@ -65,7 +271,25 @@ void onUsbMidi(const midi::Event& e, void*) {
   gUsbToAudio.push(e);
 }
 
+esp_err_t poolBegin() {
+  const esp_err_t err = gFlash.begin();
+  if (err != ESP_OK) return err;
+  if (!gPool.mount()) return ESP_FAIL;
+  ESP_LOGI(kTag, "pool: %d samples, %lu of %lu KB", gPool.count(),
+           static_cast<unsigned long>(gPool.usedBytes() / 1024),
+           static_cast<unsigned long>(gPool.capacityBytes() / 1024));
+  return ESP_OK;
+}
+
+void setSdReady(bool ready) { gSdReady = ready; }
+
 esp_err_t engineStart() {
+  gJobs = xQueueCreate(2, sizeof(Job));
+  if (!gJobs) return ESP_ERR_NO_MEM;
+  // The worker reads the SD card through FATFS and writes flash, both deep in the stack.
+  if (xTaskCreatePinnedToCore(workerTask, "worker", 6144, nullptr, 5, &gWorkerTask, 0) != pdPASS) {
+    return ESP_ERR_NO_MEM;
+  }
   if (xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1) != pdPASS) {
     return ESP_ERR_NO_MEM;
   }
@@ -82,7 +306,12 @@ EngineStats engineStats() {
   s.voices = gActiveVoices.load(std::memory_order_relaxed);
   s.usbEvents = gUsbEvents.load(std::memory_order_relaxed);
   s.stackAudio = gAudioTask ? static_cast<int>(uxTaskGetStackHighWaterMark(gAudioTask)) : -1;
+  s.stackWorker = gWorkerTask ? static_cast<int>(uxTaskGetStackHighWaterMark(gWorkerTask)) : -1;
   return s;
 }
+
+sistra::Backend& backend() { return gBackend; }
+
+sistra::PoolSummary poolSummary() { return gPool.summary(); }
 
 }  // namespace sistra_fw

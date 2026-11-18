@@ -23,8 +23,8 @@ float softClip(float x) {
 
 void Engine::prepare() {
   for (Voice& v : voices_) v.kill();
-  for (int t = 0; t < kTracks; ++t) {
-    gain_[t] = gainTarget_[t] = 0.7f;
+  for (int t = 0; t < kChannels; ++t) {
+    gain_[t] = gainTarget_[t] = t == kPreview ? 1.0f : 0.7f;
     chokeGroup_[t] = 0;
   }
   delay_.clear();
@@ -58,7 +58,7 @@ Voice* Engine::allocate() {
 
 void Engine::noteOn(int track, const VoiceParams& params, uint8_t note, int offset,
                     int chokeGroup, int poly) {
-  if (track < 0 || track >= kTracks) return;
+  if (track < 0 || track >= kChannels) return;
   chokeGroup_[track] = static_cast<int8_t>(chokeGroup);
   if (chokeGroup > 0) {
     for (Voice& v : voices_) {
@@ -109,6 +109,10 @@ void Engine::fadeAll() {
   }
 }
 
+void Engine::killAll() {
+  for (Voice& v : voices_) v.kill();
+}
+
 void Engine::setTrackCutoff(int track, float hz, float resonance) {
   for (Voice& v : voices_) {
     if (v.active() && v.track() == track) v.setCutoff(hz, resonance);
@@ -116,7 +120,7 @@ void Engine::setTrackCutoff(int track, float hz, float resonance) {
 }
 
 void Engine::setTrackGain(int track, float gain) {
-  if (track >= 0 && track < kTracks) gainTarget_[track] = gain;
+  if (track >= 0 && track < kChannels) gainTarget_[track] = gain;
 }
 
 void Engine::setFx(const FxParams& fx) {
@@ -129,8 +133,8 @@ void Engine::render(float* out) {
   float dry[kBlockFrames] = {};
   float delaySend[kBlockFrames] = {};
   float reverbSend[kBlockFrames] = {};
-  float next[kTracks];
-  for (int t = 0; t < kTracks; ++t) {
+  float next[kChannels];
+  for (int t = 0; t < kChannels; ++t) {
     // About 10ms to settle, so mutes and level changes don't click.
     next[t] = gain_[t] + (gainTarget_[t] - gain_[t]) * 0.2f;
     if (std::fabs(next[t] - gainTarget_[t]) < 1e-4f) next[t] = gainTarget_[t];
@@ -140,7 +144,7 @@ void Engine::render(float* out) {
     const int t = v.track();
     v.render(dry, delaySend, reverbSend, gain_[t], next[t]);
   }
-  for (int t = 0; t < kTracks; ++t) gain_[t] = next[t];
+  for (int t = 0; t < kChannels; ++t) gain_[t] = next[t];
 
   float delayOut[kBlockFrames];
   float reverbOut[kBlockFrames];

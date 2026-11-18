@@ -1,5 +1,6 @@
 idf_component_register(
-  SRCS "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pool.cpp" "src/splash.cpp"
+  SRCS "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pool.cpp"
+       "src/samples_screen.cpp" "src/splash.cpp"
        "src/system_page.cpp" "src/voice.cpp" "src/wav.cpp"
   INCLUDE_DIRS "include"
   REQUIRES ui)
