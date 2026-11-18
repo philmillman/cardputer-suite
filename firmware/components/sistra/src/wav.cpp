@@ -95,6 +95,7 @@ void WavConverter::begin(const WavInfo& info, uint32_t targetRate) {
   phase_ = 0;
   prev_ = 0.0f;
   started_ = false;
+  made_ = 0;
   // Output frame k sits at source position k * step, so the last one is at or before the
   // last source frame.
   outputFrames_ = info.frames == 0
@@ -165,6 +166,7 @@ int WavConverter::process(const uint8_t* bytes, int frames, int16_t* out, int ca
     if (v > 1.0f) v = 1.0f;
     if (v < -1.0f) v = -1.0f;
     out[made++] = static_cast<int16_t>(std::lrintf(v * 32767.0f));
+    ++made_;
   };
   for (int i = 0; i < frames; ++i) {
     float x = decode(bytes + i * stride);
@@ -187,6 +189,18 @@ int WavConverter::process(const uint8_t* bytes, int frames, int16_t* out, int ca
     prev_ = x;
   }
   return made;
+}
+
+int WavConverter::finish(int16_t* out) {
+  // The last output frame can sit exactly on the last source frame, which only shows once
+  // there's no next one.
+  if (!started_ || made_ >= outputFrames_) return 0;
+  float v = prev_;
+  if (v > 1.0f) v = 1.0f;
+  if (v < -1.0f) v = -1.0f;
+  out[0] = static_cast<int16_t>(std::lrintf(v * 32767.0f));
+  ++made_;
+  return 1;
 }
 
 void writeWavHeader(uint8_t* out, uint32_t rate, uint32_t frames) {

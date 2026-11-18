@@ -62,6 +62,11 @@ ImportResult Importer::run(ByteSource& file, Pool& pool, const PoolEntry& entry,
       progress(static_cast<float>(done) / static_cast<float>(info.frames), progressContext);
     }
   }
+  int16_t last;
+  if (converter_.finish(&last) == 1 && !pool.add(&last, 1)) {
+    pool.abort();
+    return ImportResult::FlashError;
+  }
   const int added = pool.end();
   if (added < 0) return ImportResult::BadFile;
   if (index) *index = added;

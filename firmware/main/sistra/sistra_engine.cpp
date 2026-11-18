@@ -13,10 +13,12 @@
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
 #include "sistra/engine.h"
+#include "sistra/capture.h"
 #include "sistra/import.h"
 #include "sistra/player.h"
 #include "sistra/project.h"
 #include "sistra/pool.h"
+#include "sistra/wav.h"
 #include "sistra_files.h"
 
 namespace sistra_fw {
@@ -43,6 +45,7 @@ sistra::Engine gEngine;
 sistra::Importer gImporter;
 sistra::Project gProject;
 sistra::Player gPlayer(gProject, gEngine);
+sistra::Capture gCapture;
 // The project is shared by the UI, which edits it, and the audio task, which plays it. The
 // audio task never waits for it: when the UI has it, the player keeps time and catches up.
 SemaphoreHandle_t gProjectLock = nullptr;
@@ -62,7 +65,7 @@ bool gSdReady = false;
 // ---- The worker ----
 
 struct Job {
-  enum Type : uint8_t { Import, Slots };
+  enum Type : uint8_t { Import, Slots, Record };
   Type type = Import;
   // One file, for Import.
   char path[sistra::kPathLength];
@@ -230,11 +233,60 @@ void runSlots(const Job& job) {
   setJob(status);
 }
 
+// Empties the capture into a new WAV until the recording stops.
+void runRecord(const Job& job) {
+  sistra::JobStatus status;
+  status.state = sistra::JobState::Running;
+  std::snprintf(status.label, sizeof(status.label), "Recording");
+  setJob(status);
+  char full[sistra::kPathLength + 16];
+  samplePath(job.path, full, sizeof(full));
+  FILE* f = std::fopen(full, "wb");
+  uint8_t header[sistra::kWavHeaderBytes];
+  sistra::writeWavHeader(header, sistra::kSampleRate, 0);
+  bool ok = f && std::fwrite(header, 1, sizeof(header), f) == sizeof(header);
+  static int16_t buffer[2048];
+  uint32_t written = 0;
+  for (;;) {
+    const int n = gCapture.read(buffer, 2048);
+    if (n > 0) {
+      if (ok) ok = std::fwrite(buffer, 2, static_cast<size_t>(n), f) == static_cast<size_t>(n);
+      written += static_cast<uint32_t>(n);
+      status.progress = static_cast<float>(gCapture.frames()) /
+                        static_cast<float>(sistra::Capture::kMaxFrames);
+      setJob(status);
+      continue;
+    }
+    const sistra::Capture::State state = gCapture.state();
+    if (state == sistra::Capture::State::Idle || state == sistra::Capture::State::Stopping) break;
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  gCapture.finish();
+  if (f) {
+    // Now it knows how long it is.
+    sistra::writeWavHeader(header, sistra::kSampleRate, written);
+    if (ok && std::fseek(f, 0, SEEK_SET) == 0) {
+      ok = std::fwrite(header, 1, sizeof(header), f) == sizeof(header);
+    }
+    if (std::fclose(f) != 0) ok = false;
+  }
+  if (written == 0 || !ok) std::remove(full);
+  status.state = sistra::JobState::Done;
+  status.result = ok ? sistra::ImportResult::Ok : sistra::ImportResult::FlashError;
+  status.done = ok ? static_cast<int>(written) : 0;
+  std::snprintf(status.label, sizeof(status.label), "%s", job.path);
+  setJob(status);
+  ESP_LOGI(kTag, "recorded %s: %lu frames%s", job.path, static_cast<unsigned long>(written),
+           gCapture.overflowed() ? ", some lost" : "");
+}
+
 void workerTask(void*) {
   for (;;) {
     if (xQueueReceive(gJobs, &gWorkerJob, portMAX_DELAY) != pdTRUE) continue;
     if (gWorkerJob.type == Job::Slots) {
       runSlots(gWorkerJob);
+    } else if (gWorkerJob.type == Job::Record) {
+      runRecord(gWorkerJob);
     } else {
       runImport(gWorkerJob);
     }
@@ -284,6 +336,9 @@ void audioTask(void*) {
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;
 
     gAudio.write(block);
+    // The mic's block from the same clock, for the meter and for recording.
+    int16_t mic[sistra::kBlockFrames];
+    gCapture.process(gAudio.read(mic) ? mic : nullptr, block);
     // I2S starts before the first block exists, so its empty start-up isn't a dropout.
     if (blocksWritten < platform::AudioOut::kDmaBlocks + 1 &&
         ++blocksWritten == platform::AudioOut::kDmaBlocks + 1) {
@@ -355,6 +410,27 @@ class FirmwareBackend : public sistra::Backend {
   bool writeProject(const char* name, const uint8_t* data, int size) override {
     return gSdReady && writeProjectFile(name, data, size);
   }
+
+  bool hasMic() const override { return gAudio.hasMic(); }
+  bool startRecording(sistra::RecordSource source, float threshold) override {
+    if (!gJobs || !gSdReady || readJob().state == sistra::JobState::Running) return false;
+    if (source == sistra::RecordSource::Mic && !gAudio.hasMic()) return false;
+    static Job job;
+    job = Job{};
+    job.type = Job::Record;
+    if (!nextRecordingPath(job.path, sizeof(job.path))) return false;
+    gCapture.arm(source, threshold);
+    if (queueJob(job)) return true;
+    gCapture.stop();
+    gCapture.finish();
+    return false;
+  }
+  void stopRecording() override { gCapture.stop(); }
+  sistra::Capture::State recordState() const override { return gCapture.state(); }
+  uint32_t recordedFrames() const override { return gCapture.frames(); }
+  void listen(sistra::RecordSource source) override { gCapture.listen(source); }
+  float takeInputPeak() override { return gCapture.takePeak(); }
+  void setMicGain(uint8_t db) override { gAudio.setMicGain(db, 12); }
 
  private:
   static bool queueJob(const Job& job) {

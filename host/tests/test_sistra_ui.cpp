@@ -283,3 +283,85 @@ TEST(sistra_mixer_levels_and_fx) {
   rig->keys("down down =");
   CHECK_EQ(rig->fake->project().mix.delaySync, 4);
 }
+
+// ---- Recording ----
+
+TEST(sistra_capture_waits_for_sound_and_stops_at_a_minute) {
+  auto c = std::make_unique<sistra::Capture>();
+  int16_t quiet[sistra::kBlockFrames] = {};
+  int16_t loud[sistra::kBlockFrames];
+  for (int16_t& v : loud) v = 10000;
+  c->arm(sistra::RecordSource::Mic, 0.1f);
+  c->process(quiet, quiet);
+  CHECK(c->state() == sistra::Capture::State::Armed);
+  CHECK_EQ(c->frames(), 0);
+  c->process(loud, quiet);
+  CHECK(c->state() == sistra::Capture::State::Recording);
+  CHECK_EQ(c->frames(), sistra::kBlockFrames);
+  int16_t buf[sistra::Capture::kRing];
+  CHECK_EQ(c->read(buf, 1000), sistra::kBlockFrames);
+  CHECK_EQ(buf[0], 10000);
+  // The output instead: what the mic says doesn't matter.
+  c->stop();
+  c->finish();
+  c->arm(sistra::RecordSource::Output, 0.0f);
+  c->process(loud, quiet);
+  CHECK_EQ(c->read(buf, 1000), sistra::kBlockFrames);
+  CHECK_EQ(buf[5], 0);
+  // A minute and it stops by itself.
+  for (uint32_t f = 0; f < sistra::Capture::kMaxFrames; f += sistra::kBlockFrames) {
+    c->process(loud, loud);
+    c->read(buf, sistra::Capture::kRing);
+  }
+  CHECK(c->state() == sistra::Capture::State::Stopping);
+  CHECK(!c->overflowed());
+}
+
+TEST(sistra_capture_says_when_it_overflowed) {
+  auto c = std::make_unique<sistra::Capture>();
+  int16_t loud[sistra::kBlockFrames];
+  for (int16_t& v : loud) v = 100;
+  c->arm(sistra::RecordSource::Mic, 0.0f);
+  for (int b = 0; b < sistra::Capture::kRing / sistra::kBlockFrames + 4; ++b) c->process(loud, loud);
+  CHECK(c->overflowed());
+  CHECK(c->takePeak() > 0.0f);
+  CHECK(c->takePeak() == 0.0f);
+}
+
+TEST(sistra_record_page_records_saves_and_assigns) {
+  auto rig = demoRig();
+  rig->studio.selectTrack(11);
+  rig->keys("fn+5 enter");
+  CHECK(rig->fake->recording);
+  rig->fake->hum(500);  // a second
+  rig->keys("enter");
+  CHECK(rig->fake->capture.state() == sistra::Capture::State::Stopping);
+  rig->fake->finishRecording();
+  rig->tick();
+  CHECK(std::strcmp(rig->record.lastFile(), "rec/rec-001.wav") == 0);
+  CHECK(rig->fake->files.count("rec/rec-001.wav") == 1);
+  rig->keys("senter");
+  const sistra::Project& p = rig->fake->project();
+  const uint8_t slot = p.tracks[11].sound.sample;
+  CHECK(slot < sistra::kProjectSamples);
+  CHECK(std::strcmp(p.samples[slot].path, "rec/rec-001.wav") == 0);
+  CHECK(rig->studio.sampleOf(11).frames == 500 * sistra::kBlockFrames);
+}
+
+TEST(sistra_record_output_starts_the_pattern) {
+  auto rig = demoRig();
+  rig->keys("fn+5 = enter");
+  CHECK(rig->fake->capture.source() == sistra::RecordSource::Output);
+  CHECK(rig->fake->player().playing());
+  rig->keys("enter");
+  rig->fake->finishRecording();
+  rig->tick();
+  // Nothing went in, so nothing was saved.
+  CHECK(rig->record.lastFile()[0] == '\0');
+}
+
+TEST(sistra_record_mic_gain_reaches_the_codec) {
+  auto rig = demoRig();
+  rig->keys("fn+5 down dec dec");
+  CHECK_EQ(rig->fake->micGain, 18);
+}

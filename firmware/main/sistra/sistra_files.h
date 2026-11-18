@@ -49,6 +49,10 @@ int listSampleFolder(const char* relative, sistra::FileInfo* out, int max);
 // Size and modification time of a file under /samples; false if it's not there.
 bool statSample(const char* relative, uint32_t& size, uint32_t& time);
 
+// The next free rec-NNN.wav under /samples/rec, as a path under /samples, making the
+// folder if it isn't there. False when they're all taken.
+bool nextRecordingPath(char* out, int size);
+
 // Projects: `name` "" is the working copy. See sistra::Backend.
 int listProjectFiles(sistra::FileInfo* out, int max);
 int readProjectFile(const char* name, uint8_t* out, int capacity);

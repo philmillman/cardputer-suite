@@ -193,6 +193,60 @@ class FakeSistra : public sistra::Backend {
     return true;
   }
 
+  bool hasMic() const override { return mic; }
+  bool startRecording(sistra::RecordSource source, float threshold) override {
+    if (job_.state == sistra::JobState::Running) return false;
+    capture.arm(source, threshold);
+    job_ = sistra::JobStatus{};
+    job_.state = sistra::JobState::Running;
+    std::snprintf(job_.label, sizeof(job_.label), "Recording");
+    recording = true;
+    return true;
+  }
+  void stopRecording() override { capture.stop(); }
+  sistra::Capture::State recordState() const override { return capture.state(); }
+  uint32_t recordedFrames() const override { return capture.frames(); }
+  void listen(sistra::RecordSource source) override { capture.listen(source); }
+  float takeInputPeak() override { return capture.takePeak(); }
+  void setMicGain(uint8_t db) override { micGain = db; }
+  // Plays the worker's part: everything captured goes into a new WAV on the card.
+  void drain() {
+    int16_t buf[512];
+    for (;;) {
+      const int n = capture.read(buf, 512);
+      if (n == 0) break;
+      captured.insert(captured.end(), buf, buf + n);
+    }
+  }
+  void finishRecording() {
+    drain();
+    std::vector<int16_t> frames;
+    frames.swap(captured);
+    capture.finish();
+    recording = false;
+    job_ = sistra::JobStatus{};
+    job_.state = sistra::JobState::Done;
+    job_.done = static_cast<int>(frames.size());
+    if (frames.empty()) return;
+    char path[32];
+    std::snprintf(path, sizeof(path), "rec/rec-%03d.wav", ++recordings);
+    std::vector<uint8_t> w(sistra::kWavHeaderBytes + frames.size() * 2);
+    sistra::writeWavHeader(w.data(), sistra::kSampleRate, static_cast<uint32_t>(frames.size()));
+    std::memcpy(w.data() + sistra::kWavHeaderBytes, frames.data(), frames.size() * 2);
+    addFile(path, w);
+    std::snprintf(job_.label, sizeof(job_.label), "%s", path);
+  }
+  // Feeds the capture `blocks` blocks of a tone, as the mic would.
+  void hum(int blocks, int16_t level = 8000) {
+    int16_t mic[sistra::kBlockFrames];
+    int16_t out[sistra::kBlockFrames] = {};
+    for (int b = 0; b < blocks; ++b) {
+      for (int i = 0; i < sistra::kBlockFrames; ++i) mic[i] = (i & 8) ? level : -level;
+      capture.process(mic, out);
+      drain();
+    }
+  }
+
   // Runs the audio side for `blocks` blocks, as the board's audio task would.
   void run(int blocks) {
     float out[sistra::kBlockFrames];
@@ -219,6 +273,12 @@ class FakeSistra : public sistra::Backend {
   int lockDepth = 0;
   int slotLoads = 0;
   int writes = 0;
+  bool mic = true;
+  bool recording = false;
+  int recordings = 0;
+  uint8_t micGain = 0;
+  sistra::Capture capture;
+  std::vector<int16_t> captured;
   uint64_t micros = 1000000;
   // Saved projects by name; "" is the working copy.
   std::map<std::string, std::vector<uint8_t>> projects;

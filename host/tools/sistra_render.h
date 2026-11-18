@@ -15,6 +15,7 @@
 #include "fake_system.h"
 #include "key_script.h"
 #include "sistra/pages.h"
+#include "sistra/record_screen.h"
 #include "sistra/samples_screen.h"
 #include "sistra/studio.h"
 #include "sistra/splash.h"
@@ -89,7 +90,7 @@ struct Rig {
         steps(studio, pads),
         sound(studio),
         samples(*fake),
-        record("Record", "Record", "The mic, or the output"),
+        record(studio),
         mixer(studio),
         project(studio),
         systemPage(&pool),
@@ -137,7 +138,7 @@ struct Rig {
   sistra::StepsScreen steps;
   sistra::SoundScreen sound;
   sistra::SamplesScreen samples;
-  ui::PlaceholderScreen record;
+  sistra::RecordScreen record;
   sistra::MixerScreen mixer;
   sistra::ProjectScreen project;
   sistra::SystemPage systemPage;
@@ -179,6 +180,20 @@ inline int renderPages(const std::string& outDir, const Save& save) {
       {"sistra_sound_pad", "fn+3 ] ] ] ] ] down down down down down", nullptr},
       {"sistra_sound_filter", "fn+3 ] ] ] ] ] down down down down down down down down down down "
                               "down down down down", nullptr},
+      {"sistra_record", "fn+5", [](Rig& r) { r.fake->hum(3, 9000); }},
+      {"sistra_record_waiting", "fn+5 down down = up up enter", nullptr},
+      {"sistra_record_recording", "", [](Rig& r) {
+         r.app.setPage(sistra::kRecordPage);
+         r.keys("enter");
+         r.fake->hum(1500, 20000);
+       }},
+      {"sistra_record_saved", "", [](Rig& r) {
+         r.app.setPage(sistra::kRecordPage);
+         r.keys("enter");
+         r.fake->hum(1500, 12000);
+         r.keys("enter");
+         r.fake->finishRecording();
+       }},
       {"sistra_mixer", "fn+6", nullptr},
       {"sistra_mixer_fx", "fn+6 down down down", nullptr},
       {"sistra_project", "fn+7", nullptr},

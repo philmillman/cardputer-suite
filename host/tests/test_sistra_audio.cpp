@@ -123,6 +123,7 @@ std::vector<int16_t> convertAll(std::vector<uint8_t> bytes, uint32_t rate) {
                          static_cast<int>(out.size()) - made);
     done += n;
   }
+  made += conv.finish(out.data() + made);
   out.resize(static_cast<size_t>(made));
   return out;
 }
@@ -305,6 +306,11 @@ TEST(sistra_wav_filters_out_what_would_alias) {
   int peak = 0;
   for (size_t i = 2000; i < out.size(); ++i) peak = std::max(peak, std::abs(static_cast<int>(out[i])));
   CHECK(peak < 600);  // 0.5 full scale in, under -30dB out
+}
+
+TEST(sistra_wav_same_rate_copies_every_frame) {
+  std::vector<int16_t> out = convertAll(sineWav(32000, 1000, 440.0f), 32000);
+  CHECK_EQ(out.size(), 1000);
 }
 
 TEST(sistra_wav_header_round_trips) {

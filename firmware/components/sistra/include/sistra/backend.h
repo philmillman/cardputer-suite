@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include "sistra/audio.h"
+#include "sistra/capture.h"
 #include "sistra/import.h"
 #include "sistra/player.h"
 #include "sistra/pool.h"
@@ -14,6 +15,7 @@ constexpr const char* kProjectsFolder = "/sistra/projects";
 constexpr const char* kWorkingCopy = "/sistra/working.sis";
 constexpr const char* kProjectExtension = ".sis";
 constexpr int kProjectNameLength = 24;
+constexpr const char* kRecordingsFolder = "rec";  // under kSamplesFolder
 
 struct FileInfo {
   char name[48] = "";
@@ -76,6 +78,19 @@ class Backend {
   // Returns the size read, or -1. With `out` null, just the size.
   virtual int readProject(const char* name, uint8_t* out, int capacity) = 0;
   virtual bool writeProject(const char* name, const uint8_t* data, int size) = 0;
+
+  // Recording, to the next free kRecordingsFolder/rec-NNN.wav. It's a job on the worker:
+  // while it runs, job().progress is how full the 60 seconds are, and when it's done,
+  // job().label is the new file's path under kSamplesFolder.
+  virtual bool hasMic() const = 0;
+  virtual bool startRecording(RecordSource source, float threshold) = 0;
+  virtual void stopRecording() = 0;
+  virtual Capture::State recordState() const = 0;
+  virtual uint32_t recordedFrames() const = 0;
+  // The input meter: the chosen source's loudest frame since the last call, 0..1.
+  virtual void listen(RecordSource source) = 0;
+  virtual float takeInputPeak() = 0;
+  virtual void setMicGain(uint8_t db) = 0;
 
   // Plays a sample on its own, at unity, over whatever else is playing.
   void preview(const SampleRef& sample) {

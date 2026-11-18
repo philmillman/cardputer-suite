@@ -140,6 +140,27 @@ void makeFolders() {
 
 }  // namespace
 
+bool nextRecordingPath(char* out, int size) {
+  char dirPath[sistra::kPathLength + 16];
+  samplePath(sistra::kRecordingsFolder, dirPath, sizeof(dirPath));
+  char samples[32];
+  samplePath("", samples, sizeof(samples));
+  mkdir(samples, 0775);
+  mkdir(dirPath, 0775);
+  int highest = 0;
+  if (DIR* dir = opendir(dirPath)) {
+    while (dirent* entry = readdir(dir)) {
+      int n = 0;
+      if (std::sscanf(entry->d_name, "rec-%d.wav", &n) == 1 && n > highest) highest = n;
+    }
+    closedir(dir);
+  }
+  if (highest >= 999) return false;
+  std::snprintf(out, static_cast<size_t>(size), "%s/rec-%03d.wav", sistra::kRecordingsFolder,
+                highest + 1);
+  return true;
+}
+
 int listProjectFiles(sistra::FileInfo* out, int max) {
   char dirPath[48];
   std::snprintf(dirPath, sizeof(dirPath), "%s%s", platform::kSdMountPoint, sistra::kProjectsFolder);

@@ -17,6 +17,7 @@
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "sistra/pages.h"
+#include "sistra/record_screen.h"
 #include "sistra/samples_screen.h"
 #include "sistra/studio.h"
 #include "sistra/splash.h"
@@ -50,7 +51,7 @@ sistra::PatternsScreen gPatternsPage(gStudio, gPads);
 sistra::StepsScreen gStepsPage(gStudio, gPads);
 sistra::SoundScreen gSoundPage(gStudio);
 sistra::SamplesScreen gSamplesPage(sistra_fw::backend());
-ui::PlaceholderScreen gRecordPage("Record", "Record", "The mic, or the output");
+sistra::RecordScreen gRecordPage(gStudio);
 sistra::MixerScreen gMixerPage(gStudio);
 sistra::ProjectScreen gProjectPage(gStudio);
 // The pool's fill, for the System page.
@@ -147,7 +148,8 @@ extern "C" void app_main(void) {
   report("Settings", nvsErr);
 
   setStage("audio");
-  const esp_err_t audioErr = sistra_fw::audio().begin();
+  // With the mic, for recording.
+  const esp_err_t audioErr = sistra_fw::audio().begin(true);
   report("Audio", audioErr);
   if (audioErr == ESP_OK) sistra_fw::audio().setVolumeRegister(gSettings.volume);
 

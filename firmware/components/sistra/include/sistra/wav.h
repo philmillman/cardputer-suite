@@ -42,6 +42,8 @@ class WavConverter {
   int maxOutput(int inputFrames) const;
   // Returns how many frames it wrote to `out`.
   int process(const uint8_t* bytes, int frames, int16_t* out, int capacity);
+  // After the last frame: the one output frame still owed, if any. Returns 0 or 1.
+  int finish(int16_t* out);
 
  private:
   struct Biquad {
@@ -60,6 +62,7 @@ class WavConverter {
   uint32_t outputFrames_ = 0;
   uint64_t step_ = 0;   // source frames per output frame, 32.32
   uint64_t phase_ = 0;  // between prev_ and the next source frame, 32.32
+  uint32_t made_ = 0;   // frames out so far
   float prev_ = 0.0f;
   bool started_ = false;
   bool filter_ = false;

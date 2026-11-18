@@ -1,6 +1,8 @@
 idf_component_register(
-  SRCS "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pages.cpp" "src/player.cpp"
-       "src/pool.cpp" "src/project.cpp" "src/project_io.cpp" "src/samples_screen.cpp"
+  SRCS "src/capture.cpp" "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pages.cpp"
+       "src/player.cpp"
+       "src/pool.cpp" "src/project.cpp" "src/project_io.cpp" "src/record_screen.cpp"
+       "src/samples_screen.cpp"
        "src/splash.cpp" "src/studio.cpp" "src/system_page.cpp" "src/voice.cpp" "src/wav.cpp"
   INCLUDE_DIRS "include"
   REQUIRES midi seq ui)
