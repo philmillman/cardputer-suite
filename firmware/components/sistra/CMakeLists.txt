@@ -1,5 +1,6 @@
 idf_component_register(
-  SRCS "src/splash.cpp" "src/system_page.cpp"
+  SRCS "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pool.cpp" "src/splash.cpp"
+       "src/system_page.cpp" "src/voice.cpp" "src/wav.cpp"
   INCLUDE_DIRS "include"
   REQUIRES ui)
 # The S3's FPU is single precision, so a stray double in the audio path is very slow.

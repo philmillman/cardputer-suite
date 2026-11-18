@@ -3,6 +3,7 @@
 //   render_wav sequencer <preset 0-15> <out.wav>
 //   render_wav presets
 //   render_wav sting <out.wav>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -12,9 +13,13 @@
 #include <vector>
 
 #include "seq/sequencer.h"
+#include "sistra/engine.h"
 #include "synth/guitar_input.h"
 #include "synth/sting.h"
 #include "synth/synth.h"
+
+#include "fake_pool.h"
+#include "sistra_kit.h"
 
 using midi::Event;
 using namespace synth;
@@ -186,13 +191,119 @@ int renderSting(const char* out) {
   return 0;
 }
 
+// Sistra Cardputer's engine playing the made-up kit: a two-bar beat with a choked hat,
+// a ratchet, a pad held under it and a bell into the delay and reverb. Until the sampler's
+// own sequencer exists, the hits are placed by hand, each on its exact frame.
+int renderSistra(const char* wavPath) {
+  RamPoolStorage flash(4 * 1024 * 1024);
+  sistra::Pool pool(flash);
+  pool.mount();
+  sistra_kit::fillPool(pool);
+  auto engine = std::make_unique<sistra::Engine>();
+  engine->prepare();
+  for (int t = 0; t < sistra::kTracks; ++t) engine->setTrackGain(t, 0.8f);
+  sistra::FxParams fx;
+  fx.delayFrames = 32000.0f * 60.0f / 100.0f * 0.75f;  // dotted eighth at 100 BPM
+  fx.delayFeedback = 0.45f;
+  engine->setFx(fx);
+
+  auto sample = [&](const char* name) {
+    sistra::SampleRef r;
+    const int i = pool.findByHash(sistra::hashText(name));
+    if (i < 0) return r;
+    r.data = pool.frames(i);
+    r.frames = pool.entry(i).frames;
+    r.rate = pool.entry(i).rate;
+    return r;
+  };
+  struct Hit {
+    int step;  // sixteenths
+    int track;
+    float gain;
+  };
+  std::vector<Hit> hits;
+  for (int bar = 0; bar < 4; ++bar) {
+    const int b = bar * 16;
+    for (int s : {0, 7, 10}) hits.push_back({b + s, 0, 1.0f});
+    for (int s : {4, 12}) hits.push_back({b + s, 1, 0.9f});
+    for (int s = 0; s < 16; s += 2) hits.push_back({b + s, 2, s % 4 ? 0.5f : 0.8f});
+    hits.push_back({b + 14, 3, 0.6f});  // open hat, choked by the next closed one
+    if (bar % 2 == 1) {
+      hits.push_back({b + 15, 1, 0.4f});  // a little roll
+    }
+  }
+  const float bpm = 100.0f;
+  const double framesPerStep = 32000.0 * 60.0 / static_cast<double>(bpm) / 4.0;
+  const int totalFrames = static_cast<int>(framesPerStep * 64) + 32000 * 2;
+  std::vector<int16_t> out;
+  out.reserve(static_cast<size_t>(totalFrames));
+  uint64_t frame = 0;
+  size_t next = 0;
+  std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.step < b.step; });
+  bool padOn = false;
+  bool bellOn = false;
+  while (static_cast<int>(frame) < totalFrames) {
+    const uint64_t blockEnd = frame + sistra::kBlockFrames;
+    while (next < hits.size()) {
+      const uint64_t at = static_cast<uint64_t>(hits[next].step * framesPerStep);
+      if (at >= blockEnd) break;
+      const Hit& h = hits[next++];
+      sistra::VoiceParams p;
+      static const char* names[] = {"kick.wav", "snare.wav", "hat closed.wav", "hat open.wav"};
+      p.sample = sample(names[h.track]);
+      p.gain = h.gain;
+      p.reverbSend = h.track == 1 ? 0.25f : 0.0f;
+      const int group = h.track >= 2 ? 1 : 0;
+      engine->noteOn(h.track, p, 60, static_cast<int>(at - frame), group, 1);
+    }
+    if (!padOn) {
+      padOn = true;
+      sistra::VoiceParams p;
+      p.sample = sample("pad.wav");
+      p.loopMode = sistra::LoopMode::PingPong;
+      p.loop = 0.4f;
+      p.attackMs = 600.0f;
+      p.releaseMs = 1500.0f;
+      p.filter = sistra::FilterType::LowPass;
+      p.cutoffHz = 1800.0f;
+      p.resonance = 0.3f;
+      p.gain = 0.5f;
+      p.reverbSend = 0.6f;
+      engine->noteOn(4, p, 60, 0, 0, 4);
+    }
+    if (padOn && frame >= static_cast<uint64_t>(framesPerStep * 60) &&
+        frame < static_cast<uint64_t>(framesPerStep * 60) + sistra::kBlockFrames) {
+      engine->noteOff(4, 60, 0);
+    }
+    if (!bellOn && frame >= static_cast<uint64_t>(framesPerStep * 32)) {
+      bellOn = true;
+      sistra::VoiceParams p;
+      p.sample = sample("bell.wav");
+      p.pitch = 0.5f;
+      p.reverse = true;
+      p.gain = 0.4f;
+      p.delaySend = 0.7f;
+      p.reverbSend = 0.5f;
+      engine->noteOn(5, p, 60, 0, 0, 1);
+    }
+    int16_t block[sistra::kBlockFrames];
+    engine->render(block);
+    out.insert(out.end(), block, block + sistra::kBlockFrames);
+    frame = blockEnd;
+  }
+  if (!writeWav(wavPath, out)) return 1;
+  std::printf("wrote %s\n", wavPath);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   const auto usage = [] {
     std::fprintf(stderr,
                  "render_wav guitar <events.txt> <preset> <out.wav> [holdoff_ms]\n"
                  "render_wav sequencer <preset> <out.wav>\n"
                  "render_wav presets\n"
-                 "render_wav sting <out.wav>\n");
+                 "render_wav sting <out.wav>\n"
+                 "render_wav sistra <out.wav>\n");
     return 2;
   };
   if (argc < 2) return usage();
@@ -205,6 +316,7 @@ int main(int argc, char** argv) {
     return renderGuitar(argv[2], std::atoi(argv[3]), argv[4], argc > 5 ? std::atoi(argv[5]) : 0);
   }
   if (mode == "sting" && argc == 3) return renderSting(argv[2]);
+  if (mode == "sistra" && argc == 3) return renderSistra(argv[2]);
   if (mode == "sequencer" && argc == 4) {
     return renderSequencer(std::atoi(argv[2]), argv[3]);
   }
