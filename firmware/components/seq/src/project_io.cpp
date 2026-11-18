@@ -1,5 +1,7 @@
 #include "seq/project_io.h"
 
+#include "seq/binary_io.h"
+
 namespace seq {
 namespace {
 
@@ -7,52 +9,6 @@ constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
 // 2 added each track's synth sound. Version 1 files still load, with every track on the
 // project's one synth preset.
 constexpr uint8_t kVersion = 2;
-
-// Counts when `out` is null.
-struct Writer {
-  uint8_t* out;
-  int n = 0;
-  void u8(uint8_t v) {
-    if (out) out[n] = v;
-    ++n;
-  }
-  void u16(uint16_t v) {
-    u8(static_cast<uint8_t>(v));
-    u8(static_cast<uint8_t>(v >> 8));
-  }
-  void u32(uint32_t v) {
-    u16(static_cast<uint16_t>(v));
-    u16(static_cast<uint16_t>(v >> 16));
-  }
-};
-
-struct Reader {
-  const uint8_t* data;
-  int size;
-  int n = 0;
-  bool ok = true;
-  uint8_t u8() {
-    if (n >= size) {
-      ok = false;
-      return 0;
-    }
-    return data[n++];
-  }
-  uint16_t u16() {
-    const uint16_t lo = u8();
-    return static_cast<uint16_t>(lo | (u8() << 8));
-  }
-  uint32_t u32() {
-    const uint32_t lo = u16();
-    return lo | (static_cast<uint32_t>(u16()) << 16);
-  }
-  // Reads a byte that must be below `limit`.
-  uint8_t below(uint8_t limit) {
-    const uint8_t v = u8();
-    if (v >= limit) ok = false;
-    return v;
-  }
-};
 
 void writeAll(const Project& p, Writer& w) {
   for (uint8_t b : kMagic) w.u8(b);

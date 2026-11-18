@@ -1,16 +1,14 @@
 #pragma once
 #include <cstdint>
 
+#include "sistra/audio.h"
 #include "sistra/import.h"
+#include "sistra/player.h"
 #include "sistra/pool.h"
+#include "sistra/project.h"
 #include "sistra/voice.h"
 
 namespace sistra {
-
-// Samples live under this folder on the SD card. Paths in projects and the pool are
-// relative to it.
-constexpr const char* kSamplesFolder = "/samples";
-constexpr int kPathLength = 64;  // a relative path, with its terminator
 
 struct FileInfo {
   char name[48] = "";
@@ -52,9 +50,26 @@ class Backend {
   // Forgets a finished job.
   virtual void clearJob() = 0;
 
+  // The project, shared with the audio task: change it only between lock() and unlock().
+  virtual Project& project() = 0;
+  virtual void lock() = 0;
+  virtual void unlock() = 0;
+  // The player, for reading where it is. Ask it things with send().
+  virtual const Player& player() const = 0;
+  virtual void send(const PlayerCommand& command) = 0;
+
   // Plays a sample on its own, at unity, over whatever else is playing.
-  virtual void preview(const SampleRef& sample) = 0;
-  virtual void stopPreview() = 0;
+  void preview(const SampleRef& sample) {
+    PlayerCommand c;
+    c.type = PlayerCommand::Preview;
+    c.sample = sample;
+    send(c);
+  }
+  void stopPreview() {
+    PlayerCommand c;
+    c.type = PlayerCommand::StopPreview;
+    send(c);
+  }
 };
 
 // The pool entry's sound, ready to play. An empty ref for an index out of range.

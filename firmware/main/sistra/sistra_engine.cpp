@@ -7,10 +7,13 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
 #include "sistra/engine.h"
 #include "sistra/import.h"
+#include "sistra/player.h"
+#include "sistra/project.h"
 #include "sistra/pool.h"
 #include "sistra_files.h"
 
@@ -26,14 +29,8 @@ static_assert(sistra::kSampleRate == platform::AudioOut::kSampleRate, "one rate"
 
 // What the UI asks of the audio task. Everything it needs comes with it, so the audio task
 // never reads the pool's directory, which the worker may be changing.
-struct Command {
-  enum Type : uint8_t { Preview, StopPreview };
-  Type type = Preview;
-  sistra::SampleRef sample;
-};
-
 using EventQueue = midi::SpscQueue<midi::Event, 128>;
-using CommandQueue = midi::SpscQueue<Command, 32>;
+using CommandQueue = midi::SpscQueue<sistra::PlayerCommand, 32>;
 EventQueue gUsbToAudio;
 CommandQueue gUiToAudio;
 
@@ -42,6 +39,11 @@ PartitionPool gFlash;
 sistra::Pool gPool(gFlash);
 sistra::Engine gEngine;
 sistra::Importer gImporter;
+sistra::Project gProject;
+sistra::Player gPlayer(gProject, gEngine);
+// The project is shared by the UI, which edits it, and the audio task, which plays it. The
+// audio task never waits for it: when the UI has it, the player keeps time and catches up.
+SemaphoreHandle_t gProjectLock = nullptr;
 
 // The worker asks the audio task to stop touching the pool before writing it.
 std::atomic<bool> gPauseRequest{false};
@@ -150,22 +152,6 @@ void workerTask(void*) {
 
 // ---- The audio task ----
 
-void handleCommand(const Command& c) {
-  switch (c.type) {
-    case Command::Preview: {
-      gEngine.fadeTrack(sistra::Engine::kPreview);
-      sistra::VoiceParams p;
-      p.sample = c.sample;
-      p.gain = 0.9f;
-      gEngine.noteOn(sistra::Engine::kPreview, p, 60, 0, 0, 1);
-      break;
-    }
-    case Command::StopPreview:
-      gEngine.fadeTrack(sistra::Engine::kPreview);
-      break;
-  }
-}
-
 void audioTask(void*) {
   gEngine.prepare();
   int16_t block[sistra::kBlockFrames] = {};
@@ -184,22 +170,25 @@ void audioTask(void*) {
         gEngine.killAll();
         gPaused.store(true, std::memory_order_release);
       }
-      Command c;
-      while (gUiToAudio.pop(c)) {
-      }
+      // The commands wait, and the music stands still until it can go on.
+      gPlayer.hold();
       std::memset(block, 0, sizeof(block));
       gAudio.write(block);
       continue;
     }
     gPaused.store(false, std::memory_order_relaxed);
 
-    midi::Event e;
-    while (gUsbToAudio.pop(e)) {
-    }
-    Command c;
-    while (gUiToAudio.pop(c)) handleCommand(c);
-
     const uint32_t start = esp_cpu_get_cycle_count();
+    if (xSemaphoreTakeRecursive(gProjectLock, 0) == pdTRUE) {
+      sistra::PlayerCommand c;
+      while (gUiToAudio.pop(c)) gPlayer.command(c);
+      midi::Event e;
+      while (gUsbToAudio.pop(e)) gPlayer.midi(e);
+      gPlayer.process();
+      xSemaphoreGiveRecursive(gProjectLock);
+    } else {
+      gPlayer.skip();
+    }
     gEngine.render(block);
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;
 
@@ -248,17 +237,11 @@ class FirmwareBackend : public sistra::Backend {
   void clearJob() override {
     if (readJob().state == sistra::JobState::Done) setJob(sistra::JobStatus{});
   }
-  void preview(const sistra::SampleRef& sample) override {
-    Command c;
-    c.type = Command::Preview;
-    c.sample = sample;
-    gUiToAudio.push(c);
-  }
-  void stopPreview() override {
-    Command c;
-    c.type = Command::StopPreview;
-    gUiToAudio.push(c);
-  }
+  sistra::Project& project() override { return gProject; }
+  void lock() override { xSemaphoreTakeRecursive(gProjectLock, portMAX_DELAY); }
+  void unlock() override { xSemaphoreGiveRecursive(gProjectLock); }
+  const sistra::Player& player() const override { return gPlayer; }
+  void send(const sistra::PlayerCommand& c) override { gUiToAudio.push(c); }
 };
 FirmwareBackend gBackend;
 
@@ -284,6 +267,8 @@ esp_err_t poolBegin() {
 void setSdReady(bool ready) { gSdReady = ready; }
 
 esp_err_t engineStart() {
+  gProjectLock = xSemaphoreCreateRecursiveMutex();
+  if (!gProjectLock) return ESP_ERR_NO_MEM;
   gJobs = xQueueCreate(2, sizeof(Job));
   if (!gJobs) return ESP_ERR_NO_MEM;
   // The worker reads the SD card through FATFS and writes flash, both deep in the stack.

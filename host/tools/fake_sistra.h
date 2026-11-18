@@ -11,11 +11,22 @@
 
 #include "fake_pool.h"
 #include "sistra/backend.h"
+#include "sistra/engine.h"
 #include "sistra/import.h"
+#include "sistra/player.h"
+#include "sistra/project.h"
 
 class FakeSistra : public sistra::Backend {
  public:
-  FakeSistra() : flash(8 * 1024 * 1024), pool_(flash) { pool_.mount(); }
+  FakeSistra()
+      : flash(8 * 1024 * 1024),
+        pool_(flash),
+        project_(new sistra::Project),
+        engine_(new sistra::Engine),
+        player_(*project_, *engine_) {
+    pool_.mount();
+    engine_->prepare();
+  }
 
   // A file under /samples, with its folders made as needed.
   void addFile(const std::string& path, std::vector<uint8_t> bytes, uint32_t time = 1000) {
@@ -107,11 +118,30 @@ class FakeSistra : public sistra::Backend {
     if (job_.state == sistra::JobState::Done) job_ = sistra::JobStatus{};
   }
 
-  void preview(const sistra::SampleRef& sample) override {
-    ++previews;
-    lastPreview = sample;
+  sistra::Project& project() override { return *project_; }
+  void lock() override { ++lockDepth; }
+  void unlock() override { --lockDepth; }
+  const sistra::Player& player() const override { return player_; }
+  sistra::Player& writablePlayer() { return player_; }
+  sistra::Engine& engine() { return *engine_; }
+  void send(const sistra::PlayerCommand& c) override {
+    commands.push_back(c);
+    if (c.type == sistra::PlayerCommand::Preview) {
+      ++previews;
+      lastPreview = c.sample;
+    } else if (c.type == sistra::PlayerCommand::StopPreview) {
+      ++stops;
+    }
+    player_.command(c);
   }
-  void stopPreview() override { ++stops; }
+  // Runs the audio side for `blocks` blocks, as the board's audio task would.
+  void run(int blocks) {
+    float out[sistra::kBlockFrames];
+    for (int i = 0; i < blocks; ++i) {
+      player_.process();
+      engine_->render(out);
+    }
+  }
 
   RamPoolStorage flash;
   std::map<std::string, std::vector<uint8_t>> files;
@@ -126,10 +156,15 @@ class FakeSistra : public sistra::Backend {
   int previews = 0;
   int stops = 0;
   sistra::SampleRef lastPreview;
+  std::vector<sistra::PlayerCommand> commands;
+  int lockDepth = 0;
 
  private:
   sistra::Pool pool_;
   sistra::JobStatus job_;
+  std::unique_ptr<sistra::Project> project_;
+  std::unique_ptr<sistra::Engine> engine_;
+  sistra::Player player_;
 };
 
 // A short mono WAV, 16-bit at `rate`, of a decaying tone.

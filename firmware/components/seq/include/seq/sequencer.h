@@ -3,6 +3,7 @@
 
 #include "midi/event.h"
 #include "seq/project.h"
+#include "seq/tap_tempo.h"
 
 namespace seq {
 
@@ -160,9 +161,7 @@ class Sequencer {
   int ccPerUpdate_ = 4;
   uint32_t rng_ = 0x1234567u;
 
-  uint64_t lastTapMicros_ = 0;
-  uint32_t tapIntervals_[3] = {};
-  int tapCount_ = 0;
+  TapTempo tap_;
 };
 
 }  // namespace seq

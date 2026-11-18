@@ -48,7 +48,7 @@ cards-check: $(BUILD)/cards_check
 clean:
 	rm -rf $(BUILD) out
 
-# Renders every simulator take, plus one sequencer demo, into host/out.
+# Renders every simulator take, a sequencer demo and a Sistra Cardputer demo into host/out.
 render: $(BUILD)/render_wav
 	@mkdir -p out
 	@for s in strum_mono riff_with_bends poly_chords glitchy_mono; do \
@@ -63,6 +63,7 @@ render: $(BUILD)/render_wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_no_holdoff.wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_holdoff_12ms.wav 12
 	@./$(BUILD)/render_wav sequencer 5 out/sequencer_demo.wav
+	@./$(BUILD)/render_wav sistra out/sistra_demo.wav
 
 bench: $(BUILD)/bench
 	./$(BUILD)/bench
