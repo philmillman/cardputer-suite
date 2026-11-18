@@ -157,6 +157,7 @@ extern "C" void app_main(void) {
   platform::Keyboard keyboard;
   report("Keyboard", keyboard.begin());
   setStage("usb");
+  platform::usbMidiSetNames("Sistra Cardputer", "Sistra Cardputer MIDI", "Sistra Cardputer Log");
   report("USB", platform::usbMidiBegin(sistra_fw::onUsbMidi, nullptr));
   setStage("battery");
   report("Battery", platform::batteryBegin());

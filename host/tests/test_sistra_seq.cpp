@@ -443,3 +443,26 @@ TEST(sistra_player_long_gate_does_not_cut_the_next_hit) {
   CHECK(rig->engine->playhead(0) >= 0.0f);
   CHECK_EQ(rig->engine->activeVoices(), 1);
 }
+
+TEST(sistra_player_midi_note_map_and_channels) {
+  auto rig = std::make_unique<Rig>();
+  rig->project->tracks[3].note = 50;
+  rig->project->midiChannel = 0;  // drums on channel 1
+  rig->player.midi(midi::Event::noteOn(0, 50, 100));
+  CHECK_EQ(rig->player.hits(3), 1);
+  // Channel 1 is the drum channel now, so it doesn't play track 1 chromatically.
+  CHECK_EQ(rig->player.hits(0), 0);
+  // Channel 10 is just track 10's own now.
+  rig->player.midi(midi::Event::noteOn(9, 60, 100));
+  CHECK_EQ(rig->player.hits(9), 1);
+  // Notes are ignored for clock and transport when not following.
+  rig->player.midi(midi::Event::realtime(midi::kStart));
+  CHECK(!rig->player.playing());
+  rig->project->externalClock = true;
+  rig->player.midi(midi::Event::realtime(midi::kStart));
+  CHECK(rig->player.playing());
+  rig->player.midi(midi::Event::realtime(midi::kStop));
+  CHECK(!rig->player.playing());
+  rig->player.midi(midi::Event::realtime(midi::kContinue));
+  CHECK(rig->player.playing());
+}
