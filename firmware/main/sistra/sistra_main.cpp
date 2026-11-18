@@ -16,7 +16,9 @@
 #include "platform/keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
+#include "sistra/pages.h"
 #include "sistra/samples_screen.h"
+#include "sistra/studio.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "sistra_engine.h"
@@ -42,13 +44,15 @@ sistra_fw::SistraSystem gSystem(gSettings, gDisplay);
 ui::App gApp(gSystem, {sistra::kBadge, false, true});
 sistra::SistraSplash gSplash;
 
-ui::PlaceholderScreen gPatternsPage("Patterns", "Patterns", "All 16 tracks");
-ui::PlaceholderScreen gStepsPage("Steps", "Steps", "One track's steps and locks");
-ui::PlaceholderScreen gSoundPage("Sound", "Sound", "The track's sample and shaping");
+sistra::Studio gStudio(sistra_fw::backend());
+sistra::PadsScreen gPads(gStudio);
+sistra::PatternsScreen gPatternsPage(gStudio, gPads);
+sistra::StepsScreen gStepsPage(gStudio, gPads);
+sistra::SoundScreen gSoundPage(gStudio);
 sistra::SamplesScreen gSamplesPage(sistra_fw::backend());
 ui::PlaceholderScreen gRecordPage("Record", "Record", "The mic, or the output");
-ui::PlaceholderScreen gMixerPage("Mixer", "Mixer", "Levels, delay and reverb");
-ui::PlaceholderScreen gProjectPage("Project", "Project", "Tempo, swing, clock, files");
+sistra::MixerScreen gMixerPage(gStudio);
+sistra::ProjectScreen gProjectPage(gStudio);
 // The pool's fill, for the System page.
 class PoolStatus : public sistra::PoolInfo {
  public:
@@ -164,6 +168,10 @@ extern "C" void app_main(void) {
   setStage("engine");
   if (audioErr == ESP_OK) report("Engine", sistra_fw::engineStart());
 
+  setStage("project");
+  gSamplesPage.setTarget(&gStudio);
+  gStudio.begin();
+
   gApp.addPage(&gPatternsPage);
   gApp.addPage(&gStepsPage);
   gApp.addPage(&gSoundPage);
@@ -200,6 +208,7 @@ extern "C" void app_main(void) {
     }
     const uint32_t now = nowMs();
     gSystem.saveIfDue(now);
+    gStudio.tick(now);
     if (now - lastDraw >= kFrameMs) {
       lastDraw = now;
       render();

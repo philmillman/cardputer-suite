@@ -265,6 +265,7 @@ uint16_t delaySyncTicks(int index) {
 }
 
 void Project::reset() {
+  name[0] = '\0';
   for (int t = 0; t < kTracks; ++t) tracks[t] = Track{};
   for (SampleSlot& s : samples) s = SampleSlot{};
   for (auto& pattern : lengths) {

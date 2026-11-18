@@ -249,7 +249,7 @@ int renderSistra(const char* wavPath) {
   for (int s = 0; s < 16; s += 2) hit(2, s)->velocity = s % 4 ? 60 : 100;
   hit(2, 13)->ratchet = 3;
   hit(3, 14);
-  hit(4, 0)->gate = 64 * sistra::kGateUnit / 2;
+  hit(4, 0)->gate = 31 * sistra::kGateUnit;
   p.lengths[0][4] = 64;
   hit(5, 8);
   p.lengths[0][5] = 32;

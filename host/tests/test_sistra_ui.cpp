@@ -123,3 +123,163 @@ TEST(sistra_samples_a_bad_file_says_so) {
   CHECK(rig->fake.lastImport == "broken.wav");
   CHECK_EQ(rig->fake.previews, 0);
 }
+
+// ---- The pages, with Studio ----
+
+#include "../tools/sistra_render.h"
+
+namespace {
+
+std::unique_ptr<sistra_render::Rig> demoRig() {
+  auto rig = std::make_unique<sistra_render::Rig>();
+  fillDemo(*rig->fake, rig->studio);
+  rig->tick();
+  return rig;
+}
+
+int countCommands(FakeSistra& fake, sistra::PlayerCommand::Type type) {
+  int n = 0;
+  for (const auto& c : fake.commands) n += c.type == type ? 1 : 0;
+  return n;
+}
+
+}  // namespace
+
+TEST(sistra_demo_samples_resolve_after_loading) {
+  auto rig = demoRig();
+  CHECK(rig->fake->slotLoads == 1);
+  // Every track with a sample can play it now.
+  for (int t = 0; t < 7; ++t) CHECK(rig->studio.sampleOf(t).data != nullptr);
+  CHECK(rig->studio.sampleOf(7).data == nullptr);
+}
+
+TEST(sistra_steps_toggle_edit_and_lock) {
+  auto rig = demoRig();
+  rig->keys("fn+2 ] ] ] ] ] ] ] right enter");  // track 8, step 2
+  CHECK_EQ(rig->studio.track(), 7);
+  const sistra::Step* s = rig->fake->project().steps.find(0, 7, 1);
+  CHECK(s != nullptr);
+  rig->keys("v = = binc");
+  CHECK_EQ(rig->fake->project().steps.find(0, 7, 1)->velocity, 112);
+  rig->keys("x = = = = =");
+  CHECK_EQ(rig->fake->project().steps.find(0, 7, 1)->ratchet, 4);
+  rig->keys("l =");  // a cutoff lock, one up from the track's own
+  CHECK_EQ(rig->fake->project().locks.get(0, 7, 1, sistra::Param::Cutoff), 127);
+  rig->keys("l dec");  // resonance
+  CHECK_EQ(rig->fake->project().locks.get(0, 7, 1, sistra::Param::Resonance), 0);
+  rig->keys("d");
+  CHECK_EQ(rig->fake->project().locks.get(0, 7, 1, sistra::Param::Resonance), -1);
+  rig->keys("enter");  // off again, locks and all
+  CHECK(rig->fake->project().steps.find(0, 7, 1) == nullptr);
+  CHECK(!rig->fake->project().locks.any(0, 7, 1));
+  rig->keys("k binc");
+  CHECK_EQ(rig->fake->project().lengths[0][7], 32);
+  rig->keys("z dec");
+  CHECK_EQ(rig->fake->project().tracks[7].stepTicks, 16);
+}
+
+TEST(sistra_patterns_mute_queue_and_open_steps) {
+  auto rig = demoRig();
+  rig->keys("down m");
+  CHECK(rig->fake->project().tracks[1].muted);
+  rig->keys("right s");
+  CHECK(rig->fake->project().tracks[9].solo);
+  rig->keys("space =");
+  CHECK(rig->fake->player().playing());
+  CHECK_EQ(rig->fake->player().queuedPattern(), 1);
+  rig->keys("enter");
+  CHECK_EQ(rig->app.page(), sistra::kStepsPage);
+}
+
+TEST(sistra_pads_play_and_record) {
+  auto rig = demoRig();
+  rig->keys("p 2");
+  CHECK_EQ(countCommands(*rig->fake, sistra::PlayerCommand::PadOn), 1);
+  ui::RawKey up;
+  up.key = '2';
+  up.pressed = false;
+  rig->app.handleKey(up);
+  CHECK_EQ(countCommands(*rig->fake, sistra::PlayerCommand::PadOff), 1);
+  // Recording while it plays: the pad lands on the nearest step.
+  rig->keys("enter space");
+  CHECK(rig->studio.recording());
+  rig->fake->run(250 * 5 / 2);  // about 2.5 sixteenths at 92 BPM... the step nearest
+  rig->keys("i");
+  int made = 0;
+  for (int s = 0; s < 16; ++s) made += rig->fake->project().steps.find(0, 15, s) ? 1 : 0;
+  CHECK_EQ(made, 1);
+}
+
+TEST(sistra_sound_edits_the_track) {
+  auto rig = demoRig();
+  rig->keys("fn+3 down =");
+  CHECK_EQ(rig->fake->project().tracks[0].sound.pitch, 1);
+  rig->keys("up enter");
+  CHECK_EQ(rig->app.page(), sistra::kSamplesPage);
+}
+
+TEST(sistra_samples_shift_enter_puts_it_on_the_track) {
+  auto rig = demoRig();
+  rig->studio.selectTrack(9);
+  rig->keys("fn+4 enter down senter");  // drums/hat open
+  const sistra::Project& p = rig->fake->project();
+  const uint8_t slot = p.tracks[9].sound.sample;
+  CHECK(slot < sistra::kProjectSamples);
+  CHECK(std::strcmp(p.samples[slot].path, "drums/hat open.wav") == 0);
+  CHECK(rig->studio.sampleOf(9).data != nullptr);
+}
+
+TEST(sistra_project_saves_opens_and_autosaves) {
+  auto rig = demoRig();
+  // Save as "tide": the text entry types the name.
+  rig->keys("fn+7 down down down down down down down down down enter");  // Save as
+  rig->keys("t i d e enter");
+  CHECK(rig->fake->projects.count("tide") == 1);
+  CHECK(std::strcmp(rig->studio.name(), "tide") == 0);
+  // A change, then the working copy a few seconds later.
+  const int before = rig->fake->writes;
+  rig->keys("fn+1 m");
+  rig->now += 4000;
+  rig->tick();
+  CHECK(rig->fake->writes > before);
+  // New, then open "tide" again.
+  rig->studio.newProject();
+  CHECK_EQ(rig->fake->project().steps.size(), 0);
+  rig->keys("fn+7 down enter");  // Open, the row after Save as
+  rig->keys("enter");             // "tide", the only one
+  CHECK(rig->fake->project().steps.size() > 0);
+  CHECK(std::strcmp(rig->studio.name(), "tide") == 0);
+}
+
+TEST(sistra_project_chain_from_text) {
+  auto rig = demoRig();
+  rig->keys("fn+7 down down down down down enter");
+  rig->keys("1 space 1 space 2 space 4 enter");
+  const sistra::Project& p = rig->fake->project();
+  CHECK_EQ(p.chainLength, 3);
+  CHECK_EQ(p.chain[0].pattern, 0);
+  CHECK_EQ(p.chain[0].repeats, 2);
+  CHECK_EQ(p.chain[2].pattern, 3);
+}
+
+TEST(sistra_studio_begins_from_the_working_copy) {
+  auto rig = demoRig();
+  rig->studio.save("harbour");
+  auto again = std::make_unique<sistra_render::Rig>();
+  fillCard(*again->fake);
+  again->fake->projects = rig->fake->projects;
+  again->studio.begin();
+  again->tick();
+  CHECK_EQ(again->fake->slotLoads, 1);
+  CHECK(std::strcmp(again->studio.name(), "harbour") == 0);
+  CHECK(again->studio.sampleOf(0).data != nullptr);
+}
+
+TEST(sistra_mixer_levels_and_fx) {
+  auto rig = demoRig();
+  rig->keys("fn+6 right dec dec m");
+  CHECK_EQ(rig->fake->project().tracks[1].sound.level, 92);
+  CHECK(rig->fake->project().tracks[1].muted);
+  rig->keys("down down =");
+  CHECK_EQ(rig->fake->project().mix.delaySync, 4);
+}

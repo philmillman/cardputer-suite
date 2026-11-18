@@ -80,7 +80,10 @@ class FakeSistra : public sistra::Backend {
   const sistra::Pool& pool() const override { return pool_; }
   sistra::Pool& writablePool() { return pool_; }
 
-  bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate) override {
+  bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate,
+                   const uint32_t* keep = nullptr, int keepCount = 0) override {
+    (void)keep;
+    (void)keepCount;
     if (job_.state == sistra::JobState::Running) return false;
     ++imports;
     lastImport = path;
@@ -113,6 +116,29 @@ class FakeSistra : public sistra::Backend {
     pool_.commit();
     return true;
   }
+  bool startLoadSlots(const sistra::SampleSlot* slots, int count) override {
+    if (job_.state == sistra::JobState::Running) return false;
+    ++slotLoads;
+    for (int i = 0; i < count; ++i) {
+      if (!slots[i].used()) continue;
+      auto it = files.find(slots[i].path);
+      if (it == files.end()) continue;
+      if (pool_.findPath(sistra::hashText(slots[i].path), slots[i].rate) >= 0) continue;
+      MemorySource src(it->second);
+      sistra::PoolEntry entry;
+      entry.pathHash = sistra::hashText(slots[i].path);
+      entry.fileSize = static_cast<uint32_t>(it->second.size());
+      entry.fileTime = times[slots[i].path];
+      std::snprintf(entry.name, sizeof(entry.name), "%s", slots[i].path);
+      static sistra::Importer importer;
+      importer.run(src, pool_, entry, slots[i].rate, nullptr, nullptr);
+    }
+    pool_.commit();
+    job_ = sistra::JobStatus{};
+    job_.state = holdJobs ? sistra::JobState::Running : sistra::JobState::Done;
+    job_.progress = holdJobs ? 0.3f : 1.0f;
+    return true;
+  }
   sistra::JobStatus job() const override { return job_; }
   void clearJob() override {
     if (job_.state == sistra::JobState::Done) job_ = sistra::JobStatus{};
@@ -134,6 +160,39 @@ class FakeSistra : public sistra::Backend {
     }
     player_.command(c);
   }
+  void setSample(int slot, const sistra::SampleRef& sample) override {
+    player_.setSample(slot, sample);
+  }
+  uint64_t nowMicros() const override { return micros; }
+
+  int listProjects(sistra::FileInfo* out, int max) override {
+    if (!sd) return -1;
+    int n = 0;
+    for (const auto& p : projects) {
+      if (p.first.empty() || n >= max) continue;
+      out[n] = sistra::FileInfo{};
+      std::snprintf(out[n].name, sizeof(out[n].name), "%s", p.first.c_str());
+      out[n].size = static_cast<uint32_t>(p.second.size());
+      ++n;
+    }
+    return n;
+  }
+  int readProject(const char* name, uint8_t* out, int capacity) override {
+    auto it = projects.find(name);
+    if (!sd || it == projects.end()) return -1;
+    const int size = static_cast<int>(it->second.size());
+    if (!out) return size;
+    if (capacity < size) return -1;
+    std::memcpy(out, it->second.data(), it->second.size());
+    return size;
+  }
+  bool writeProject(const char* name, const uint8_t* data, int size) override {
+    if (!sd) return false;
+    ++writes;
+    projects[name] = std::vector<uint8_t>(data, data + size);
+    return true;
+  }
+
   // Runs the audio side for `blocks` blocks, as the board's audio task would.
   void run(int blocks) {
     float out[sistra::kBlockFrames];
@@ -158,6 +217,11 @@ class FakeSistra : public sistra::Backend {
   sistra::SampleRef lastPreview;
   std::vector<sistra::PlayerCommand> commands;
   int lockDepth = 0;
+  int slotLoads = 0;
+  int writes = 0;
+  uint64_t micros = 1000000;
+  // Saved projects by name; "" is the working copy.
+  std::map<std::string, std::vector<uint8_t>> projects;
 
  private:
   sistra::Pool pool_;

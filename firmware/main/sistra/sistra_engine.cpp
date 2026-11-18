@@ -1,10 +1,12 @@
 #include "sistra_engine.h"
 
 #include <atomic>
+#include <algorithm>
 #include <cstring>
 
 #include "esp_cpu.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -60,11 +62,34 @@ bool gSdReady = false;
 // ---- The worker ----
 
 struct Job {
+  enum Type : uint8_t { Import, Slots };
+  Type type = Import;
+  // One file, for Import.
   char path[sistra::kPathLength];
   uint32_t size;
   uint32_t time;
   uint16_t rate;
+  // Samples to leave in the pool: the project's.
+  uint32_t keep[sistra::kProjectSamples];
+  int keepCount = 0;
+  // Every slot of a project, for Slots.
+  sistra::SampleSlot slots[sistra::kProjectSamples];
 };
+// Too big for a task's stack, so the worker's copy lives here.
+Job gWorkerJob;
+
+struct Keep {
+  const uint32_t* hashes;
+  int count;
+};
+
+bool kept(const sistra::PoolEntry& e, void* context) {
+  const Keep* k = static_cast<const Keep*>(context);
+  for (int i = 0; i < k->count; ++i) {
+    if (k->hashes[i] == e.pathHash) return true;
+  }
+  return false;
+}
 QueueHandle_t gJobs = nullptr;
 portMUX_TYPE gJobLock = portMUX_INITIALIZER_UNLOCKED;
 sistra::JobStatus gJob;
@@ -106,8 +131,8 @@ void runImport(const Job& job) {
   sistra::JobStatus status;
   status.state = sistra::JobState::Running;
   status.total = 1;
-  sistra::displayName(std::strrchr(job.path, '/') ? std::strrchr(job.path, '/') + 1 : job.path,
-                      status.label, sizeof(status.label));
+  const char* leaf = std::strrchr(job.path, '/');
+  sistra::displayName(leaf ? leaf + 1 : job.path, status.label, sizeof(status.label));
   setJob(status);
 
   char full[sistra::kPathLength + 16];
@@ -123,13 +148,13 @@ void runImport(const Job& job) {
   entry.pathHash = sistra::hashText(job.path);
   entry.fileSize = job.size;
   entry.fileTime = job.time;
-  const char* leaf = std::strrchr(job.path, '/');
   std::snprintf(entry.name, sizeof(entry.name), "%s", leaf ? leaf + 1 : job.path);
 
+  Keep keep{job.keep, job.keepCount};
   pauseAudio();
   int index = -1;
   const sistra::ImportResult result =
-      gImporter.run(file, gPool, entry, job.rate, nullptr, nullptr, onProgress, nullptr, &index);
+      gImporter.run(file, gPool, entry, job.rate, kept, &keep, onProgress, nullptr, &index);
   gPool.commit();
   resumeAudio();
   file.close();
@@ -143,10 +168,76 @@ void runImport(const Job& job) {
   ESP_LOGI(kTag, "load %s: %s", job.path, sistra::importResultText(result));
 }
 
+// A project's samples: whatever isn't in the pool, or has changed on the card, comes in,
+// and all of them stay.
+void runSlots(const Job& job) {
+  sistra::JobStatus status;
+  status.state = sistra::JobState::Running;
+  uint32_t hashes[sistra::kProjectSamples];
+  int count = 0;
+  for (const sistra::SampleSlot& slot : job.slots) {
+    if (slot.used()) hashes[count++] = sistra::hashText(slot.path);
+  }
+  status.total = count;
+  setJob(status);
+  Keep keep{hashes, count};
+  bool paused = false;
+  sistra::ImportResult worst = sistra::ImportResult::Ok;
+  static SdFile file;
+  for (const sistra::SampleSlot& slot : job.slots) {
+    if (!slot.used()) continue;
+    uint32_t size = 0;
+    uint32_t time = 0;
+    const uint32_t hash = sistra::hashText(slot.path);
+    const bool onCard = statSample(slot.path, size, time);
+    // A file that's gone from the card still plays from the pool if it's there.
+    const bool have = onCard ? gPool.find(hash, size, time, slot.rate) >= 0
+                             : gPool.findPath(hash, slot.rate) >= 0;
+    if (!have && onCard) {
+      const char* leaf = std::strrchr(slot.path, '/');
+      sistra::displayName(leaf ? leaf + 1 : slot.path, status.label, sizeof(status.label));
+      setJob(status);
+      char full[sistra::kPathLength + 16];
+      samplePath(slot.path, full, sizeof(full));
+      if (file.open(full)) {
+        if (!paused) paused = pauseAudio();
+        sistra::PoolEntry entry;
+        entry.pathHash = hash;
+        entry.fileSize = size;
+        entry.fileTime = time;
+        std::snprintf(entry.name, sizeof(entry.name), "%s", leaf ? leaf + 1 : slot.path);
+        const sistra::ImportResult r =
+            gImporter.run(file, gPool, entry, slot.rate, kept, &keep);
+        if (r != sistra::ImportResult::Ok && r != sistra::ImportResult::AlreadyThere) worst = r;
+        file.close();
+      } else {
+        worst = sistra::ImportResult::BadFile;
+      }
+    } else if (!have) {
+      worst = sistra::ImportResult::BadFile;
+    }
+    ++status.done;
+    status.progress = static_cast<float>(status.done) / static_cast<float>(count ? count : 1);
+    setJob(status);
+  }
+  if (paused) {
+    gPool.commit();
+    resumeAudio();
+  }
+  status.state = sistra::JobState::Done;
+  status.result = worst;
+  status.progress = 1.0f;
+  setJob(status);
+}
+
 void workerTask(void*) {
-  Job job;
   for (;;) {
-    if (xQueueReceive(gJobs, &job, portMAX_DELAY) == pdTRUE) runImport(job);
+    if (xQueueReceive(gJobs, &gWorkerJob, portMAX_DELAY) != pdTRUE) continue;
+    if (gWorkerJob.type == Job::Slots) {
+      runSlots(gWorkerJob);
+    } else {
+      runImport(gWorkerJob);
+    }
   }
 }
 
@@ -220,18 +311,27 @@ class FirmwareBackend : public sistra::Backend {
     return gSdReady ? listSampleFolder(path, out, max) : -1;
   }
   const sistra::Pool& pool() const override { return gPool; }
-  bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate) override {
+  bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate,
+                   const uint32_t* keep, int keepCount) override {
     if (!gJobs || readJob().state == sistra::JobState::Running) return false;
-    Job job;
+    static Job job;  // the UI's copy, too big for its stack
+    job = Job{};
+    job.type = Job::Import;
     std::snprintf(job.path, sizeof(job.path), "%s", path);
     job.size = size;
     job.time = time;
     job.rate = rate;
-    sistra::JobStatus status;
-    status.state = sistra::JobState::Running;
-    std::snprintf(status.label, sizeof(status.label), "...");
-    setJob(status);
-    return xQueueSend(gJobs, &job, 0) == pdTRUE;
+    job.keepCount = keep ? std::min(keepCount, sistra::kProjectSamples) : 0;
+    for (int i = 0; i < job.keepCount; ++i) job.keep[i] = keep[i];
+    return queueJob(job);
+  }
+  bool startLoadSlots(const sistra::SampleSlot* slots, int count) override {
+    if (!gJobs || !gSdReady || readJob().state == sistra::JobState::Running) return false;
+    static Job job;
+    job = Job{};
+    job.type = Job::Slots;
+    for (int i = 0; i < count && i < sistra::kProjectSamples; ++i) job.slots[i] = slots[i];
+    return queueJob(job);
   }
   sistra::JobStatus job() const override { return readJob(); }
   void clearJob() override {
@@ -242,6 +342,30 @@ class FirmwareBackend : public sistra::Backend {
   void unlock() override { xSemaphoreGiveRecursive(gProjectLock); }
   const sistra::Player& player() const override { return gPlayer; }
   void send(const sistra::PlayerCommand& c) override { gUiToAudio.push(c); }
+  void setSample(int slot, const sistra::SampleRef& sample) override {
+    gPlayer.setSample(slot, sample);
+  }
+  uint64_t nowMicros() const override { return static_cast<uint64_t>(esp_timer_get_time()); }
+  int listProjects(sistra::FileInfo* out, int max) override {
+    return gSdReady ? listProjectFiles(out, max) : -1;
+  }
+  int readProject(const char* name, uint8_t* out, int capacity) override {
+    return gSdReady ? readProjectFile(name, out, capacity) : -1;
+  }
+  bool writeProject(const char* name, const uint8_t* data, int size) override {
+    return gSdReady && writeProjectFile(name, data, size);
+  }
+
+ private:
+  static bool queueJob(const Job& job) {
+    sistra::JobStatus status;
+    status.state = sistra::JobState::Running;
+    std::snprintf(status.label, sizeof(status.label), "...");
+    setJob(status);
+    if (xQueueSend(gJobs, &job, 0) == pdTRUE) return true;
+    setJob(sistra::JobStatus{});
+    return false;
+  }
 };
 FirmwareBackend gBackend;
 

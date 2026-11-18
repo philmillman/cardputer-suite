@@ -121,6 +121,13 @@ int Pool::findByHash(uint32_t pathHash) const {
   return -1;
 }
 
+int Pool::findPath(uint32_t pathHash, uint16_t rate) const {
+  for (int i = count_ - 1; i >= 0; --i) {
+    if (entries_[i].pathHash == pathHash && entries_[i].rate == rate) return i;
+  }
+  return -1;
+}
+
 const int16_t* Pool::frames(const PoolEntry& entry) const {
   return reinterpret_cast<const int16_t*>(storage_.data() + entry.offset);
 }

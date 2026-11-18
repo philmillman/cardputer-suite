@@ -64,6 +64,8 @@ class Pool {
   // -1 when there's no copy of that file at that rate.
   int find(uint32_t pathHash, uint32_t fileSize, uint32_t fileTime, uint16_t rate) const;
   int findByHash(uint32_t pathHash) const;
+  // The newest copy of a file at a rate, whatever its size and time. -1 when none.
+  int findPath(uint32_t pathHash, uint16_t rate) const;
   const int16_t* frames(const PoolEntry& entry) const;
   const int16_t* frames(int index) const { return frames(entries_[index]); }
 

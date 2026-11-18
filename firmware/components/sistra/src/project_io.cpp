@@ -97,6 +97,9 @@ void readSound(Sound& s, Reader& r) {
 void writeAll(const Project& p, Writer& w) {
   for (uint8_t b : kMagic) w.u8(b);
   w.u8(kFormat);
+  const int nameLen = static_cast<int>(strnlen(p.name, sizeof(p.name) - 1));
+  w.u8(static_cast<uint8_t>(nameLen));
+  for (int c = 0; c < nameLen; ++c) w.u8(static_cast<uint8_t>(p.name[c]));
   w.u32(p.bpmHundredths);
   w.u8(p.swing);
   w.u8(p.externalClock ? 1 : 0);
@@ -159,6 +162,14 @@ bool readAll(Project& p, Reader& r) {
     if (r.u8() != b) return false;
   }
   if (r.u8() != kFormat) return false;
+  const int nameLen = r.u8();
+  if (nameLen >= static_cast<int>(sizeof(p.name))) return false;
+  for (int c = 0; c < nameLen; ++c) {
+    const uint8_t ch = r.u8();
+    if (ch < 32) return false;
+    p.name[c] = static_cast<char>(ch);
+  }
+  p.name[nameLen] = '\0';
   p.bpmHundredths = r.u32();
   if (p.bpmHundredths < 2000 || p.bpmHundredths > 30000) return false;
   p.swing = r.u8();

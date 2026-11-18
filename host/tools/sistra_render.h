@@ -11,9 +11,12 @@
 #include <vector>
 
 #include "fake_sistra.h"
+#include "sistra_demo.h"
 #include "fake_system.h"
 #include "key_script.h"
+#include "sistra/pages.h"
 #include "sistra/samples_screen.h"
+#include "sistra/studio.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "ui/app.h"
@@ -76,50 +79,132 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
   return failures;
 }
 
+// Every page, as the firmware sets them up, on the fake board.
+struct Rig {
+  Rig()
+      : fake(new FakeSistra),
+        studio(*fake),
+        pads(studio),
+        patterns(studio, pads),
+        steps(studio, pads),
+        sound(studio),
+        samples(*fake),
+        record("Record", "Record", "The mic, or the output"),
+        mixer(studio),
+        project(studio),
+        systemPage(&pool),
+        app(system, {sistra::kBadge, false, true}) {
+    system.s.freeHeap = 118 * 1024;
+    system.s.minFreeHeap = 96 * 1024;
+    system.s.cpuPeak = 38;
+    samples.setTarget(&studio);
+    app.addPage(&patterns);
+    app.addPage(&steps);
+    app.addPage(&sound);
+    app.addPage(&samples);
+    app.addPage(&record);
+    app.addPage(&mixer);
+    app.addPage(&project);
+    app.addPage(&systemPage);
+  }
+  void keys(const char* script) {
+    for (const ui::RawKey& key : parseKeys(script)) {
+      app.handleKey(key);
+      now += 50;
+      tick();
+    }
+  }
+  void tick() {
+    studio.tick(now);
+    app.tick(now);
+  }
+  // Plays `sixteenths` sixteenth notes' worth of the project.
+  void play(int sixteenths) {
+    sistra::PlayerCommand c;
+    c.type = sistra::PlayerCommand::Play;
+    fake->send(c);
+    const int frames = sixteenths * 32000 * 60 * 100 /
+                       (static_cast<int>(fake->project().bpmHundredths) * 4);
+    fake->run(frames / sistra::kBlockFrames);
+  }
+
+  FakeSystem system;
+  FakePool pool;
+  std::unique_ptr<FakeSistra> fake;
+  sistra::Studio studio;
+  sistra::PadsScreen pads;
+  sistra::PatternsScreen patterns;
+  sistra::StepsScreen steps;
+  sistra::SoundScreen sound;
+  sistra::SamplesScreen samples;
+  ui::PlaceholderScreen record;
+  sistra::MixerScreen mixer;
+  sistra::ProjectScreen project;
+  sistra::SystemPage systemPage;
+  ui::App app;
+  uint32_t now = 1000;
+};
+
 struct PageShot {
   const char* name;
   const char* keys;
-  std::function<void(FakeSistra&)> setUp;
+  std::function<void(Rig&)> setUp;
+  bool demo = true;
 };
 
 inline int renderPages(const std::string& outDir, const Save& save) {
   const std::vector<PageShot> shots = {
-      {"sistra_system", "fn+8", nullptr},
-      {"sistra_system_pool", "fn+8 down down down down", nullptr},
-      {"sistra_samples_root", "fn+4", nullptr},
-      {"sistra_samples_drums", "fn+4 enter enter down down down enter down", nullptr},
+      {"sistra_system", "fn+8", nullptr, false},
+      {"sistra_system_pool", "fn+8 down down down down", nullptr, false},
+      {"sistra_samples_root", "fn+4", nullptr, false},
+      {"sistra_samples_drums", "fn+4 enter enter down down down enter down", nullptr, false},
       {"sistra_samples_loading", "fn+4 down down down enter",
-       [](FakeSistra& f) { f.holdJobs = true; }},
-      {"sistra_samples_half_rate", "fn+4 down q", nullptr},
-      {"sistra_samples_no_card", "fn+4", [](FakeSistra& f) { f.sd = false; }},
+       [](Rig& r) { r.fake->holdJobs = true; }, false},
+      {"sistra_samples_half_rate", "fn+4 down q", nullptr, false},
+      {"sistra_samples_no_card", "fn+4", [](Rig& r) { r.fake->sd = false; }, false},
+      {"sistra_patterns_empty", "", nullptr, false},
+      {"sistra_patterns", "down", [](Rig& r) { r.play(6); }},
+      {"sistra_patterns_queued", "= =", [](Rig& r) { r.play(9); }},
+      {"sistra_pads", "p", [](Rig& r) { r.play(3); }},
+      {"sistra_pads_recording", "p enter", [](Rig& r) { r.play(3); }},
+      {"sistra_steps", "fn+2 right right right right", nullptr},
+      {"sistra_steps_hats", "fn+2 ] ] right right right right right right right right right right "
+                            "right right right x", [](Rig& r) { r.play(5); }},
+      {"sistra_steps_lock", "fn+2 ] right right right right right right right right right right "
+                            "right right right right right l l l l l l l l l", nullptr},
+      {"sistra_steps_lock_cutoff", "fn+2 ] ] ] ] ] ] right right right right right right right "
+                                   "right l", nullptr},
+      {"sistra_steps_long_track", "fn+2 ] ] ] ] ] k", nullptr},
+      {"sistra_sound", "fn+3", nullptr},
+      {"sistra_sound_pad", "fn+3 ] ] ] ] ] down down down down down", nullptr},
+      {"sistra_sound_filter", "fn+3 ] ] ] ] ] down down down down down down down down down down "
+                              "down down down down", nullptr},
+      {"sistra_mixer", "fn+6", nullptr},
+      {"sistra_mixer_fx", "fn+6 down down down", nullptr},
+      {"sistra_project", "fn+7", nullptr},
+      {"sistra_project_open", "fn+7 down down down down down down down down down down enter",
+       [](Rig& r) {
+         r.studio.save("harbour");
+         r.studio.save("tide clock");
+       }},
   };
   int failures = 0;
   for (const PageShot& shot : shots) {
-    FakeSystem system;
-    system.s.freeHeap = 118 * 1024;
-    system.s.minFreeHeap = 96 * 1024;
-    system.s.cpuPeak = 38;
-    auto fake = std::make_unique<FakeSistra>();
-    fillCard(*fake);
-    if (shot.setUp) shot.setUp(*fake);
-    FakePool pool;
-    ui::App app(system, {sistra::kBadge, false, true});
-    ui::PlaceholderScreen patterns("Patterns", "Patterns", "All 16 tracks");
-    auto samples = std::make_unique<sistra::SamplesScreen>(*fake);
-    sistra::SystemPage systemPage(&pool);
-    for (int i = 0; i < 3; ++i) app.addPage(&patterns);
-    app.addPage(samples.get());
-    for (int i = 0; i < 3; ++i) app.addPage(&patterns);
-    app.addPage(&systemPage);
-    uint32_t now = 1000;
-    app.tick(now);
-    for (const ui::RawKey& key : parseKeys(shot.keys)) {
-      app.handleKey(key);
-      now += 50;
-      app.tick(now);
+    auto rig = std::make_unique<Rig>();
+    if (shot.demo) {
+      fillDemo(*rig->fake, rig->studio);
+    } else {
+      fillCard(*rig->fake);
+    }
+    if (shot.setUp) shot.setUp(*rig);
+    rig->tick();
+    rig->keys(shot.keys);
+    for (int i = 0; i < 2; ++i) {
+      rig->now += 50;
+      rig->tick();
     }
     static ui::Canvas canvas;
-    app.draw(canvas);
+    rig->app.draw(canvas);
     if (!save(canvas, outDir + "/" + shot.name + ".png")) ++failures;
   }
   return failures;

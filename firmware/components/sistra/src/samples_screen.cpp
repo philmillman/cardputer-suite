@@ -157,7 +157,14 @@ void SamplesScreen::choose(ui::App& app, bool assign) {
     app.toast("Still loading");
     return;
   }
-  if (!backend_.startImport(path, f.size, f.time, rate_)) {
+  // The samples the project uses stay in the pool.
+  uint32_t keep[kProjectSamples];
+  int kept = 0;
+  const Project& project = backend_.project();
+  for (const SampleSlot& slot : project.samples) {
+    if (slot.used()) keep[kept++] = hashText(slot.path);
+  }
+  if (!backend_.startImport(path, f.size, f.time, rate_, keep, kept)) {
     app.toast("Can't load now");
     return;
   }

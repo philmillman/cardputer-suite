@@ -169,6 +169,7 @@ struct Mix {
 };
 
 struct Project {
+  char name[24] = "";  // what it was last saved as
   Track tracks[kTracks];
   SampleSlot samples[kProjectSamples];
   uint8_t lengths[kPatterns][kTracks];

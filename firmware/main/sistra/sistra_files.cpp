@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <cstring>
+#include <strings.h>
 
 #include "esp_log.h"
 #include "platform/sd_card.h"
@@ -115,6 +116,84 @@ bool statSample(const char* relative, uint32_t& size, uint32_t& time) {
   size = static_cast<uint32_t>(st.st_size);
   time = static_cast<uint32_t>(st.st_mtime);
   return true;
+}
+
+namespace {
+
+void projectPath(const char* name, char* out, size_t size) {
+  if (!name || !name[0]) {
+    std::snprintf(out, size, "%s%s", platform::kSdMountPoint, sistra::kWorkingCopy);
+  } else {
+    std::snprintf(out, size, "%s%s/%s%s", platform::kSdMountPoint, sistra::kProjectsFolder, name,
+                  sistra::kProjectExtension);
+  }
+}
+
+// Makes /sistra and /sistra/projects if they aren't there.
+void makeFolders() {
+  char path[48];
+  std::snprintf(path, sizeof(path), "%s/sistra", platform::kSdMountPoint);
+  mkdir(path, 0775);
+  std::snprintf(path, sizeof(path), "%s%s", platform::kSdMountPoint, sistra::kProjectsFolder);
+  mkdir(path, 0775);
+}
+
+}  // namespace
+
+int listProjectFiles(sistra::FileInfo* out, int max) {
+  char dirPath[48];
+  std::snprintf(dirPath, sizeof(dirPath), "%s%s", platform::kSdMountPoint, sistra::kProjectsFolder);
+  DIR* dir = opendir(dirPath);
+  if (!dir) return 0;  // nothing saved yet
+  int n = 0;
+  const size_t extLen = std::strlen(sistra::kProjectExtension);
+  while (n < max) {
+    dirent* entry = readdir(dir);
+    if (!entry) break;
+    const size_t len = std::strlen(entry->d_name);
+    if (entry->d_type == DT_DIR || len <= extLen || entry->d_name[0] == '.') continue;
+    if (strcasecmp(entry->d_name + len - extLen, sistra::kProjectExtension) != 0) continue;
+    if (len - extLen >= static_cast<size_t>(sistra::kProjectNameLength)) continue;
+    out[n] = sistra::FileInfo{};
+    std::snprintf(out[n].name, sizeof(out[n].name), "%.*s", static_cast<int>(len - extLen),
+                  entry->d_name);
+    ++n;
+  }
+  closedir(dir);
+  return n;
+}
+
+int readProjectFile(const char* name, uint8_t* out, int capacity) {
+  char path[sistra::kProjectNameLength + 48];
+  projectPath(name, path, sizeof(path));
+  struct stat st;
+  if (stat(path, &st) != 0 || st.st_size <= 0 || st.st_size > 64 * 1024) return -1;
+  const int size = static_cast<int>(st.st_size);
+  if (!out) return size;
+  if (capacity < size) return -1;
+  FILE* f = std::fopen(path, "rb");
+  if (!f) return -1;
+  const size_t got = std::fread(out, 1, static_cast<size_t>(size), f);
+  std::fclose(f);
+  return got == static_cast<size_t>(size) ? size : -1;
+}
+
+bool writeProjectFile(const char* name, const uint8_t* data, int size) {
+  makeFolders();
+  char path[sistra::kProjectNameLength + 48];
+  projectPath(name, path, sizeof(path));
+  // Written beside it first, so a write cut short leaves the old one.
+  char fresh[sizeof(path) + 4];
+  std::snprintf(fresh, sizeof(fresh), "%s.new", path);
+  FILE* f = std::fopen(fresh, "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(data, 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
+  if (std::fclose(f) != 0 || !ok) {
+    std::remove(fresh);
+    return false;
+  }
+  std::remove(path);
+  return std::rename(fresh, path) == 0;
 }
 
 }  // namespace sistra_fw

@@ -10,6 +10,11 @@
 
 namespace sistra {
 
+constexpr const char* kProjectsFolder = "/sistra/projects";
+constexpr const char* kWorkingCopy = "/sistra/working.sis";
+constexpr const char* kProjectExtension = ".sis";
+constexpr int kProjectNameLength = 24;
+
 struct FileInfo {
   char name[48] = "";
   bool folder = false;
@@ -44,8 +49,12 @@ class Backend {
   // The pool, for reading. Only the worker writes it, while the audio is paused.
   virtual const Pool& pool() const = 0;
   // Copies kSamplesFolder/`path` into the pool at `rate`, on the worker. One job at a
-  // time; false if one is already going.
-  virtual bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate) = 0;
+  // time; false if one is already going. Samples whose path hashes are in `keep` stay.
+  virtual bool startImport(const char* path, uint32_t size, uint32_t time, uint16_t rate,
+                           const uint32_t* keep = nullptr, int keepCount = 0) = 0;
+  // Makes sure every used slot's file is in the pool, loading those that aren't or have
+  // changed, keeping all of them. For opening a project.
+  virtual bool startLoadSlots(const SampleSlot* slots, int count) = 0;
   virtual JobStatus job() const = 0;
   // Forgets a finished job.
   virtual void clearJob() = 0;
@@ -57,6 +66,16 @@ class Backend {
   // The player, for reading where it is. Ask it things with send().
   virtual const Player& player() const = 0;
   virtual void send(const PlayerCommand& command) = 0;
+  // Points a slot at its sound in the pool. With the project locked.
+  virtual void setSample(int slot, const SampleRef& sample) = 0;
+  virtual uint64_t nowMicros() const = 0;
+
+  // Projects on the SD card, in kProjectsFolder, named without the extension. The name ""
+  // is the working copy, kept as you go.
+  virtual int listProjects(FileInfo* out, int max) = 0;
+  // Returns the size read, or -1. With `out` null, just the size.
+  virtual int readProject(const char* name, uint8_t* out, int capacity) = 0;
+  virtual bool writeProject(const char* name, const uint8_t* data, int size) = 0;
 
   // Plays a sample on its own, at unity, over whatever else is playing.
   void preview(const SampleRef& sample) {

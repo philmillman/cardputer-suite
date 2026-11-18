@@ -49,4 +49,9 @@ int listSampleFolder(const char* relative, sistra::FileInfo* out, int max);
 // Size and modification time of a file under /samples; false if it's not there.
 bool statSample(const char* relative, uint32_t& size, uint32_t& time);
 
+// Projects: `name` "" is the working copy. See sistra::Backend.
+int listProjectFiles(sistra::FileInfo* out, int max);
+int readProjectFile(const char* name, uint8_t* out, int capacity);
+bool writeProjectFile(const char* name, const uint8_t* data, int size);
+
 }  // namespace sistra_fw
