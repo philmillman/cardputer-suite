@@ -44,6 +44,12 @@ enum Color : uint8_t {
   kWsLedGlow,
   kWsCard,
   kWsCardEdge,
+  // Sistra Cardputer's splash: a bronze sistrum and the rings it sends out.
+  kSiBronze,
+  kSiBronzeHi,
+  kSiBronzeDim,
+  kSiRing,
+  kSiRingDim,
   kColorCount,
 };
 

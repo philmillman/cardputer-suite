@@ -1,0 +1,12 @@
+# Sistra Cardputer's own table. It's the only firmware on the board: one app slot, and the
+# rest of the flash holds samples, memory-mapped so every track can play straight from it
+# (docs/sistra.md). Flashing Bay Mud or Workshop Cardputer back writes their own table.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x4000
+# Kept so upload_slot.py and the web flasher treat this table like the others. With no
+# OTA slots it's never read.
+otadata,  data, ota,     0xd000,   0x2000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  0x140000
+# The sample pool: about 109 seconds at 32kHz. components/sistra/src/pool.cpp lays it out.
+samples,  data, 0x40,    0x150000, 0x6B0000

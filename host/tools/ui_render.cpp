@@ -19,6 +19,7 @@
 #include "fake_system.h"
 #include "key_script.h"
 #include "png_writer.h"
+#include "sistra_render.h"
 #include "ui/app.h"
 #include "ui/canvas.h"
 #include "ui/device_store.h"
@@ -955,5 +956,15 @@ int main(int argc, char** argv) {
     }
   }
   failures += renderCards(outDir, scale);
+  failures += sistra_render::renderAll(
+      outDir, [scale](const ui::Canvas& canvas, const std::string& path) {
+        const bool ok = save(canvas, path, scale);
+        if (ok) {
+          std::printf("%s\n", path.c_str());
+        } else {
+          std::fprintf(stderr, "couldn't write %s\n", path.c_str());
+        }
+        return ok;
+      });
   return failures ? 1 : 0;
 }

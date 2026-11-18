@@ -5,10 +5,10 @@ CXX ?= clang++
 ROOT := ..
 COMP := $(ROOT)/firmware/components
 INCLUDES := -I$(COMP)/midi/include -I$(COMP)/synth/include -I$(COMP)/seq/include \
-            -I$(COMP)/ui/include -I$(COMP)/cards/include -Itests
+            -I$(COMP)/ui/include -I$(COMP)/cards/include -I$(COMP)/sistra/include -Itests
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wdouble-promotion -Werror=double-promotion $(INCLUDES)
 LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp \
-                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp)
+                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp $(COMP)/sistra/src/*.cpp)
 LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h tests/*.h)
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
