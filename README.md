@@ -28,6 +28,19 @@ one to the card in a Computer over USB, from the SD card or fetched over WiFi.
 [docs/cards.md](docs/cards.md) has how it works, how to build it, and what's still to be
 checked on a board.
 
+## Sistra Cardputer
+
+![Sistra Cardputer's start-up: Sistra's logo, with rings rippling out](docs/images/sistra-splash.gif)
+
+A third firmware, made for [Sistra](https://sistra.bandcamp.com/): a 16-track sampler and
+step sequencer, for drum hits as well as loops, pads and drones. Samples come from
+`/samples` on the SD card or the built-in mic, and play from a 6.7MB pool in flash. Steps
+can lock any of a sound's settings for themselves, and there's a delay, a reverb, choke
+groups, recording from the mic or its own output, and MIDI clock and notes in. It has its
+own flash layout, so **flashing it replaces Bay Mud and Workshop Cardputer**.
+[docs/sistra.md](docs/sistra.md) has how it works and what's still to be checked on a
+board.
+
 ## Starting up
 
 After a moment of black screen, the red skull's lid cracks open, and the Bay Mud logo flies
@@ -89,9 +102,10 @@ make sting
 make bench
 ```
 
-`make test` runs the MIDI, synth, sequencer and UI tests. `make ui` saves every screen to
-`host/out/ui/` as a PNG, drawn by the same code as the device, including the splash
-animation a frame every 50ms. `make render` writes WAV files of the synth to `host/out/`,
+`make test` runs the MIDI, synth, sequencer and UI tests, Workshop Cardputer's and Sistra
+Cardputer's. `make ui` saves every screen to `host/out/ui/` as a PNG, drawn by the same
+code as the device, including the splash animations a frame every 50ms. `make render`
+writes WAV files of the synth to `host/out/`, and Sistra Cardputer playing a made-up kit,
 and `tools/analyze_wav.py` scans them for clicks and dropouts. `make sting` renders the
 startup sound to `host/out/sting.wav`.
 
@@ -112,6 +126,7 @@ pio run -e app -t upload
 | `app-release` | The firmware with USB MIDI only |
 | `bringup`, `diag`, `release` | The hardware test page from `docs/bringup.md` |
 | `cards`, `cards-diag` | Workshop Cardputer, a separate firmware: see [docs/cards.md](docs/cards.md) |
+| `sistra`, `sistra-release` | Sistra Cardputer, a firmware on its own: see [docs/sistra.md](docs/sistra.md) |
 
 Bay Mud and Workshop Cardputer can both be on the board, one per app slot, and each
 restarts into the other from its own menu. `app` and the bring-up builds upload to the
@@ -128,6 +143,13 @@ pio run -e cards -t upload
 
 The board then starts in Workshop Cardputer; Fn+`` ` `` goes to Bay Mud.
 
+Sistra Cardputer goes on a board by itself, with its own partition table, and replaces
+both:
+
+```bash
+pio run -e sistra -t upload
+```
+
 To flash, press Fn+b on a running board, or switch it off and hold G0 while plugging in
 USB.
 [docs/bringup.md](docs/bringup.md#flashing) has the full steps. After adding a source file,
@@ -135,14 +157,15 @@ run `pio run -e app -t clean` first, or the link can miss it.
 
 ## Web flasher
 
-`web/` is a page that flashes Bay Mud (`app`), Workshop Cardputer (`cards`), or both
-from Chrome or Edge, over Web Serial, with no PlatformIO. It writes the same images to the
-same places as the uploads above: the bootloader, partition table and `otadata`, then each
-chosen firmware in its own slot. With both, it asks which one to start in. It never writes
-`nvs` or `storage` unless "Erase everything first" is ticked. Both manuals are on it too,
-as web pages and PDFs, under `/manual/`.
+`web/` is a page that flashes Bay Mud (`app`), Workshop Cardputer (`cards`), or both, or
+Sistra Cardputer (`sistra`) on its own, from Chrome or Edge, over Web Serial, with no
+PlatformIO. It writes the same images to the same places as the uploads above: the
+bootloader, partition table and `otadata`, then each chosen firmware in its own slot. With
+both, it asks which one to start in. It never writes `nvs` or `storage` unless "Erase
+everything first" is ticked. All three manuals are on it too, as web pages and PDFs,
+under `/manual/`.
 
-To build it, which runs `pio run` for `app` and `cards` and `make_manual.py` for the
+To build it, which runs `pio run` for `app`, `cards` and `sistra` and `make_manual.py` for the
 manuals, and puts the page, the images, a manifest and the manuals in `web/dist/`
 (`--skip-build` and `--skip-manual` package the last ones as they are):
 
@@ -172,15 +195,19 @@ npx wrangler deploy
 | `firmware/components/platform` | Audio, keyboard, display, USB MIDI, DIN MIDI, SD and battery drivers |
 | `firmware/components/ui` | Screens, widgets, splash art, key handling, settings and profiles, with no hardware |
 | `firmware/components/cards` | Workshop Cardputer: the card writer and its screens, with no hardware |
+| `firmware/components/sistra` | Sistra Cardputer: the pool, voices, sequencer, recording and screens, with no hardware |
 | `firmware/main/app` | The app: start-up, engines, storage |
 | `firmware/main/cards` | Workshop Cardputer: start-up, settings, the task that writes a card |
+| `firmware/main/sistra` | Sistra Cardputer: start-up, the audio and worker tasks, the pool in flash, SD files |
 | `firmware/main/bringup.cpp` | The bring-up test page |
 | `host/` | Tests, WAV and UI renderers, benchmark, TriplePlay simulator, splash art tool, Workshop Computer card fetcher |
 | `web/` | The web flasher: the page in `src/`, `build.py` to package it with both firmwares |
 | `profiles/` | An example synth profile, for `/profiles` on the SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on the SD card (CC BY-SA 4.0) |
-| `docs/manual.pdf` | Bay Mud's user manual, in the splash screen's style. `make manual` in `host/` rebuilds it, with Workshop Cardputer's and the web pages of both |
+| `docs/manual.pdf` | Bay Mud's user manual, in the splash screen's style. `make manual` in `host/` rebuilds it, with the other two and the web pages of all three |
 | `docs/workshop-manual.pdf` | Workshop Cardputer's user manual, in the same style |
+| `docs/sistra-manual.pdf` | Sistra Cardputer's user manual, in the same style |
+| `docs/sistra.md` | How Sistra Cardputer works: flash layout, the pool, timing, recording, memory |
 | `docs/ui.md` | The app's keys, pages, splash, battery and storage, and the board checks |
 | `docs/cc-modulation.md` | How the LFOs and envelopes on CCs behave |
 | `docs/hardware.md` | Power, USB and memory findings from the schematics |

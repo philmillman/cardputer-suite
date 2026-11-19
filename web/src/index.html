@@ -4,22 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cardputer Flasher</title>
-  <meta name="description" content="Put Bay Mud, Workshop Cardputer, or both on an M5Stack Cardputer-ADV from the browser.">
+  <meta name="description" content="Put Bay Mud, Workshop Cardputer, or Sistra Cardputer on an M5Stack Cardputer-ADV from the browser.">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
   <nav class="bar" aria-label="Site">
     <a class="home" href="./" aria-current="page">Cardputer Flasher</a>
-    <span class="books"><span class="label">Manuals</span><a href="manual/bay-mud/">Bay Mud</a><a href="manual/workshop/">Workshop<span class="long"> Cardputer</span></a></span>
+    <span class="books"><span class="label">Manuals</span><a href="manual/bay-mud/">Bay Mud</a><a href="manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
   </nav>
 
   <main>
     <header class="cover">
       <h1><span class="name">Cardputer</span> Flasher</h1>
       <p class="tagline">Firmware for the M5Stack Cardputer-ADV</p>
-      <p class="lede">Put Bay Mud, Workshop Cardputer, or both on the board. Each firmware has
-        its own slot, so flashing one leaves the other, your settings, presets and projects
-        alone.</p>
+      <p class="lede">Put Bay Mud, Workshop Cardputer, or both on the board. Each has its own
+        slot, so flashing one leaves the other, your settings, presets and projects alone.
+        Sistra Cardputer, the sampler, has the board to itself.</p>
     </header>
 
     <p id="unsupported" class="notice error" hidden>This browser can't talk to USB serial
@@ -42,7 +42,19 @@
           <span class="what">Writes Workshop Computer program cards</span>
           <span class="meta" id="meta-workshop"></span>
         </label>
+        <label class="choice sistra">
+          <input type="checkbox" id="pick-sistra">
+          <img src="sistra.gif" alt="Sistra Cardputer's start-up screen" width="480" height="270">
+          <span class="name">Sistra Cardputer</span>
+          <span class="what">16-track sampler and step sequencer, on its own</span>
+          <span class="meta" id="meta-sistra"></span>
+        </label>
       </div>
+
+      <p id="sistra-note" class="notice error" hidden>Sistra Cardputer has its own layout of the
+        board's flash, for its samples. Flashing it replaces Bay Mud and Workshop Cardputer, and
+        Bay Mud's presets and projects. Sistra's own projects and samples on the SD card aren't
+        touched. Flashing Bay Mud back later gives it a fresh start.</p>
 
       <fieldset id="start-in">
         <legend>Start in</legend>
@@ -52,8 +64,8 @@
       </fieldset>
       <p id="start-only" class="hint"></p>
 
-      <p class="hint">First time on this board? Flash both. Otherwise the empty slot keeps
-        whatever was there before.</p>
+      <p class="hint" id="first-time">First time on this board, or coming from Sistra
+        Cardputer? Flash both. Otherwise the empty slot keeps whatever was there before.</p>
 
       <details>
         <summary>Advanced</summary>
@@ -66,7 +78,7 @@
     <section class="step">
       <div class="chapter-head"><span class="pill">2</span><h2>Put it in download mode</h2></div>
       <ul class="steps">
-        <li><strong>If it's running Bay Mud or Workshop Cardputer:</strong> plug it in and
+        <li><strong>If it's running Bay Mud, Workshop Cardputer or Sistra Cardputer:</strong> plug it in and
           press <kbd>Fn+b</kbd>. The screen says "Download mode. Flash now."</li>
         <li><strong>Otherwise:</strong> turn the side switch off and unplug USB. Hold the
           <span class="m">G0</span> button, plug USB back in, and let go after a second. The
@@ -89,7 +101,8 @@
 
   <footer>
     <a href="manual/bay-mud/">Bay Mud manual</a> &middot;
-    <a href="manual/workshop/">Workshop Cardputer manual</a>
+    <a href="manual/workshop/">Workshop Cardputer manual</a> &middot;
+    <a href="manual/sistra/">Sistra Cardputer manual</a>
     <p id="build" class="version"></p>
   </footer>
   <script type="module" src="flasher.js"></script>

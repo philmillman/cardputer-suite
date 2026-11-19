@@ -1,4 +1,4 @@
-/* The whole site's look: the flasher and both manuals (host/tools/make_manual.py writes
+/* The whole site's look: the flasher and the manuals (host/tools/make_manual.py writes
    their pages). Black like the boards' splash, the device's own colours
    (firmware/components/ui/src/theme.cpp), and headings in its 5x7 pixel font. */
 
@@ -24,6 +24,25 @@
   --mint-light: #c8fff0;
   --pixel: "Bay Mud Pixel", ui-monospace, Menlo, monospace;
   color-scheme: dark;
+}
+
+/* Sistra Cardputer's colours, from its album covers, as on the board
+   (firmware/components/sistra/src/theme.cpp): its manual's pages, and its card on the
+   flasher. */
+.book-sistra, .choice.sistra {
+  --black: #0b0a1a;
+  --bg: #15132e;
+  --panel: #221f4a;
+  --panel-hi: #332e6e;
+  --line: #4b4693;
+  --text: #e4f4ef;
+  --dim: #9d9acf;
+  --accent: #72d3c2;
+  --good: #8ee0b4;
+  --bad: #f27f86;
+  --skull: #635cc4;
+  --mint: #f29c8e;
+  --mint-light: #c4f2e8;
 }
 
 * { box-sizing: border-box; }

@@ -64,6 +64,33 @@ SKULL = colors.HexColor("#D91F1A")
 MINT = colors.HexColor("#00FFC8")
 MINT_LIGHT = colors.HexColor("#C8FFF0")
 
+# Each manual can have its own colours, as its firmware does (ui::Theme). Bay Mud's are the
+# ones above; Sistra Cardputer's come from components/sistra/src/theme.cpp and its splash.
+COLOR_NAMES = ("BLACK", "BG", "PANEL", "PANEL_HI", "LINE", "TEXT", "TEXT_DIM", "ACCENT",
+               "GOOD", "WARN", "BAD", "INFO", "SKULL", "MINT", "MINT_LIGHT")
+DEFAULT_COLORS = {name: globals()[name] for name in COLOR_NAMES}
+SISTRA_COLORS = {
+    "BLACK": colors.HexColor("#0B0A1A"),
+    "BG": colors.HexColor("#15132E"),
+    "PANEL": colors.HexColor("#221F4A"),
+    "PANEL_HI": colors.HexColor("#332E6E"),
+    "LINE": colors.HexColor("#4B4693"),
+    "TEXT": colors.HexColor("#E4F4EF"),
+    "TEXT_DIM": colors.HexColor("#9D9ACF"),
+    "ACCENT": colors.HexColor("#72D3C2"),   # the logo's mint: pills
+    "GOOD": colors.HexColor("#8EE0B4"),
+    "WARN": colors.HexColor("#E99B4E"),
+    "BAD": colors.HexColor("#F27F86"),
+    "INFO": colors.HexColor("#8F8CF0"),
+    "SKULL": colors.HexColor("#635CC4"),    # the rule: violet
+    "MINT": colors.HexColor("#F29C8E"),     # titles: coral
+    "MINT_LIGHT": colors.HexColor("#C4F2E8"),
+}
+
+
+def use_colors(book):
+    globals().update(book.colors or DEFAULT_COLORS)
+
 
 # ---- The pixel font ----
 
@@ -113,7 +140,7 @@ def build_pixel_font(path):
     fb.setupPost()
     fb.save(str(path))
 
-# ---- The two manuals ----
+# ---- The manuals ----
 
 @dataclasses.dataclass
 class Book:
@@ -128,6 +155,7 @@ class Book:
     lines: list     # the cover's lines: (name, what it is)
     subject: str
     story: object   # makes its blocks
+    colors: dict = None  # its palette, or Bay Mud's
 
 
 BOOKS = [
@@ -144,6 +172,13 @@ BOOKS = [
           ("WiFi", "fetch firmware with no laptop")],
          "User manual for Workshop Cardputer, firmware for the M5Stack Cardputer-ADV",
          content.workshop),
+    Book("sistra", "Sistra Cardputer", "Sistra", ROOT / "docs" / "sistra-manual.pdf", "SISTRA",
+         "SISTRA CARDPUTER", "sistra_splash_waiting", (0, 0, 960, 428),
+         [("Steps", "16 tracks, locks on any step"),
+          ("Samples", "from the SD card and the mic"),
+          ("Pool", "109s in flash, all at once")],
+         "User manual for Sistra Cardputer, firmware for the M5Stack Cardputer-ADV",
+         content.sistra, SISTRA_COLORS),
 ]
 BOOK = BOOKS[0]
 
@@ -590,7 +625,7 @@ def build_html(book, blocks, version):
 <meta name="description" content="{html.escape(book.subject)}">
 <link rel="stylesheet" href="../../site.css">
 </head>
-<body>
+<body class="book-{book.key}">
 <nav class="bar" aria-label="Site">
 <a class="home" href="../../">Cardputer Flasher</a>
 <span class="books"><span class="label">Manuals</span>{others}</span>
@@ -639,9 +674,12 @@ def main():
     SITE.mkdir(parents=True)
     shutil.copyfile(font, SITE / "pixel.ttf")
     for book in BOOKS:
+        use_colors(book)
+        ST = styles()
         blocks = book.story()
         build_pdf(book, blocks, version)
         build_html(book, blocks, version)
+    use_colors(BOOKS[0])
 
 
 if __name__ == "__main__":
