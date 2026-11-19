@@ -3,7 +3,8 @@ idf_component_register(
        "src/player.cpp"
        "src/pool.cpp" "src/project.cpp" "src/project_io.cpp" "src/record_screen.cpp"
        "src/samples_screen.cpp"
-       "src/splash.cpp" "src/studio.cpp" "src/system_page.cpp" "src/voice.cpp" "src/wav.cpp"
+       "src/splash.cpp" "src/studio.cpp" "src/system_page.cpp" "src/theme.cpp" "src/voice.cpp"
+       "src/wav.cpp"
   INCLUDE_DIRS "include"
   REQUIRES midi seq ui)
 # The S3's FPU is single precision, so a stray double in the audio path is very slow.

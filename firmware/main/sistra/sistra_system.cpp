@@ -103,7 +103,11 @@ void SistraSystem::runSdTest() {
   setSdStatus(message);
 }
 
-void SistraSystem::panic() {}
+void SistraSystem::panic() {
+  sistra::PlayerCommand c;
+  c.type = sistra::PlayerCommand::Panic;
+  backend().send(c);
+}
 
 void SistraSystem::rebootToFlasher() {
   saveSettings(settings_);

@@ -5,9 +5,9 @@
 
 namespace sistra {
 
-// Sistra Cardputer's start-up screen. A bronze sistrum, the rattle the firmware is named
-// for, shakes: its jingles slide along their rods and rings spread out from it. Then the
-// name comes in beside it, a letter at a time.
+// Sistra Cardputer's start-up screen: Sistra's logo from its records, a mint disc with
+// SI / ST / RA stacked on it. The disc swells in, the letters come a row at a time, and wavy
+// rings in coral and violet ripple out, like the line patterns on the covers.
 class SistraSplash : public ui::SplashScreen {
  public:
   static constexpr uint32_t kAnimationMs = 1500;

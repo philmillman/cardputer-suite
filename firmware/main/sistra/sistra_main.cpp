@@ -20,6 +20,7 @@
 #include "sistra/record_screen.h"
 #include "sistra/samples_screen.h"
 #include "sistra/studio.h"
+#include "sistra/theme.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "sistra_engine.h"
@@ -108,6 +109,8 @@ void report(const char* name, esp_err_t err) {
 
 extern "C" void app_main(void) {
   const uint32_t bootMs = nowMs();
+  // Sistra's colours, from its records, for every screen.
+  sistra::applyTheme();
   for (int i = 0; i < 256; ++i) {
     const uint16_t c = ui::paletteRgb565(static_cast<uint8_t>(i));
     gPalette[i] = static_cast<uint16_t>((c >> 8) | (c << 8));  // the panel takes big-endian
@@ -120,7 +123,7 @@ extern "C" void app_main(void) {
   gSettings = sistra_fw::loadSettings();
   gSystem.applySettings();
 
-  gSplash.setStatus("Samples and steps");
+  gSplash.setStatus("Portative Sampler");
   const uint32_t splashStartMs = bootMs + kStartPauseMs;
   gSplash.setStart(splashStartMs);
   gApp.showSplash(&gSplash);

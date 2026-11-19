@@ -18,6 +18,7 @@
 #include "sistra/record_screen.h"
 #include "sistra/samples_screen.h"
 #include "sistra/studio.h"
+#include "sistra/theme.h"
 #include "sistra/splash.h"
 #include "sistra/system_page.h"
 #include "ui/app.h"
@@ -51,7 +52,7 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
     FakeSystem system;
     ui::App app(system, {sistra::kBadge, false, true});
     sistra::SistraSplash splash;
-    splash.setStatus("Samples and steps");
+    splash.setStatus("Portative Sampler");
     splash.setStart(1000);
     splash.setWaitForKey(shot.waiting);
     app.showSplash(&splash);
@@ -66,7 +67,7 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
     FakeSystem system;
     ui::App app(system, {sistra::kBadge, false, true});
     sistra::SistraSplash splash;
-    splash.setStatus("Samples and steps");
+    splash.setStatus("Portative Sampler");
     splash.setStart(1000);
     app.showSplash(&splash);
     app.tick(1000 + ms);
@@ -225,8 +226,12 @@ inline int renderPages(const std::string& outDir, const Save& save) {
   return failures;
 }
 
+// In Sistra's colours, then back to the default for whatever's drawn next.
 inline int renderAll(const std::string& outDir, const Save& save) {
-  return renderSplashes(outDir, save) + renderPages(outDir, save);
+  sistra::applyTheme();
+  const int failures = renderSplashes(outDir, save) + renderPages(outDir, save);
+  ui::resetTheme();
+  return failures;
 }
 
 }  // namespace sistra_render

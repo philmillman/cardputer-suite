@@ -44,12 +44,13 @@ enum Color : uint8_t {
   kWsLedGlow,
   kWsCard,
   kWsCardEdge,
-  // Sistra Cardputer's splash: a bronze sistrum and the rings it sends out.
-  kSiBronze,
-  kSiBronzeHi,
-  kSiBronzeDim,
-  kSiRing,
-  kSiRingDim,
+  // Sistra Cardputer's splash: its logo, a mint disc, and rings in its albums' colours.
+  kSiMint,
+  kSiMintHi,
+  kSiMintDim,
+  kSiCoral,
+  kSiViolet,
+  kSiIndigo,
   kColorCount,
 };
 
@@ -60,6 +61,35 @@ struct Rgb {
 // Indexes past kColorCount come back black.
 Rgb paletteRgb(uint8_t index);
 uint16_t paletteRgb565(uint8_t index);
+
+// The colours every screen is drawn in. Screens only name the roles (kBg, kAccent and so
+// on), so a firmware with its own look gives a Theme before building its display's palette,
+// and the same screens draw in its colours. The splash colours stay their own.
+struct Theme {
+  Rgb black;      // under everything, and text on accent fills
+  Rgb bg;         // the page
+  Rgb panel;      // boxes and empty cells
+  Rgb panelHi;    // the selected row, the header
+  Rgb line;       // rules and borders
+  Rgb text;
+  Rgb textDim;
+  Rgb accent;     // the header's pill, what's selected, what's playing
+  Rgb accentDim;
+  Rgb good;
+  Rgb warn;
+  Rgb bad;
+  Rgb info;
+  Rgb white;
+  Rgb infoDim;
+};
+
+// Bay Mud's, which Workshop Cardputer uses too.
+const Theme& defaultTheme();
+void setTheme(const Theme& theme);
+const Theme& currentTheme();
+// One colour, past what a Theme covers. resetTheme() undoes both.
+void setColor(uint8_t index, Rgb color);
+void resetTheme();
 
 // docs/bringup.md: text right against the screen edge is hard to read.
 constexpr int kMargin = 4;
