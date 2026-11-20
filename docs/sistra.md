@@ -13,8 +13,9 @@ manual is [sistra-manual.pdf](sistra-manual.pdf); this page is how it works.
 
 ## Its look
 
-Sistra Cardputer draws in the colours of Sistra's records: deep indigo and violet grounds,
-the logo's mint, coral pink, periwinkle and a little orange. The UI's screens only name
+Sistra Cardputer draws in the colours of Sistra's records: the logo's mint, coral pink,
+periwinkle and violet, and a little orange, on black, with panels of the covers' darkest
+indigo. A purple background washed the screen out. The UI's screens only name
 roles (background, panel, text, accent and so on), and `ui::Theme`
 (`components/ui/include/ui/theme.h`) gives each role a colour. Sistra passes its own
 (`components/sistra/src/theme.cpp`) before building the display's palette; Bay Mud and

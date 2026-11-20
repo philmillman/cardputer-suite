@@ -30,11 +30,11 @@
    (firmware/components/sistra/src/theme.cpp): its manual's pages, and its card on the
    flasher. */
 .book-sistra, .choice.sistra {
-  --black: #0b0a1a;
-  --bg: #15132e;
-  --panel: #221f4a;
-  --panel-hi: #332e6e;
-  --line: #4b4693;
+  --black: #000000;
+  --bg: #000000;
+  --panel: #131224;
+  --panel-hi: #221f45;
+  --line: #393570;
   --text: #e4f4ef;
   --dim: #9d9acf;
   --accent: #72d3c2;

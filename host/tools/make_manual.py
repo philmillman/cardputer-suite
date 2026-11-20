@@ -70,11 +70,11 @@ COLOR_NAMES = ("BLACK", "BG", "PANEL", "PANEL_HI", "LINE", "TEXT", "TEXT_DIM", "
                "GOOD", "WARN", "BAD", "INFO", "SKULL", "MINT", "MINT_LIGHT")
 DEFAULT_COLORS = {name: globals()[name] for name in COLOR_NAMES}
 SISTRA_COLORS = {
-    "BLACK": colors.HexColor("#0B0A1A"),
-    "BG": colors.HexColor("#15132E"),
-    "PANEL": colors.HexColor("#221F4A"),
-    "PANEL_HI": colors.HexColor("#332E6E"),
-    "LINE": colors.HexColor("#4B4693"),
+    "BLACK": colors.HexColor("#000000"),
+    "BG": colors.HexColor("#000000"),
+    "PANEL": colors.HexColor("#131224"),
+    "PANEL_HI": colors.HexColor("#221F45"),
+    "LINE": colors.HexColor("#393570"),
     "TEXT": colors.HexColor("#E4F4EF"),
     "TEXT_DIM": colors.HexColor("#9D9ACF"),
     "ACCENT": colors.HexColor("#72D3C2"),   # the logo's mint: pills
