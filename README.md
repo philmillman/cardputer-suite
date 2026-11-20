@@ -8,11 +8,12 @@ built on the same drivers and the same UI, and flashed from a browser at
 
 | [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) |
 |---|---|---|
-| ![Bay Mud's start-up: the red skull opens and the logo flies out](docs/images/splash.gif) | ![Workshop Cardputer's start-up: a program card drops into a Workshop Computer](docs/images/cards-splash.gif) | ![Sistra Cardputer's start-up: Sistra's logo, with rings rippling out](docs/images/sistra-splash.gif) |
 | Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards | Portative sampler and step sequencer |
-| [Manual](docs/manual.pdf) · [How it works](docs/ui.md) | [Manual](docs/workshop-manual.pdf) · [How it works](docs/cards.md) | [Manual](docs/sistra-manual.pdf) · [How it works](docs/sistra.md) |
+| [Manual](docs/bay-mud-manual.pdf) · [How it works](docs/ui.md) | [Manual](docs/workshop-manual.pdf) · [How it works](docs/cards.md) | [Manual](docs/sistra-manual.pdf) · [How it works](docs/sistra.md) |
 
 ## Bay Mud
+
+![Bay Mud's start-up: the red skull opens and the logo flies out](docs/images/splash.gif)
 
 A synth, sequencer and LFO firmware, with three modes used one at a time:
 
@@ -43,12 +44,18 @@ taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md) has why.
 
 ## Workshop Cardputer
 
+![Workshop Cardputer's start-up: a program card drops into a Workshop Computer](docs/images/cards-splash.gif)
+
 Writes firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
 laptop. It knows every card in the Workshop Computer's catalogue, fetches their firmware
 over WiFi, and writes it to the card in a Computer's slot. It also writes your own `.uf2`
 files from the SD card. Every write is checked first, read back afterwards, and the
 Computer is restarted into the new firmware.
+
+| Cards | A card | Writing |
+|---|---|---|
+| ![The Cards page: the catalogue](docs/images/screen-workshop-cards.png) | ![A card's page: its maker, version and firmware](docs/images/screen-workshop-card.png) | ![Writing a card, 40% done](docs/images/screen-workshop-writing.png) |
 
 **Works on the board:** joining WiFi, fetching the catalogue and firmware, writing cards
 that run, naming the card in the slot, and recovering from an empty slot and a pulled
@@ -58,6 +65,8 @@ cable.
 voltage on the cable.
 
 ## Sistra Cardputer
+
+![Sistra Cardputer's start-up: Sistra's logo, with rings rippling out](docs/images/sistra-splash.gif)
 
 A portative sampler made for [Sistra](https://sistra.bandcamp.com/): sixteen tracks of
 samples, tight enough for drum hits and long enough for loops, pads and drones, in the
@@ -71,6 +80,10 @@ colours of Sistra's records.
   filter, choke groups, and sends to a delay and a reverb.
 - **Recording** from the mic or from Sistra's own output, for resampling.
 - **USB MIDI:** it follows MIDI clock, and notes play its tracks.
+
+| Patterns | Steps | Sound |
+|---|---|---|
+| ![The Patterns page: sixteen tracks playing](docs/images/screen-sistra-patterns.png) | ![The Steps page: a hi-hat with a ratchet](docs/images/screen-sistra-steps.png) | ![The Sound page: a texture with a ping-pong loop](docs/images/screen-sistra-sound.png) |
 
 It has its own flash layout, so it goes on a board by itself.
 
