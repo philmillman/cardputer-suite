@@ -1,4 +1,4 @@
-"""What the manuals say: Bay Mud's and Workshop Cardputer's, as lists of blocks.
+"""What the manuals say: Bay Mud's, Workshop Cardputer's and Sistra Cardputer's, as lists of blocks.
 
 tools/make_manual.py draws each list twice, as an A5 PDF and as HTML pages for the web
 flasher, so the words live here once. A block is a tuple:
@@ -809,5 +809,380 @@ def workshop():
         ["4", "Plug the Computer in"],
         ["5", "Computer found: card in, no reset"],
         ["6", "<k>Enter</k>, then Yes"],
+    ], [80, W - 80])
+    return s
+
+
+# ---- Sistra Cardputer ----
+
+def sistra():
+    s = []
+
+    # ---- Starting
+    s += chapter("START", "Getting started",
+                 "Sistra Cardputer is a sampler and step sequencer: sixteen tracks of samples from "
+                 "the SD card or the built-in mic, played tight enough for drums and long enough "
+                 "for drones, with locks on every step, a delay, a reverb, and MIDI.")
+    s += table([
+        ["Page", "What's on it"],
+        ["<m>Patterns</m>", "All sixteen tracks at once: their steps, the playhead, mute and solo"],
+        ["<m>Steps</m>", "One track's steps, each with its own velocity, length, chance, ratchet, "
+         "nudge and locks"],
+        ["<m>Sound</m>", "A track's sample and how it sounds: pitch, trim, loops, envelope, "
+         "filter, sends, choke group"],
+        ["<m>Samples</m>", "<m>/samples</m> on the SD card: load, listen, put on a track"],
+        ["<m>Record</m>", "The built-in mic, or Sistra's own output, to a new sample"],
+        ["<m>Mixer</m>", "Levels, mutes and solos, the delay, the reverb and the master"],
+        ["<m>Project</m>", "Tempo, swing, clock, MIDI, the chain, and saving and opening"],
+        ["<m>System</m>", "Volume, brightness, the SD card, the sample pool, battery, the flasher"],
+    ], [62, W - 62])
+    s += h2("Power on")
+    s += screens([("sistra_splash_waiting", "The splash, waiting for a key"),
+                  ("sistra_patterns", "Then Patterns")])
+    s += [P("Slide the side switch on. Sistra's logo comes in, a row of letters at a time, "
+            "with rings rippling out in the colours of its records. Any key opens the Patterns "
+            "page; the System page "
+            "can turn the wait off. The project you had last opens with it, and any of its "
+            "samples the board doesn't have yet load from the SD card, with a bar at the top.")]
+    s += h2("Keys")
+    s += table([
+        ["Key", "What it does"],
+        ["<k>;  .  ,  /</k>", "Up, down, left and right"],
+        ["<k>-  =</k>", "Change the value. With <k>Shift</k> or <k>Fn</k>, a bigger step"],
+        ["<k>Enter</k>", "Open, choose or switch"],
+        ["<k>`</k> or <k>Del</k>", "Back"],
+        ["<k>Tab</k>, <k>Shift+Tab</k>", "Next or previous page; <k>Fn+1</k> to <k>Fn+8</k> go "
+         "straight to one"],
+        ["<k>Space</k>", "Play and stop, on most pages"],
+        ["<k>[  ]</k>", "Previous or next track, on Steps and Sound"],
+        ["<k>Fn+x</k>", "Stop every sound"],
+        ["<k>Fn+b</k>", "Restart into the flasher, after a confirm"],
+    ], [80, W - 80])
+    s += h2("Getting sounds in")
+    s += [P("Copy WAV files into a folder called <m>samples</m> on the SD card, in folders as you "
+            "like. Any WAV works: any rate, mono or stereo, 16 or 24-bit or float. Then on the "
+            "Samples page, pick a track first, find a sample, and press <k>Shift+Enter</k> to put "
+            "it on that track.")]
+
+    # ---- Patterns
+    s += chapter("PAT", "Patterns",
+                 "Sixteen tracks in two columns. Each row is a track's sample and its steps, "
+                 "sixteen at a time.")
+    s += big_screen("sistra_patterns", "Playing: track 2 selected, track 5 muted")
+    s += table([
+        ["On the screen", "Means"],
+        ["Blue", "A step that plays"],
+        ["Amber", "A step with locks"],
+        ["White", "Where the track is now"],
+        ["The number lit", "The track just played"],
+        ["Grey name", "Muted, or not soloed while another track is"],
+        ["Yellow name", "Soloed"],
+        ["A number after the steps", "Which sixteen of a longer track are showing"],
+    ], [110, W - 110])
+    s += table([
+        ["Key", "On Patterns"],
+        ["<k>;  .</k>", "Pick a track"],
+        ["<k>,  /</k>", "The other column"],
+        ["<k>Enter</k>", "The track's steps"],
+        ["<k>-  =</k>", "The previous or next pattern, at the end of this one"],
+        ["<k>m</k>, <k>s</k>", "Mute, solo"],
+        ["<k>a</k>", "Play the track's sound"],
+        ["<k>t</k>", "Tap the tempo"],
+        ["<k>p</k>", "Pads"],
+        ["<k>c</k>", "Copy this pattern to the next one"],
+        ["<k>x</k>", "Clear the track's steps, after a confirm"],
+    ], [80, W - 80])
+    s += screens([("sistra_patterns_queued", "Pattern 3 is next: it starts at the end of this one"),
+                  ("sistra_patterns_empty", "A new project")])
+    s += [P("The bar along the top says whether it's playing, the pattern, the one queued after "
+            "it or the chain, and the tempo. A pattern lasts as long as its longest track; a "
+            "shorter track plays round again inside it.")]
+    s += h2("Pads")
+    s += screens([("sistra_pads", "Pads: the keyboard plays the sixteen tracks"),
+                  ("sistra_pads_recording", "Recording onto steps")])
+    s += [P("<k>p</k> opens Pads. The keys <k>1</k> to <k>8</k> play tracks 1 to 8, and <k>q</k> "
+            "to <k>i</k> play 9 to 16, for as long as they're held. <k>Enter</k> switches "
+            "recording: while it plays, each pad goes onto its track's nearest step. "
+            "<k>Space</k> plays and stops, and <k>`</k> goes back.")]
+
+    # ---- Steps
+    s += chapter("STEP", "Steps",
+                 "One track's steps, sixteen at a time, in two rows of eight.")
+    s += big_screen("sistra_steps_hats", "The closed hat: a ratchet of 3 on step 14")
+    s += [P("<k>Enter</k> switches the step under the cursor on or off. The bar up its left side "
+            "is its velocity; <m>x3</m> is a ratchet, <m>&lt;</m> and <m>&gt;</m> a nudge, and an "
+            "amber corner means it has locks. The line under the grid is the step's settings; "
+            "the one picked is lit, and <k>-</k> and <k>=</k> change it.")]
+    s += table([
+        ["Key", "Picks"],
+        ["<k>v</k>", "Velocity, 1 to 127"],
+        ["<k>g</k>", "Length: how long it holds, from 1/8 of a step up to about 32 steps, for "
+         "sounds that play while held"],
+        ["<k>c</k>", "Chance that it plays, in percent"],
+        ["<k>x</k>", "Ratchet: 1 to 4 hits in the step"],
+        ["<k>n</k>", "Nudge: up to half a step early or late"],
+        ["<k>l</k>", "A lock. <k>l</k> again moves to the next one; <k>d</k> clears it"],
+        ["<k>k</k>", "The track's length, 1 to 64 steps"],
+        ["<k>z</k>", "The track's step size, 1/64 to 1/4, with triplets"],
+    ], [50, W - 50])
+    s += table([
+        ["Key", "On Steps"],
+        ["<k>,  /</k>", "The step before or after"],
+        ["<k>;  .</k>", "Eight steps back or on, and into the next sixteen"],
+        ["<k>[  ]</k>", "The previous or next track"],
+        ["<k>a</k>, <k>p</k>", "Play the track, Pads"],
+    ], [80, W - 80])
+    s += h2("Locks")
+    s += screens([("sistra_steps_lock_cutoff", "A cutoff lock on step 9"),
+                  ("sistra_steps_lock", "Pitch: the track's own, on this step")])
+    s += [P("A lock changes one of the track's settings for one step, and only that step. With "
+            "<k>l</k>, the line under the settings shows the lock picked and its value on this "
+            "step: amber when the step has its own, grey when it's the track's. <k>-</k> and "
+            "<k>=</k> lock it, starting from the track's own value.")]
+    s += table([
+        ["Lock", "Changes"],
+        ["Pitch", "In semitones, up to four octaves either way"],
+        ["Start", "Where in the sample it starts"],
+        ["Cutoff, Reso", "The filter, when the track has one"],
+        ["Level", "How loud"],
+        ["Delay, Reverb", "The sends"],
+        ["Sample", "A different sample, from those the project uses"],
+        ["Reverse", "Backwards or forwards"],
+    ], [80, W - 80])
+    s += [P("A project holds 2,048 steps and 1,024 locks across all its patterns.", "dim")]
+    s += h2("Lengths and timing")
+    s += big_screen("sistra_steps_long_track", "A 32-step track: two pages of sixteen")
+    s += [P("Each track has its own length and step size, so a 12-step track against a 16-step "
+            "one drifts and comes round again. Swing, on the Project page, moves the second "
+            "step of each pair later. Every hit, ratchet and nudge lands on the exact sample it "
+            "belongs to, so drums stay tight.")]
+
+    # ---- Sound
+    s += chapter("SOUND", "Sound",
+                 "What the selected track plays and how: its sample at the top, every setting "
+                 "below.")
+    s += big_screen("sistra_sound_pad", "A texture: start, end and a ping-pong loop marked")
+    s += [P("The sample is drawn with its start and end in amber and the loop's start dotted; "
+            "the part that plays is bright. <k>-</k> and <k>=</k> change the row picked, and "
+            "<k>a</k> plays the track for as long as it's held. <k>Enter</k> on <m>Sample</m> "
+            "opens the Samples page.")]
+    s += table([
+        ["Row", "What it does"],
+        ["Sample", "The track's sample"],
+        ["Pitch, Fine", "In semitones and cents"],
+        ["Start, End", "The part of the sample that plays. Trimming here leaves the file alone"],
+        ["Crop to Start-End", "Makes the trim a new sample: see below"],
+        ["Loop", "Off, Forward, or Ping-pong. A looping sound plays while held"],
+        ["Loop from", "Where the loop starts, between Start and End"],
+        ["Direction", "Forwards or backwards"],
+        ["Plays", "To the end, for hits; or while held, released when the step's length ends"],
+        ["Attack, Decay, Sustain, Release", "The envelope. A decay of hold keeps it at full "
+         "level"],
+        ["Filter, Cutoff, Resonance", "Low-pass, high-pass or band-pass"],
+        ["Level", "How loud, with the step's velocity"],
+        ["Delay send, Reverb send", "How much goes to each"],
+        ["Choke group", "Tracks in the same group cut each other off, like an open and closed "
+         "hat"],
+        ["Notes at once", "1 cuts the last note off; up to 4 let them ring together"],
+        ["MIDI note", "The note that plays it on the drum channel"],
+    ], [100, W - 100])
+    s += screens([("sistra_sound", "A kick, as it came"),
+                  ("sistra_sound_filter", "Further down: the filter and sends")])
+    s += h2("Trimming and cropping")
+    s += screens([("sistra_sound_trim", "Moving Start, zoomed in x16: at 0.065s"),
+                  ("sistra_sound_crop", "Crop asks first")])
+    s += table([
+        ["Key", "On Start, End and Loop from"],
+        ["<k>-  =</k>", "5 milliseconds"],
+        ["<k>Shift</k> with <k>-  =</k>", "1/64 of the sample"],
+        ["<k>Fn</k> with <k>-  =</k>", "1/8 of the sample"],
+        ["<k>0</k> to <k>9</k>", "Straight to 0%, 10% ... 90%"],
+        ["<k>z</k>", "Zoom in around the marker: x4, x16, x64, then the whole sample again"],
+    ], [100, W - 100])
+    s += [P("Zoomed in, the marker stays in the middle, and its time is in the corner, so a drum "
+            "hit can be trimmed to the sample. The zoom stays as you move between Start, End and "
+            "Loop from, so each is seen the same way.")]
+    s += [P("<m>Crop to Start-End</m> makes the trim permanent without touching your file. It "
+            "writes the part between Start and End to a new WAV beside the original, named "
+            "like <m>kick deep crop.wav</m>, loads it, puts it on the track and resets Start, "
+            "End and the loop. The uncut sample leaves the project if no other track or lock "
+            "plays it, and the pool when the space is next needed.")]
+
+    # ---- Samples
+    s += chapter("SAMP", "Samples",
+                 "The samples folder on the SD card, and the pool in the board's flash where "
+                 "samples play from.")
+    s += big_screen("sistra_samples_drums", "Drums: a green dot is in the pool, amber is playing")
+    s += [P("Folders come first. <k>Enter</k> on a folder opens it and <k>`</k> goes back up. "
+            "<k>Enter</k> on a sample loads it into the pool, if it isn't there yet, and plays "
+            "it. <k>Shift+Enter</k> puts it on the selected track. <k>Space</k> stops it.")]
+    s += table([
+        ["Key", "On Samples"],
+        ["<k>Enter</k>", "Open a folder, or load and play a sample"],
+        ["<k>Shift+Enter</k>", "Put the sample on the selected track"],
+        ["<k>`</k>", "Up a folder"],
+        ["<k>q</k>", "New loads at 32kHz, or 16kHz for twice as much sound"],
+        ["<k>r</k>", "Read the folder again"],
+    ], [80, W - 80])
+    s += h2("The pool")
+    s += screens([("sistra_samples_loading", "Loading: the bar along the bottom"),
+                  ("sistra_samples_half_rate", "q: new loads at 16kHz")])
+    s += [P("Samples play from the board's own flash, not the SD card, so all sixteen tracks "
+            "can play at once without a hiccup. The pool holds about 109 seconds at 32kHz, or "
+            "218 at 16kHz, which keeps everything up to 8kHz. A sample can be up to a minute "
+            "long. The bar along the bottom shows how full it is.")]
+    s += [P("Loading takes about a second per second of sound, and <b>the board goes quiet while "
+            "it loads</b>: writing flash stops everything else for a moment. The pattern waits "
+            "and carries on where it was.")]
+    s += [P("When the pool is full, the samples loaded longest ago make room, except those the "
+            "project uses. They load again from the card if a project needs them. Playing "
+            "doesn't wear the flash; loading does, a little, and spread evenly. Filling the "
+            "whole pool ten times a day, every day, would take decades to wear it out.", "dim")]
+
+    # ---- Record
+    s += chapter("REC", "Recording",
+                 "The built-in mic, or Sistra's own output, to a new sample on the SD card.")
+    s += big_screen("sistra_record_recording", "Recording the mic")
+    s += table([
+        ["Row", "What it does"],
+        ["Record", "The mic, or the output: everything Sistra is playing, for resampling"],
+        ["Mic gain", "0 to 30dB"],
+        ["Starts", "At once, or on a sound: it waits until something's loud enough"],
+    ], [80, W - 80])
+    s += [P("<k>Enter</k> starts and stops. Watch the meter: it should get near the right "
+            "without turning red. Recording the output starts the pattern with it. A recording "
+            "stops by itself at a minute.")]
+    s += screens([("sistra_record_waiting", "Waiting for a sound"),
+                  ("sistra_record_saved", "Saved: Enter plays it")])
+    s += [P("Each take is saved in <m>samples/rec</m> as <m>rec-001.wav</m> and on. Once it's "
+            "saved, <k>Enter</k> plays it, <k>Shift+Enter</k> puts it on the selected track, "
+            "and <k>r</k> records another. Trim it with Start and End on the Sound page.")]
+    s += [P("The mic is next to the speaker. Use headphones to record the mic while something "
+            "plays, or it records that too.", "dim")]
+
+    # ---- Mixer
+    s += chapter("MIX", "Mixer",
+                 "Sixteen faders along the top, and the effects below.")
+    s += screens([("sistra_mixer", "The faders: track 1's picked"),
+                  ("sistra_mixer_fx", "Down into the effects")])
+    s += [P("On the faders, <k>,</k> and <k>/</k> pick a track, <k>-</k> and <k>=</k> set its "
+            "level, and <k>m</k> and <k>s</k> mute and solo it. Down goes into the effects.")]
+    s += table([
+        ["Row", "What it does"],
+        ["Master", "The whole mix"],
+        ["Delay time", "In steps of the tempo: 1/32 to 3/8, with dotted and triplet times"],
+        ["Feedback", "How long the echoes go on"],
+        ["Delay tone", "Dark to bright repeats"],
+        ["Delay level", "How loud the echoes are"],
+        ["Reverb size, decay, damping", "The room, its tail, and how dark it gets"],
+        ["Reverb level", "How loud the reverb is"],
+    ], [100, W - 100])
+    s += [P("Each track sends to the delay and reverb by its own amounts, on the Sound page. "
+            "Echoes go into the reverb too.")]
+
+    # ---- Project
+    s += chapter("PROJ", "Project",
+                 "Tempo and feel, MIDI, the chain, and files.")
+    s += screens([("sistra_project", "Project"),
+                  ("sistra_project_open", "Open: saved projects")])
+    s += table([
+        ["Row", "What it does"],
+        ["Tempo", "20 to 300 BPM. <k>Enter</k> or <k>t</k> taps it"],
+        ["Swing", "50% is straight; 75% a hard shuffle"],
+        ["Clock", "Its own, or MIDI in"],
+        ["Drum channel", "The MIDI channel whose notes play tracks by their note"],
+        ["Pattern", "The pattern playing, or next"],
+        ["Chain", "<k>Enter</k> and type pattern numbers, like <m>1 1 2 3</m>: patterns in "
+         "order, repeated as often as they're typed. Clearing it turns the chain off"],
+        ["Copy pattern to", "Copies this pattern's steps, locks and lengths to another"],
+        ["Clear pattern", "After a confirm"],
+        ["Save, Save as", "To <m>sistra/projects</m> on the SD card"],
+        ["Open", "A saved project"],
+        ["New project", "After a confirm"],
+    ], [80, W - 80])
+    s += [P("You never lose work by switching off: a working copy is saved a few seconds after "
+            "each change, and opens at start-up. Saving gives it a name of its own. Opening a "
+            "project loads its samples from the card, if the pool doesn't have them.")]
+    s += [P("A project knows its samples by their path in <m>samples</m>. Rename or move one on "
+            "the card, and a project using it plays on from the pool, but can't load it again.",
+            "dim")]
+
+    # ---- MIDI
+    s += chapter("MIDI", "MIDI",
+                 "Over USB, as a MIDI device named Sistra Cardputer.")
+    s += table([
+        ["In", "Does"],
+        ["Clock", "With Clock on MIDI in, sets the tempo and keeps time"],
+        ["Start, Stop, Continue", "Start, stop and carry on, with Clock on MIDI in"],
+        ["Notes on the drum channel", "Play the tracks: note 36 is track 1, 37 track 2, up to 51 "
+         "for track 16, or each track's own MIDI note"],
+        ["Notes on channel 1 to 16", "Play that track's sample at the note's pitch, middle C "
+         "as it is"],
+    ], [100, W - 100])
+    s += [P("The drum channel is 10 unless the Project page says otherwise, and that channel "
+            "only plays tracks by their notes. Nothing is sent out.", "dim")]
+
+    # ---- System
+    s += chapter("SYS", "System", "The board's own settings.")
+    s += screens([("sistra_system", "System"),
+                  ("sistra_system_pool", "The sample pool's row")])
+    s += table([
+        ["Row", "What it does"],
+        ["Volume", "The output, speaker or headphones"],
+        ["Brightness", "The screen"],
+        ["Press any key", "Whether the splash waits for a key"],
+        ["SD card", "<k>Enter</k> runs a write and read test"],
+        ["Sample pool", "Samples in the pool, and seconds used of the total"],
+        ["Battery, Memory", "Charge, and free memory"],
+        ["Diagnostics", "CPU, voices, underruns, memory, for when something goes wrong"],
+        ["Flash mode", "Restarts into the flasher"],
+        ["Firmware", "This firmware's version"],
+    ], [80, W - 80])
+    s += h2("Updating the firmware")
+    s += [P("The easiest way is the web flasher at <m>cardputer.philmill.dev</m>, in Chrome or Edge "
+            "on a computer. Tick Sistra Cardputer, put the board in download mode, and flash."),
+          *bullets([
+              "<b>Download mode, on a running board:</b> plug it in and press <k>Fn+b</k>, or "
+              "Flash mode on the System page, and confirm.",
+              "<b>On a board that won't start:</b> switch it off and unplug it, hold the "
+              "<m>G0</m> button and plug USB back in.",
+          ]),
+          P("<b>Sistra Cardputer has the board to itself.</b> Flashing it replaces Bay Mud and "
+            "Workshop Cardputer, and Bay Mud's presets and projects in flash. Updating Sistra "
+            "keeps its pool, settings and your SD card. Flashing Bay Mud back gives it a fresh "
+            "start."),
+          P("From the firmware repo, <m>pio run -e sistra -t upload</m> does the same.", "dim")]
+
+    # ---- Quick reference
+    s += chapter("REF", "Quick reference")
+    s += table([
+        ["Everywhere", ""],
+        ["<k>Tab</k>, <k>Fn+1</k>-<k>8</k>", "Pages"],
+        ["<k>Space</k>", "Play, stop"],
+        ["<k>-  =</k>", "Change; with <k>Shift</k>, more"],
+        ["<k>`</k>", "Back"],
+        ["<k>Fn+x</k>", "Stop every sound"],
+        ["<k>Fn+b</k>", "Flasher"],
+    ], [80, W - 80])
+    s += table([
+        ["Patterns", ""],
+        ["<k>-  =</k>", "Queue a pattern"],
+        ["<k>m  s</k>", "Mute, solo"],
+        ["<k>t</k>, <k>p</k>", "Tap, Pads"],
+        ["<k>c</k>, <k>x</k>", "Copy pattern, clear track"],
+    ], [80, W - 80])
+    s += table([
+        ["Steps", ""],
+        ["<k>Enter</k>", "Step on or off"],
+        ["<k>v g c x n</k>", "Velocity, length, chance, ratchet, nudge"],
+        ["<k>l</k>, <k>d</k>", "Lock, clear lock"],
+        ["<k>k</k>, <k>z</k>", "Track length, step size"],
+        ["<k>[  ]</k>", "Track"],
+    ], [80, W - 80])
+    s += table([
+        ["Samples and Record", ""],
+        ["<k>Enter</k>", "Load and play, or record and stop"],
+        ["<k>Shift+Enter</k>", "Onto the selected track"],
+        ["<k>q</k>", "32kHz or 16kHz"],
     ], [80, W - 80])
     return s

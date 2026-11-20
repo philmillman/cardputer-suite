@@ -8,6 +8,9 @@
 #include <memory>
 
 #include "seq/sequencer.h"
+#include "sistra/engine.h"
+#include "fake_pool.h"
+#include "sistra_kit.h"
 #include "synth/guitar_input.h"
 #include "synth/synth.h"
 
@@ -36,6 +39,48 @@ double benchPreset(int index) {
   return 100.0 * took.count() / audioSeconds;
 }
 
+// Sistra Cardputer's engine with every voice going: drums, filters, both sends.
+double benchSistra(bool filtered) {
+  static RamPoolStorage flash(4 * 1024 * 1024);
+  static sistra::Pool pool(flash);
+  static bool filled = false;
+  if (!filled) {
+    pool.mount();
+    sistra_kit::fillPool(pool);
+    filled = true;
+  }
+  auto engine = std::make_unique<sistra::Engine>();
+  engine->prepare();
+  const int pad = pool.findByHash(sistra::hashText("pad.wav"));
+  sistra::VoiceParams p;
+  p.sample.data = pool.frames(pad);
+  p.sample.frames = pool.entry(pad).frames;
+  p.loopMode = sistra::LoopMode::Forward;
+  p.pitch = 1.3f;
+  p.delaySend = 0.3f;
+  p.reverbSend = 0.3f;
+  if (filtered) {
+    p.filter = sistra::FilterType::LowPass;
+    p.cutoffHz = 2000.0f;
+    p.resonance = 0.4f;
+  }
+  for (int v = 0; v < sistra::Engine::kVoices; ++v) {
+    engine->noteOn(v % sistra::kTracks, p, static_cast<uint8_t>(40 + v), 0, 0, 2);
+  }
+  constexpr int kBlocks = 40000;
+  float out[sistra::kBlockFrames];
+  float sink = 0.0f;
+  const auto start = std::chrono::steady_clock::now();
+  for (int b = 0; b < kBlocks; ++b) {
+    engine->render(out);
+    sink += out[0];
+  }
+  const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+  const double audioSeconds = static_cast<double>(kBlocks) * sistra::kBlockFrames / 32000.0;
+  if (sink != sink) std::printf("NaN\n");
+  return 100.0 * took.count() / audioSeconds;
+}
+
 }  // namespace
 
 int main() {
@@ -46,10 +91,18 @@ int main() {
     if (i == 0) base = pct;
     std::printf("  %-16s %6.2f%%   %.2fx first preset\n", factoryPreset(i).name, pct, pct / base);
   }
+  const double sistraPlain = benchSistra(false);
+  const double sistraFiltered = benchSistra(true);
+  std::printf("\nSistra Cardputer, all %d voices with both sends:\n", sistra::Engine::kVoices);
+  std::printf("  no filter        %6.2f%%   %.2fx Bay Mud's first preset\n", sistraPlain,
+              sistraPlain / base);
+  std::printf("  low-pass on all  %6.2f%%   %.2fx\n", sistraFiltered, sistraFiltered / base);
   std::printf("\nStatic RAM:\n");
   std::printf("  Synth, with effects   %6zu bytes\n", sizeof(Synth));
   std::printf("  Effects alone         %6zu bytes\n", sizeof(Effects));
   std::printf("  seq::Project          %6zu bytes\n", sizeof(seq::Project));
   std::printf("  seq::Sequencer        %6zu bytes\n", sizeof(seq::Sequencer));
+  std::printf("  sistra::Engine        %6zu bytes\n", sizeof(sistra::Engine));
+  std::printf("  sistra::Pool          %6zu bytes\n", sizeof(sistra::Pool));
   return 0;
 }

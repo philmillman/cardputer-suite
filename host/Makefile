@@ -5,10 +5,10 @@ CXX ?= clang++
 ROOT := ..
 COMP := $(ROOT)/firmware/components
 INCLUDES := -I$(COMP)/midi/include -I$(COMP)/synth/include -I$(COMP)/seq/include \
-            -I$(COMP)/ui/include -I$(COMP)/cards/include -Itests
+            -I$(COMP)/ui/include -I$(COMP)/cards/include -I$(COMP)/sistra/include -Itests
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wdouble-promotion -Werror=double-promotion $(INCLUDES)
 LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp \
-                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp)
+                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp $(COMP)/sistra/src/*.cpp)
 LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h tests/*.h)
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
@@ -48,7 +48,7 @@ cards-check: $(BUILD)/cards_check
 clean:
 	rm -rf $(BUILD) out
 
-# Renders every simulator take, plus one sequencer demo, into host/out.
+# Renders every simulator take, a sequencer demo and a Sistra Cardputer demo into host/out.
 render: $(BUILD)/render_wav
 	@mkdir -p out
 	@for s in strum_mono riff_with_bends poly_chords glitchy_mono; do \
@@ -63,6 +63,7 @@ render: $(BUILD)/render_wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_no_holdoff.wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_holdoff_12ms.wav 12
 	@./$(BUILD)/render_wav sequencer 5 out/sequencer_demo.wav
+	@./$(BUILD)/render_wav sistra out/sistra_demo.wav
 
 bench: $(BUILD)/bench
 	./$(BUILD)/bench
@@ -77,7 +78,8 @@ sting: $(BUILD)/render_wav
 	@mkdir -p out
 	@./$(BUILD)/render_wav sting out/sting.wav
 
-# The user manuals: docs/manual.pdf (Bay Mud) and docs/workshop-manual.pdf, and both as web
-# pages in out/manual/site for the web flasher. Needs reportlab, fonttools and Pillow.
+# The user manuals: docs/manual.pdf (Bay Mud), docs/workshop-manual.pdf and
+# docs/sistra-manual.pdf, and all three as web pages in out/manual/site for the web flasher.
+# Needs reportlab, fonttools and Pillow.
 manual: $(BUILD)/ui_render
 	python3 tools/make_manual.py

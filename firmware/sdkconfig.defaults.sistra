@@ -1,0 +1,5 @@
+# Settings for the Sistra Cardputer targets (sistra, sistra-release), on top of
+# sdkconfig.defaults.
+
+# Its own flash layout: one app slot and a sample pool (partitions_sistra.csv).
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_sistra.csv"

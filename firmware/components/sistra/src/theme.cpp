@@ -1,0 +1,26 @@
+#include "sistra/theme.h"
+
+namespace sistra {
+
+const ui::Theme& theme() {
+  static constexpr ui::Theme kTheme = {
+      {0x00, 0x00, 0x00},  // black
+      {0x00, 0x00, 0x00},  // bg: black, so the screen doesn't wash out
+      {0x13, 0x12, 0x24},  // panel: the covers' indigo, nearly black
+      {0x22, 0x1F, 0x45},  // panelHi
+      {0x39, 0x35, 0x70},  // line
+      {0xE4, 0xF4, 0xEF},  // text: mint-white
+      {0x9D, 0x9A, 0xCF},  // textDim: lavender
+      {0x72, 0xD3, 0xC2},  // accent: the logo's mint
+      {0x2B, 0x64, 0x6B},  // accentDim: teal
+      {0x8E, 0xE0, 0xB4},  // good
+      {0xE9, 0x9B, 0x4E},  // warn: The Watcher's orange
+      {0xF2, 0x7F, 0x86},  // bad: Ichor's coral pink
+      {0x8F, 0x8C, 0xF0},  // info: periwinkle
+      {0xF7, 0xF4, 0xF2},  // white
+      {0x3A, 0x37, 0x86},  // infoDim: violet
+  };
+  return kTheme;
+}
+
+}  // namespace sistra

@@ -1,15 +1,17 @@
-"""Builds the web flasher into web/dist: the page, both firmwares, a manifest, and both
+"""Builds the web flasher into web/dist: the page, the three firmwares, a manifest, and the
 manuals under manual/.
 
 Run from anywhere:
 
-    python3 -I web/build.py                # builds app and cards, and the manuals, first
+    python3 -I web/build.py                # builds app, cards and sistra, and the manuals, first
     python3 -I web/build.py --skip-build   # packages what's already in firmware/.pio/build
     python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
-factory and Workshop Cardputer in ota_0. The page picks which of them to write.
+factory and Workshop Cardputer in ota_0. Sistra Cardputer has its own set, from its own
+table (firmware/partitions_sistra.csv): it goes on a board by itself. The page picks which
+to write.
 """
 
 import argparse
@@ -38,6 +40,7 @@ MANUALS = os.path.join(HOST, "out", "manual", "site")
 IMAGES = {
     "baymud.gif": os.path.join(ROOT, "docs", "images", "splash.gif"),
     "workshop.gif": os.path.join(ROOT, "docs", "images", "cards-splash.gif"),
+    "sistra.gif": os.path.join(ROOT, "docs", "images", "sistra-splash.gif"),
 }
 
 
@@ -50,9 +53,9 @@ def parse_size(text):
     return int(text)
 
 
-def partitions():
+def partitions(name="partitions.csv"):
     found = {}
-    with open(os.path.join(FIRMWARE, "partitions.csv")) as fp:
+    with open(os.path.join(FIRMWARE, name)) as fp:
         for line in fp:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -108,7 +111,7 @@ def main():
 
     if not args.skip_build:
         # Clean first: an incremental build can miss source files added since the last one.
-        for env in ("app", "cards"):
+        for env in ("app", "cards", "sistra"):
             subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
             subprocess.run(["pio", "run", "-e", env], cwd=FIRMWARE, check=True)
 
@@ -125,6 +128,14 @@ def main():
         if size > table[slot][1]:
             raise SystemExit("build.py: %s's firmware.bin doesn't fit in %s" % (env, slot))
 
+    sistra_table = partitions("partitions_sistra.csv")
+    for name in ("otadata", "factory"):
+        if name not in sistra_table:
+            raise SystemExit("build.py: no %s in partitions_sistra.csv" % name)
+    if len(read("sistra", "firmware.bin")) > sistra_table["factory"][1]:
+        raise SystemExit("build.py: sistra's firmware.bin doesn't fit in its factory slot")
+    sistra_otadata_offset, sistra_otadata_size = sistra_table["otadata"]
+
     files = {
         # app's bootloader is the one `pio run -e app -t upload` writes.
         "common/bootloader.bin": (read("app", "bootloader.bin"), 0x0),
@@ -133,6 +144,12 @@ def main():
         "common/otadata-ota0.bin": (otadata_for_ota0(otadata_size), otadata_offset),
         "baymud/firmware.bin": (read("app", "firmware.bin"), table["factory"][0]),
         "workshop/firmware.bin": (read("cards", "firmware.bin"), table["ota_0"][0]),
+        # Sistra Cardputer's own set. Blank otadata, so an older one pointing at ota_0
+        # doesn't stay behind.
+        "sistra/bootloader.bin": (read("sistra", "bootloader.bin"), 0x0),
+        "sistra/partitions.bin": (read("sistra", "partitions.bin"), 0x8000),
+        "sistra/otadata.bin": (b"\xff" * sistra_otadata_size, sistra_otadata_offset),
+        "sistra/firmware.bin": (read("sistra", "firmware.bin"), sistra_table["factory"][0]),
     }
 
     if os.path.exists(DIST):

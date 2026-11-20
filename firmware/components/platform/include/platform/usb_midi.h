@@ -10,6 +10,9 @@ namespace platform {
 // The handler runs on the TinyUSB task, so hand events off rather than doing work in it.
 using MidiHandler = void (*)(const midi::Event& event, void* context);
 
+// What a computer shows the device and its MIDI and log ports as. Call before
+// usbMidiBegin(); the strings must last. Bay Mud's names otherwise.
+void usbMidiSetNames(const char* product, const char* midiPort, const char* logPort);
 esp_err_t usbMidiBegin(MidiHandler handler, void* context);
 bool usbMidiMounted();
 bool usbMidiSend(const midi::Event& event);

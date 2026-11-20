@@ -1,0 +1,105 @@
+#pragma once
+#include <cstdint>
+
+#include "sistra/audio.h"
+
+namespace sistra {
+
+enum class LoopMode : uint8_t { Off, Forward, PingPong, kCount };
+enum class FilterType : uint8_t { Off, LowPass, HighPass, BandPass, kCount };
+
+// Sample data in the pool: 16-bit mono at 32kHz or 16kHz.
+struct SampleRef {
+  const int16_t* data = nullptr;
+  uint32_t frames = 0;
+  uint16_t rate = kSampleRate;
+};
+
+// Everything one note needs, worked out by the caller from the track's sound, the step's
+// locks and the velocity.
+struct VoiceParams {
+  SampleRef sample;
+  float start = 0.0f;  // 0..1 of the sample
+  float end = 1.0f;
+  float loop = 0.0f;   // where the loop starts, 0..1 of the way from start to end
+  LoopMode loopMode = LoopMode::Off;
+  bool reverse = false;
+  float pitch = 1.0f;  // playback speed, 2 is an octave up
+  // One-shot plays to the end whatever the gate; otherwise the note releases with it.
+  bool oneShot = true;
+  float attackMs = 0.0f;
+  float decayMs = 0.0f;   // 0 holds at full level
+  float sustain = 1.0f;   // level the decay falls to
+  float releaseMs = 30.0f;
+  FilterType filter = FilterType::Off;
+  float cutoffHz = 16000.0f;
+  float resonance = 0.0f;  // 0..1
+  float gain = 1.0f;       // velocity and level together
+  float delaySend = 0.0f;  // 0..1
+  float reverbSend = 0.0f;
+};
+
+// Plays one sample. Starting, releasing and fading can be given a frame offset into the
+// next block, so a note lands on the exact frame the sequencer meant.
+class Voice {
+ public:
+  // About 2ms: long enough not to click, short enough to keep a hi-hat tight.
+  static constexpr int kFadeFrames = 64;
+
+  void start(const VoiceParams& params, int track, uint8_t note, uint32_t order, int offset);
+  void release(int offset);
+  // Ends the voice quickly without a click, for a choke, a retrigger or stealing.
+  void fade(int offset);
+  void kill() { state_ = State::Idle; }
+
+  bool active() const { return state_ != State::Idle; }
+  bool fading() const { return fading_ || fadeDelay_ >= 0; }
+  bool releasing() const { return state_ == State::Release || fading_; }
+  int track() const { return track_; }
+  uint8_t note() const { return note_; }
+  uint32_t order() const { return order_; }
+  // Where playback is, 0..1 of the sample, for the screens.
+  float position() const;
+  // Changes the cutoff of a sounding note, for live tweaks.
+  void setCutoff(float hz, float resonance);
+
+  // Adds one block into the three buses. `gain0` to `gain1` is the track's mixer level
+  // across the block.
+  void render(float* dry, float* delay, float* reverb, float gain0, float gain1);
+
+ private:
+  enum class State : uint8_t { Idle, Waiting, Attack, Decay, Sustain, Release };
+  void updateFilter();
+  float nextEnvelope();
+
+  VoiceParams p_;
+  State state_ = State::Idle;
+  int track_ = -1;
+  uint8_t note_ = 0;
+  uint32_t order_ = 0;
+  int startDelay_ = 0;
+  int releaseDelay_ = -1;
+  int fadeDelay_ = -1;
+  bool fading_ = false;
+  int fadeLeft_ = 0;
+
+  // Playback in the sample, 32.32 frames from the region's start, counted forwards in
+  // the direction of play.
+  uint32_t first_ = 0;  // first frame of the region
+  uint32_t length_ = 0;  // frames in the region
+  uint32_t loopFrom_ = 0;  // where the loop starts, from the region's start
+  uint64_t pos_ = 0;
+  uint64_t step_ = 0;
+  bool backwards_ = false;  // ping-pong's return trip
+
+  float env_ = 0.0f;
+  float attackStep_ = 0.0f;
+  float decayCoef_ = 0.0f;
+  float releaseCoef_ = 0.0f;
+
+  // State-variable filter (Zavalishin's TPT form).
+  float g_ = 0.0f, k_ = 2.0f, a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f;
+  float ic1_ = 0.0f, ic2_ = 0.0f;
+};
+
+}  // namespace sistra

@@ -43,9 +43,6 @@ constexpr ChordShape kChordShapes[static_cast<int>(ChordGen::kCount)] = {
 };
 
 constexpr uint64_t kAccumulatorPerTick = 6000000000ull;  // 60e6 us, x100 for bpm hundredths
-constexpr uint32_t kMinBpmHundredths = 2000;
-constexpr uint32_t kMaxBpmHundredths = 30000;
-constexpr uint64_t kTapTimeoutMicros = 2000000;
 constexpr uint32_t kLiveEchoLengthTicks = 12;
 constexpr uint32_t kModIntervalTicks = 2;
 constexpr uint32_t kNoCycle = 0xFFFFFFFFu;
@@ -177,25 +174,7 @@ void Sequencer::handleMidi(const Event& e) {
 }
 
 uint32_t Sequencer::tapTempo(uint64_t nowMicros) {
-  if (tapCount_ > 0 && nowMicros - lastTapMicros_ <= kTapTimeoutMicros) {
-    const uint32_t interval = static_cast<uint32_t>(nowMicros - lastTapMicros_);
-    tapIntervals_[0] = tapIntervals_[1];
-    tapIntervals_[1] = tapIntervals_[2];
-    tapIntervals_[2] = interval;
-    if (tapCount_ < 4) ++tapCount_;
-  } else {
-    tapCount_ = 1;
-  }
-  lastTapMicros_ = nowMicros;
-  if (tapCount_ < 2) return project_.bpmHundredths;
-
-  const int used = tapCount_ - 1;
-  uint64_t total = 0;
-  for (int i = 0; i < used; ++i) total += tapIntervals_[2 - i];
-  const uint64_t average = total / static_cast<uint64_t>(used);
-  const uint64_t bpm = kAccumulatorPerTick / average;
-  project_.bpmHundredths = static_cast<uint32_t>(
-      std::clamp<uint64_t>(bpm, kMinBpmHundredths, kMaxBpmHundredths));
+  project_.bpmHundredths = tap_.tap(nowMicros, project_.bpmHundredths);
   return project_.bpmHundredths;
 }
 

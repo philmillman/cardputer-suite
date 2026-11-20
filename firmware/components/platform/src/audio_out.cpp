@@ -26,6 +26,20 @@ constexpr uint8_t kCodecInit[][2] = {
     {0x37, 0x08},  // bypass DAC equalizer
 };
 
+// The ADC as well, for the mic: from M5Unified's _microphone_enabled_cb_cardputer_adv and
+// Espressif's es8311.c, written after kCodecInit.
+constexpr uint8_t kCodecMicInit[][2] = {
+    {0x01, 0xBF},  // clock manager: MCLK from BCLK, ADC and DAC clocks on
+    {0x0E, 0x02},  // power up the analog PGA and the ADC modulator
+    {0x14, 0x10 | 8},  // MIC1P/MIC1N in, PGA +24dB (3dB steps)
+    {0x15, 0x40},  // ADC ramp rate
+    {0x16, 0x02},  // ADC digital gain +12dB (6dB steps)
+    {0x17, 0xBF},  // ADC volume 0dB
+    {0x1B, 0x0A},  // ADC high-pass, against the DC offset
+    {0x1C, 0x6A},  // ADC equalizer bypassed, DC offset cancelled
+    {0x44, 0x08},  // ADC data to ASDOUT
+};
+
 esp_err_t writeRegister(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value) {
   const uint8_t data[2] = {reg, value};
   return i2c_master_transmit(dev, data, sizeof(data), kI2cTimeoutMs);
@@ -38,12 +52,13 @@ bool IRAM_ATTR AudioOut::onUnderrun(i2s_chan_handle_t, i2s_event_data_t*, void* 
   return false;
 }
 
-esp_err_t AudioOut::begin() {
+esp_err_t AudioOut::begin(bool withMic) {
   i2s_chan_config_t chanConfig = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chanConfig.dma_desc_num = kDmaBlocks;
   chanConfig.dma_frame_num = kBlockFrames;
   chanConfig.auto_clear = true;  // silence rather than repeated audio on an underrun
-  esp_err_t err = i2s_new_channel(&chanConfig, &channel_, nullptr);
+  // Both directions on one port share its clocks, which the codec runs from.
+  esp_err_t err = i2s_new_channel(&chanConfig, &channel_, withMic ? &rx_ : nullptr);
   if (err != ESP_OK) return err;
 
   i2s_std_config_t stdConfig = {};
@@ -57,6 +72,13 @@ esp_err_t AudioOut::begin() {
   stdConfig.gpio_cfg.din = I2S_GPIO_UNUSED;
   err = i2s_channel_init_std_mode(channel_, &stdConfig);
   if (err != ESP_OK) return err;
+  if (rx_) {
+    i2s_std_config_t rxConfig = stdConfig;
+    rxConfig.gpio_cfg.dout = I2S_GPIO_UNUSED;
+    rxConfig.gpio_cfg.din = board::kI2sDin;
+    err = i2s_channel_init_std_mode(rx_, &rxConfig);
+    if (err != ESP_OK) return err;
+  }
 
   i2s_event_callbacks_t callbacks = {};
   callbacks.on_send_q_ovf = &AudioOut::onUnderrun;
@@ -66,6 +88,10 @@ esp_err_t AudioOut::begin() {
   // The codec takes its clock from BCLK, so I2S has to be running first.
   err = i2s_channel_enable(channel_);
   if (err != ESP_OK) return err;
+  if (rx_) {
+    err = i2s_channel_enable(rx_);
+    if (err != ESP_OK) return err;
+  }
 
   i2c_device_config_t device = {};
   device.dev_addr_length = I2C_ADDR_BIT_LEN_7;
@@ -83,7 +109,36 @@ esp_err_t AudioOut::begin() {
       return err;
     }
   }
+  if (rx_) {
+    for (const auto& entry : kCodecMicInit) {
+      err = writeRegister(dev, entry[0], entry[1]);
+      if (err != ESP_OK) {
+        ESP_LOGE(kTag, "codec register 0x%02x failed: %s", entry[0], esp_err_to_name(err));
+        return err;
+      }
+    }
+  }
   return ESP_OK;
+}
+
+bool AudioOut::read(int16_t* mono) {
+  if (!rx_) return false;
+  int16_t stereo[kBlockFrames * 2];
+  size_t got = 0;
+  // The write before this one waited for the same clock, so a block is ready or nearly.
+  if (i2s_channel_read(rx_, stereo, sizeof(stereo), &got, 2) != ESP_OK && got == 0) return false;
+  const int frames = static_cast<int>(got / 4);
+  for (int i = 0; i < kBlockFrames; ++i) mono[i] = i < frames ? stereo[i * 2] : 0;
+  return frames > 0;
+}
+
+esp_err_t AudioOut::setMicGain(uint8_t analogDb, uint8_t digitalDb) {
+  if (!codec_) return ESP_ERR_INVALID_STATE;
+  const uint8_t pga = static_cast<uint8_t>((analogDb > 30 ? 30 : analogDb) / 3);
+  const uint8_t digital = static_cast<uint8_t>((digitalDb > 42 ? 42 : digitalDb) / 6);
+  auto dev = static_cast<i2c_master_dev_handle_t>(codec_);
+  const esp_err_t err = writeRegister(dev, 0x14, static_cast<uint8_t>(0x10 | pga));
+  return err != ESP_OK ? err : writeRegister(dev, 0x16, digital);
 }
 
 void AudioOut::write(const int16_t* mono) {
