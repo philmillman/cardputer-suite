@@ -1,7 +1,7 @@
 # Workshop Cardputer
 
-A second firmware for the Cardputer, in the same repo as the Bay Mud app. It writes
-firmware to the program card in a Music Thing Modular
+One of the three firmwares in Cardputer Suite, with Bay Mud and Sistra Cardputer. It
+writes firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
 laptop. Its user manual is [workshop-manual.pdf](workshop-manual.pdf), made by
 `host/tools/make_manual.py` from `host/tools/manual_content.py`.
@@ -301,7 +301,7 @@ Without that, a board that had Workshop Cardputer before the split still has it 
 to switch between them.
 
 This doesn't make room for Bluetooth MIDI, which has to be in the same image as the mode
-it serves. One image per mode might: see [issue 2](https://github.com/philmillman/baymud-cardputer/issues/2).
+it serves. One image per mode might: see [issue 2](https://github.com/philmillman/cardputer-suite/issues/2).
 
 ## How it's built
 
