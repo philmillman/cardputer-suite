@@ -74,8 +74,9 @@ class StepsScreen : public ui::Screen {
 // every setting in a list. `a` plays it; Enter on the sample row opens Samples.
 //
 // On Start, End and Loop from, - and = move 5ms, with Shift 1/64 of the sample and with Fn
-// 1/8; 0 to 9 jump to 0% to 90%. The waveform zooms in around the marker being moved,
-// keeping it in the middle, at the same height scale as the whole sample.
+// 1/8; 0 to 9 jump to 0% to 90%. z zooms the waveform in around the marker, x4, x16 and x64,
+// then back to the whole sample; the zoom stays as you move between the three, and every
+// view has the whole sample's height scale.
 // Crop writes just the part between Start and End to a new sample and puts it on the track.
 class SoundScreen : public ui::Screen {
  public:
@@ -86,6 +87,8 @@ class SoundScreen : public ui::Screen {
   void onHide(ui::App& app) override;
   void onConfirm(int id, ui::App& app) override;
   void tick(uint32_t nowMs, ui::App& app) override;
+
+  int zoom() const { return zoom_; }
 
   enum Row {
     kSample, kPitch, kFine, kStart, kEnd, kCrop, kLoop, kLoopStart, kReverse, kGate, kAttack, kDecay,
@@ -113,6 +116,7 @@ class SoundScreen : public ui::Screen {
   const int16_t* waveOf_ = nullptr;
   uint32_t waveFrames_ = 0;
   int wavePeak_ = 1;
+  int zoom_ = 0;  // 0 is the whole sample; 1, 2, 3 are x4, x16, x64
   uint8_t wave_[232] = {};
 };
 

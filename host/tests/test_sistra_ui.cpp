@@ -444,3 +444,18 @@ TEST(sistra_crop_needs_a_trim_first) {
   CHECK_EQ(rig->fake->crops, 0);
   CHECK_EQ(rig->app.stackDepth(), 0);
 }
+
+TEST(sistra_sound_zooms_only_when_asked) {
+  auto rig = demoRig();
+  rig->keys("fn+3 down down down");  // Start
+  CHECK_EQ(rig->sound.zoom(), 0);
+  rig->keys("z z");
+  CHECK_EQ(rig->sound.zoom(), 2);
+  rig->keys("down");  // End keeps it
+  CHECK_EQ(rig->sound.zoom(), 2);
+  rig->keys("z z");
+  CHECK_EQ(rig->sound.zoom(), 0);  // round to the whole sample
+  static ui::Canvas canvas;
+  rig->keys("z z z");  // x64 on a short kick still draws
+  rig->app.draw(canvas);
+}

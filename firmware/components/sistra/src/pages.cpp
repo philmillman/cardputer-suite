@@ -728,6 +728,10 @@ bool SoundScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     jump(selected_, key.ch - '0');
     return true;
   }
+  if (key.action == ui::Action::Char && key.pressed && editingMarker() && key.ch == 'z') {
+    zoom_ = (zoom_ + 1) % 4;
+    return true;
+  }
   if (key.action == ui::Action::Char) {
     if (key.ch == 'a') {
       // Played while held, like a pad.
@@ -825,17 +829,18 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
     wavePeak_ = std::max(1, waveColumns(sample, 0, sample.frames, wave_, columns));
   }
 
-  // Moving a marker: it stays in the middle, with a sixteenth of the sample or a sixteenth
-  // of a second around it, whichever is more. Past the sample's ends is empty.
+  // Zoomed in with z: the marker stays in the middle, with 1/4, 1/16 or 1/64 of the sample
+  // around it (never under 64 frames). Past the sample's ends is empty.
   int64_t from = 0;
   int64_t to = sample.frames;
-  uint32_t marker = 0;
-  const bool zoom = editingMarker();
+  const bool onMarker = editingMarker();
+  const uint32_t marker =
+      selected_ == kStart ? startF : (selected_ == kEnd ? endF : (selected_ == kLoopStart ? loopF : 0));
+  const bool zoom = onMarker && zoom_ > 0;
   uint8_t zoomed[sizeof(wave_)];
   const uint8_t* wave = wave_;
   if (zoom) {
-    marker = selected_ == kStart ? startF : (selected_ == kEnd ? endF : loopF);
-    const int64_t window = std::max<int64_t>(sample.frames / 16, sample.rate / 16);
+    const int64_t window = std::max<int64_t>(sample.frames >> (2 * zoom_), 64);
     if (window < static_cast<int64_t>(sample.frames)) {
       from = static_cast<int64_t>(marker) - window / 2;
       to = from + window;
@@ -869,7 +874,7 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
     }
   }
   if (s.reverse) canvas.text(r.x + 2, r.y + 1, "<", ui::kWarn);
-  if (zoom) {
+  if (onMarker) {
     // Where the marker is, in seconds, and how far in it's zoomed.
     char text[24];
     const uint32_t ms = static_cast<uint32_t>(static_cast<uint64_t>(marker) * 1000 / sample.rate);
@@ -878,12 +883,13 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
     const int w = Canvas::textWidth(text, Font::Small);
     canvas.fillRect(r.right() - w - 3, r.y, w + 3, 9, ui::kBlack);
     canvas.text(r.right() - w - 1, r.y + 1, text, ui::kAccent);
-    if (span > 0 && static_cast<int64_t>(sample.frames) / span >= 2) {
-      std::snprintf(text, sizeof(text), "x%ld",
-                    static_cast<long>(static_cast<int64_t>(sample.frames) / span));
-      canvas.fillRect(r.x, r.bottom() - 9, Canvas::textWidth(text, Font::Small) + 3, 9, ui::kBlack);
-      canvas.text(r.x + 1, r.bottom() - 8, text, ui::kTextDim);
+    if (zoom) {
+      std::snprintf(text, sizeof(text), "x%d", 1 << (2 * zoom_));
+    } else {
+      std::snprintf(text, sizeof(text), "z zooms");
     }
+    canvas.fillRect(r.x, r.bottom() - 9, Canvas::textWidth(text, Font::Small) + 3, 9, ui::kBlack);
+    canvas.text(r.x + 1, r.bottom() - 8, text, ui::kTextDim);
   }
 }
 
