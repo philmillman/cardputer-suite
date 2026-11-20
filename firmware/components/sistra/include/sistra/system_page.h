@@ -1,0 +1,67 @@
+#pragma once
+#include <cstdint>
+
+#include "ui/screen.h"
+#include "ui/screens.h"
+#include "ui/widgets.h"
+
+namespace sistra {
+
+// The word in the header's pill.
+constexpr const char* kBadge = "SISTRA";
+constexpr const char* kName = "Sistra Cardputer";
+constexpr const char* kVersion = "0.1.0";
+
+// How full the sample pool in flash is, for the System page.
+struct PoolSummary {
+  bool mounted = false;
+  uint32_t usedBytes = 0;
+  uint32_t capacityBytes = 0;
+  int samples = 0;
+};
+
+class PoolInfo {
+ public:
+  virtual ~PoolInfo() = default;
+  virtual PoolSummary poolSummary() const = 0;
+};
+
+// Volume, brightness, the SD card, the sample pool, battery, memory, and the way back to
+// the ESP32's own flasher. Sistra Cardputer is the only firmware on its board, so there's
+// no row for switching to another.
+class SystemPage : public ui::Screen {
+ public:
+  explicit SystemPage(const PoolInfo* pool = nullptr) : pool_(pool) {}
+
+  const char* title() const override { return "System"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+  void setPool(const PoolInfo* pool) { pool_ = pool; }
+
+ private:
+  enum Row {
+    kVolume,
+    kBrightness,
+    kWaitForKey,
+    kSdCard,
+    kPool,
+    kBattery,
+    kMemory,
+    kDiagnostics,
+    kFlasher,
+    kVersionRow,
+    kRowCount,
+  };
+  enum Confirm { kConfirmFlasher = 1 };
+
+  int build(ui::App& app, ui::ListRow* rows, Row* ids);
+
+  const PoolInfo* pool_;
+  int selected_ = 0;
+  int scroll_ = 0;
+  ui::DiagnosticsScreen diagnostics_;
+};
+
+}  // namespace sistra

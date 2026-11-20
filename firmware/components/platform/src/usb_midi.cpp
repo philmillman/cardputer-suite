@@ -25,6 +25,8 @@ bool gInstalled = false;
 
 enum StringIndex { kStrLang, kStrMaker, kStrProduct, kStrSerial, kStrMidi, kStrCdc };
 
+// What a computer calls the device and its ports. Bay Mud's unless usbMidiSetNames()
+// says otherwise.
 const char* kStrings[] = {
     "\x09\x04",
     "DIY",
@@ -78,6 +80,12 @@ tusb_desc_device_t makeDeviceDescriptor() {
 }
 
 }  // namespace
+
+void usbMidiSetNames(const char* product, const char* midiPort, const char* logPort) {
+  if (product) kStrings[kStrProduct] = product;
+  if (midiPort) kStrings[kStrMidi] = midiPort;
+  if (logPort) kStrings[kStrCdc] = logPort;
+}
 
 esp_err_t usbMidiBegin(MidiHandler handler, void* context) {
   gHandler = handler;

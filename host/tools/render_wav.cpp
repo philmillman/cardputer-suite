@@ -3,6 +3,7 @@
 //   render_wav sequencer <preset 0-15> <out.wav>
 //   render_wav presets
 //   render_wav sting <out.wav>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -12,9 +13,16 @@
 #include <vector>
 
 #include "seq/sequencer.h"
+#include "sistra/backend.h"
+#include "sistra/engine.h"
+#include "sistra/player.h"
+#include "sistra/project.h"
 #include "synth/guitar_input.h"
 #include "synth/sting.h"
 #include "synth/synth.h"
+
+#include "fake_pool.h"
+#include "sistra_kit.h"
 
 using midi::Event;
 using namespace synth;
@@ -186,13 +194,91 @@ int renderSting(const char* out) {
   return 0;
 }
 
+// Sistra Cardputer playing the made-up kit through its own sequencer: a swung beat with a
+// choked hat, a ratchet, locks on the snare, a pad held under it all and a reversed bell
+// into the delay and reverb.
+int renderSistra(const char* wavPath) {
+  RamPoolStorage flash(4 * 1024 * 1024);
+  sistra::Pool pool(flash);
+  pool.mount();
+  sistra_kit::fillPool(pool);
+  auto project = std::make_unique<sistra::Project>();
+  auto engine = std::make_unique<sistra::Engine>();
+  engine->prepare();
+  sistra::Player player(*project, *engine);
+  sistra::Project& p = *project;
+  p.bpmHundredths = 9600;
+  p.swing = 58;
+  p.mix.delaySync = 3;  // 3/16
+  p.mix.delayFeedback = 60;
+
+  const char* names[] = {"kick.wav", "snare.wav", "hat closed.wav", "hat open.wav", "pad.wav",
+                         "bell.wav"};
+  for (int t = 0; t < 6; ++t) {
+    const int slot = p.slotFor(names[t], 32000);
+    p.tracks[t].sound.sample = static_cast<uint8_t>(slot);
+    player.setSample(slot, sistra::sampleRef(pool, pool.findByHash(sistra::hashText(names[t]))));
+  }
+  p.tracks[2].sound.choke = 1;
+  p.tracks[3].sound.choke = 1;
+  p.tracks[1].sound.reverbSend = 30;
+  sistra::Sound& pad = p.tracks[4].sound;
+  pad.loopMode = sistra::LoopMode::PingPong;
+  pad.loop = 26000;
+  pad.attack = 95;
+  pad.release = 105;
+  pad.filter = sistra::FilterType::LowPass;
+  pad.cutoff = 80;
+  pad.resonance = 40;
+  pad.level = 80;
+  pad.reverbSend = 80;
+  pad.poly = 2;
+  sistra::Sound& bell = p.tracks[5].sound;
+  bell.reverse = true;
+  bell.pitch = -12;
+  bell.level = 70;
+  bell.delaySend = 90;
+  bell.reverbSend = 60;
+
+  auto hit = [&](int track, int step) { return p.steps.findOrCreate(0, track, step); };
+  for (int s : {0, 7, 10}) hit(0, s);
+  for (int s : {4, 12}) hit(1, s);
+  hit(1, 15)->velocity = 50;
+  p.locks.set(0, 1, 15, sistra::Param::Pitch, 64 + 5);
+  hit(1, 12)->ratchet = 1;
+  for (int s = 0; s < 16; s += 2) hit(2, s)->velocity = s % 4 ? 60 : 100;
+  hit(2, 13)->ratchet = 3;
+  hit(3, 14);
+  hit(4, 0)->gate = 31 * sistra::kGateUnit;
+  p.lengths[0][4] = 64;
+  hit(5, 8);
+  p.lengths[0][5] = 32;
+
+  sistra::PlayerCommand play;
+  play.type = sistra::PlayerCommand::Play;
+  player.command(play);
+  const int frames = 32000 * 12;
+  std::vector<int16_t> out;
+  out.reserve(static_cast<size_t>(frames));
+  for (int f = 0; f < frames; f += sistra::kBlockFrames) {
+    player.process();
+    int16_t block[sistra::kBlockFrames];
+    engine->render(block);
+    out.insert(out.end(), block, block + sistra::kBlockFrames);
+  }
+  if (!writeWav(wavPath, out)) return 1;
+  std::printf("wrote %s\n", wavPath);
+  return 0;
+}
+
 int main(int argc, char** argv) {
   const auto usage = [] {
     std::fprintf(stderr,
                  "render_wav guitar <events.txt> <preset> <out.wav> [holdoff_ms]\n"
                  "render_wav sequencer <preset> <out.wav>\n"
                  "render_wav presets\n"
-                 "render_wav sting <out.wav>\n");
+                 "render_wav sting <out.wav>\n"
+                 "render_wav sistra <out.wav>\n");
     return 2;
   };
   if (argc < 2) return usage();
@@ -205,6 +291,7 @@ int main(int argc, char** argv) {
     return renderGuitar(argv[2], std::atoi(argv[3]), argv[4], argc > 5 ? std::atoi(argv[5]) : 0);
   }
   if (mode == "sting" && argc == 3) return renderSting(argv[2]);
+  if (mode == "sistra" && argc == 3) return renderSistra(argv[2]);
   if (mode == "sequencer" && argc == 4) {
     return renderSequencer(std::atoi(argv[2]), argv[3]);
   }

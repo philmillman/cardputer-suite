@@ -14,6 +14,9 @@ constexpr gpio_num_t kKeyboardInt = GPIO_NUM_11;
 constexpr gpio_num_t kI2sBclk = GPIO_NUM_41;
 constexpr gpio_num_t kI2sWs = GPIO_NUM_43;  // also the default UART0 TX, so no UART console
 constexpr gpio_num_t kI2sDout = GPIO_NUM_42;
+// The codec's ADC out (ASDOUT), carrying the built-in mic. Schematic page 3, and
+// M5Unified's Cardputer-ADV mic set-up.
+constexpr gpio_num_t kI2sDin = GPIO_NUM_46;
 
 constexpr gpio_num_t kLcdMosi = GPIO_NUM_35;
 constexpr gpio_num_t kLcdSclk = GPIO_NUM_36;
