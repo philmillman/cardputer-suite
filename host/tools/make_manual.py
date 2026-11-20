@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Builds the user manuals in the splash screen's look, as PDFs and as web pages.
 
-- Bay Mud's, docs/manual.pdf
+- Bay Mud's, docs/bay-mud-manual.pdf
 - Workshop Cardputer's, docs/workshop-manual.pdf
-- Both as HTML, with their PDFs, in host/out/manual/site/manual/, which web/build.py puts
+- Sistra Cardputer's, docs/sistra-manual.pdf
+- All three as HTML, with their PDFs, in host/out/manual/site/manual/, which web/build.py puts
   on the web flasher under /manual/. The pages use the site's stylesheet, web/src/site.css,
   and the pixel font, which goes in host/out/manual/site/pixel.ttf
 
@@ -159,7 +160,7 @@ class Book:
 
 
 BOOKS = [
-    Book("bay-mud", "Bay Mud", "Bay Mud", ROOT / "docs" / "manual.pdf", "BAY MUD", "BAY MUD CARDPUTER",
+    Book("bay-mud", "Bay Mud", "Bay Mud", ROOT / "docs" / "bay-mud-manual.pdf", "BAY MUD", "BAY MUD CARDPUTER",
          "splash_waiting", (0, 0, 960, 440),
          [("Guitar Synth", "six voices from a MIDI guitar"),
           ("Sequencer", "8 tracks, arps and MIDI effects"),
