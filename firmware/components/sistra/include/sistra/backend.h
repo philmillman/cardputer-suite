@@ -57,6 +57,11 @@ class Backend {
   // Makes sure every used slot's file is in the pool, loading those that aren't or have
   // changed, keeping all of them. For opening a project.
   virtual bool startLoadSlots(const SampleSlot* slots, int count) = 0;
+  // Writes frames `from` to `to` of `path`'s copy in the pool, at `rate`, to a new WAV
+  // beside it (see cropPath), and loads that into the pool, leaving `keep` alone. When
+  // it's done, job().label is the new file's path.
+  virtual bool startCrop(const char* path, uint16_t rate, uint32_t from, uint32_t to,
+                         const uint32_t* keep, int keepCount) = 0;
   virtual JobStatus job() const = 0;
   // Forgets a finished job.
   virtual void clearJob() = 0;

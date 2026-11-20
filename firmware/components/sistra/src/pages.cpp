@@ -573,6 +573,17 @@ void SoundScreen::build(ui::ListRow* rows) {
   std::snprintf(row(kEnd, "End").value, sizeof(rows[0].value), "%d.%d%%", s.end * 100 / 65536,
                 s.end * 1000 / 65536 % 10);
   rows[kEnd].bar = static_cast<float>(s.end) / 65535.0f;
+  row(kCrop, "Crop to Start-End").opens = true;
+  if (!studio_.sampleOf(studio_.track()).data) {
+    std::snprintf(rows[kCrop].value, sizeof(rows[0].value), "no sample");
+    rows[kCrop].valueColor = ui::kLine;
+  } else if (studio_.cropping()) {
+    std::snprintf(rows[kCrop].value, sizeof(rows[0].value), "cropping");
+    rows[kCrop].valueColor = ui::kWarn;
+  } else if (s.start == 0 && s.end == 65535) {
+    std::snprintf(rows[kCrop].value, sizeof(rows[0].value), "whole sample");
+    rows[kCrop].valueColor = ui::kLine;
+  }
   std::snprintf(row(kLoop, "Loop").value, sizeof(rows[0].value), "%s", loopName(s.loopMode));
   std::snprintf(row(kLoopStart, "Loop from").value, sizeof(rows[0].value), "%d%%",
                 s.loop * 100 / 65536);
@@ -613,7 +624,32 @@ void SoundScreen::build(ui::ListRow* rows) {
                 p.trackNote(studio_.track()));
 }
 
-void SoundScreen::change(int row, int d, bool big) {
+int SoundScreen::markerStep(const ui::KeyAction& key) const {
+  if (key.fn) return 65536 / 8;
+  if (key.shift) return 65536 / 64;
+  // 5ms of the sample, however long it is.
+  const SampleRef sample = studio_.sampleOf(studio_.track());
+  if (!sample.data || sample.frames == 0) return 256;
+  const uint64_t frames = static_cast<uint64_t>(sample.rate) * 5 / 1000;
+  return std::max(1, static_cast<int>(frames * 65536 / sample.frames));
+}
+
+void SoundScreen::jump(int row, int tenths) {
+  Studio::Edit e(studio_);
+  Sound& s = e.project().tracks[studio_.track()].sound;
+  const uint16_t to = static_cast<uint16_t>(std::min(65535, tenths * 65536 / 10));
+  if (row == kStart) {
+    s.start = to < s.end ? to : static_cast<uint16_t>(s.end - 1);
+  } else if (row == kEnd) {
+    s.end = std::max<uint16_t>(tenths == 0 ? 1 : to, static_cast<uint16_t>(s.start + 1));
+  } else if (row == kLoopStart) {
+    s.loop = to;
+  }
+}
+
+void SoundScreen::change(int row, int d, const ui::KeyAction& key) {
+  const bool big = key.big;
+  const int marker = markerStep(key);
   Studio::Edit e(studio_);
   Project& p = e.project();
   Track& t = p.tracks[studio_.track()];
@@ -622,7 +658,7 @@ void SoundScreen::change(int row, int d, bool big) {
     return static_cast<uint8_t>(clampInt(v + d * (big ? large : small), lo, hi));
   };
   auto step16 = [&](uint16_t v) {
-    return static_cast<uint16_t>(clampInt(v + d * (big ? 4096 : 256), 0, 65535));
+    return static_cast<uint16_t>(clampInt(v + d * marker, 0, 65535));
   };
   switch (row) {
     case kPitch: s.pitch = static_cast<int8_t>(clampInt(s.pitch + d * (big ? 12 : 1), -24, 24)); break;
@@ -666,16 +702,30 @@ bool SoundScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   build(rows);
   if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
   const int side = sideOf(key);
-  if (side != 0 && selected_ != kSample) {
-    change(selected_, side, key.big);
+  if (side != 0 && selected_ != kSample && selected_ != kCrop) {
+    change(selected_, side, key);
     return true;
   }
   if (key.action == ui::Action::Enter) {
     if (selected_ == kSample) {
       app.setPage(kSamplesPage);
     } else if (selected_ == kReverse || selected_ == kGate) {
-      change(selected_, 1, false);
+      change(selected_, 1, ui::KeyAction{});
+    } else if (selected_ == kCrop) {
+      const Sound& s = studio_.project().tracks[studio_.track()].sound;
+      if (!studio_.sampleOf(studio_.track()).data) {
+        app.toast("No sample to crop");
+      } else if (s.start == 0 && s.end == 65535) {
+        app.toast("Move Start or End first");
+      } else {
+        app.confirm("Crop to a new sample?", this, kCrop);
+      }
     }
+    return true;
+  }
+  if (key.action == ui::Action::Char && key.pressed && editingMarker() && key.ch >= '0' &&
+      key.ch <= '9') {
+    jump(selected_, key.ch - '0');
     return true;
   }
   if (key.action == ui::Action::Char) {
@@ -708,6 +758,44 @@ void SoundScreen::onHide(ui::App&) {
   auditioning_ = false;
 }
 
+void SoundScreen::tick(uint32_t, ui::App& app) {
+  const char* notice = studio_.takeNotice();
+  if (notice[0]) app.toast(notice, 2000);
+}
+
+void SoundScreen::onConfirm(int id, ui::App& app) {
+  if (id != kCrop) return;
+  if (studio_.crop()) {
+    app.toast("Cropping");
+  } else {
+    app.toast(studio_.error()[0] ? studio_.error() : "Can't crop now", 2500);
+  }
+}
+
+namespace {
+
+// The loudest of a few dozen frames per column from `from` to `to`, scaled so the loudest
+// column fills the box: enough to see the shape, and cheap.
+void waveColumns(const SampleRef& sample, uint32_t from, uint32_t to, uint8_t* out, int columns) {
+  int peak = 1;
+  const uint64_t span = to - from;
+  for (int c = 0; c < columns; ++c) {
+    const uint32_t a = from + static_cast<uint32_t>(span * c / columns);
+    uint32_t b = from + static_cast<uint32_t>(span * (c + 1) / columns);
+    if (b <= a) b = a + 1;
+    const uint32_t stride = std::max<uint32_t>(1, (b - a) / 48);
+    int loud = 0;
+    for (uint32_t f = a; f < b && f < sample.frames; f += stride) {
+      loud = std::max(loud, std::abs(static_cast<int>(sample.data[f])));
+    }
+    out[c] = static_cast<uint8_t>(std::min(255, loud >> 7));
+    peak = std::max(peak, static_cast<int>(out[c]));
+  }
+  for (int c = 0; c < columns; ++c) out[c] = static_cast<uint8_t>(out[c] * 255 / peak);
+}
+
+}  // namespace
+
 void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
   canvas.fillRect(r, ui::kBlack);
   const SampleRef sample = studio_.sampleOf(studio_.track());
@@ -718,41 +806,81 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
                 ui::kLine, Font::Small, Align::Center);
     return;
   }
-  const int columns = std::min(r.w, static_cast<int>(sizeof(wave_)));
-  if (sample.data != waveOf_ || sample.frames != waveFrames_) {
-    // The loudest of a few dozen frames per column: enough to see the shape, and cheap.
-    waveOf_ = sample.data;
-    waveFrames_ = sample.frames;
-    int peak = 1;
-    for (int c = 0; c < columns; ++c) {
-      const uint32_t from = static_cast<uint32_t>(static_cast<uint64_t>(sample.frames) * c / columns);
-      const uint32_t to = static_cast<uint32_t>(static_cast<uint64_t>(sample.frames) * (c + 1) / columns);
-      const uint32_t stride = std::max<uint32_t>(1, (to - from) / 48);
-      int loud = 0;
-      for (uint32_t f = from; f < to; f += stride) loud = std::max(loud, std::abs(static_cast<int>(sample.data[f])));
-      wave_[c] = static_cast<uint8_t>(std::min(255, loud >> 7));
-      peak = std::max(peak, static_cast<int>(wave_[c]));
-    }
-    // Scaled up to the box, so a quiet sample can still be seen.
-    for (int c = 0; c < columns; ++c) wave_[c] = static_cast<uint8_t>(wave_[c] * 255 / peak);
-  }
   const Sound& s = studio_.project().tracks[studio_.track()].sound;
-  const int startX = r.x + static_cast<int>(static_cast<int64_t>(s.start) * columns / 65536);
-  const int endX = r.x + static_cast<int>(static_cast<int64_t>(s.end) * columns / 65536);
+  const int columns = std::min(r.w, static_cast<int>(sizeof(wave_)));
+  const uint64_t frames = sample.frames;
+  const uint32_t startF = static_cast<uint32_t>(frames * s.start / 65536);
+  const uint32_t endF = static_cast<uint32_t>(frames * s.end / 65536);
+  const uint32_t loopF = startF + static_cast<uint32_t>(static_cast<uint64_t>(endF - startF) *
+                                                        s.loop / 65536);
+
+  // Moving a marker: a sixteenth of the sample around it, or a sixteenth of a second,
+  // whichever is more, so where it lands can be seen, even on a short drum hit.
+  uint32_t from = 0;
+  uint32_t to = sample.frames;
+  uint32_t marker = 0;
+  const bool zoom = editingMarker();
+  if (zoom) {
+    marker = selected_ == kStart ? startF : (selected_ == kEnd ? endF : loopF);
+    const uint32_t window = std::max<uint32_t>(sample.frames / 16, sample.rate / 16);
+    if (window < sample.frames) {
+      from = marker > window / 2 ? marker - window / 2 : 0;
+      if (from + window > sample.frames) from = sample.frames - window;
+      to = from + window;
+    }
+  }
+  uint8_t zoomed[sizeof(wave_)];
+  const uint8_t* wave = wave_;
+  if (from == 0 && to == sample.frames) {
+    if (sample.data != waveOf_ || sample.frames != waveFrames_) {
+      waveOf_ = sample.data;
+      waveFrames_ = sample.frames;
+      waveColumns(sample, 0, sample.frames, wave_, columns);
+    }
+  } else {
+    waveColumns(sample, from, to, zoomed, columns);
+    wave = zoomed;
+  }
+  // Frame to x, or -1 off the box.
+  const uint64_t span = to - from;
+  auto xOf = [&](uint32_t f) {
+    if (f < from || f > to) return -1;
+    return r.x + static_cast<int>(std::min<uint64_t>(columns - 1, (f - from) * columns / span));
+  };
   const int mid = r.y + r.h / 2;
   for (int c = 0; c < columns; ++c) {
-    const int x = r.x + c;
-    const int h = wave_[c] * (r.h / 2 - 1) / 255;
-    const bool inside = x >= startX && x <= endX;
-    canvas.vline(x, mid - h, 2 * h + 1, inside ? ui::kInfo : ui::kInfoDim);
+    const uint32_t f = from + static_cast<uint32_t>(span * c / columns);
+    const int h = wave[c] * (r.h / 2 - 1) / 255;
+    const bool inside = f >= startF && f <= endF;
+    canvas.vline(r.x + c, mid - h, 2 * h + 1, inside ? ui::kInfo : ui::kInfoDim);
   }
-  canvas.vline(startX, r.y, r.h, ui::kAccent);
-  canvas.vline(std::min(endX, r.right() - 1), r.y, r.h, ui::kAccent);
+  const int startX = xOf(startF);
+  const int endX = xOf(endF);
+  if (startX >= 0) canvas.vline(startX, r.y, r.h, ui::kAccent);
+  if (endX >= 0) canvas.vline(endX, r.y, r.h, ui::kAccent);
   if (s.loopMode != LoopMode::Off) {
-    const int loopX = startX + static_cast<int>(static_cast<int64_t>(s.loop) * (endX - startX) / 65536);
-    for (int y = r.y; y < r.bottom(); y += 3) canvas.pixel(loopX, y, ui::kWarn);
+    const int loopX = xOf(loopF);
+    if (loopX >= 0) {
+      for (int y = r.y; y < r.bottom(); y += 3) canvas.pixel(loopX, y, ui::kWarn);
+    }
   }
   if (s.reverse) canvas.text(r.x + 2, r.y + 1, "<", ui::kWarn);
+  if (zoom) {
+    // Where the marker is, in seconds, and how far in it's zoomed.
+    char text[24];
+    const uint32_t ms = static_cast<uint32_t>(static_cast<uint64_t>(marker) * 1000 / sample.rate);
+    std::snprintf(text, sizeof(text), "%lu.%03lus", static_cast<unsigned long>(ms / 1000),
+                  static_cast<unsigned long>(ms % 1000));
+    const int w = Canvas::textWidth(text, Font::Small);
+    canvas.fillRect(r.right() - w - 3, r.y, w + 3, 9, ui::kBlack);
+    canvas.text(r.right() - w - 1, r.y + 1, text, ui::kAccent);
+    if (sample.frames / std::max<uint32_t>(1, to - from) >= 2) {
+      std::snprintf(text, sizeof(text), "x%lu",
+                    static_cast<unsigned long>(sample.frames / std::max<uint32_t>(1, to - from)));
+      canvas.fillRect(r.x, r.bottom() - 9, Canvas::textWidth(text, Font::Small) + 3, 9, ui::kBlack);
+      canvas.text(r.x + 1, r.bottom() - 8, text, ui::kTextDim);
+    }
+  }
 }
 
 void SoundScreen::draw(Canvas& canvas, const ui::Rect& body, ui::App& app) {

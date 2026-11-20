@@ -365,3 +365,82 @@ TEST(sistra_record_mic_gain_reaches_the_codec) {
   rig->keys("fn+5 down dec dec");
   CHECK_EQ(rig->fake->micGain, 18);
 }
+
+// ---- Trimming and cropping ----
+
+TEST(sistra_sound_trim_keys_move_by_time_and_jump) {
+  auto rig = demoRig();
+  rig->keys("fn+3 down down down");  // Start, on track 1's kick
+  const sistra::SampleRef kick = rig->studio.sampleOf(0);
+  CHECK(kick.data != nullptr);
+  rig->keys("=");
+  // 5ms of the sample.
+  const int fine = static_cast<int>(static_cast<uint64_t>(kick.rate) * 5 / 1000 * 65536 /
+                                    kick.frames);
+  CHECK(std::abs(rig->fake->project().tracks[0].sound.start - fine) <= 1);
+  rig->keys("5");
+  CHECK_EQ(rig->fake->project().tracks[0].sound.start, 5 * 65536 / 10);
+  rig->keys("binc");  // Shift: 1/64
+  CHECK_EQ(rig->fake->project().tracks[0].sound.start, 5 * 65536 / 10 + 1024);
+  ui::RawKey fnInc;
+  fnInc.key = '=';
+  fnInc.fn = true;
+  rig->app.handleKey(fnInc);  // Fn: 1/8
+  CHECK_EQ(rig->fake->project().tracks[0].sound.start, 5 * 65536 / 10 + 1024 + 8192);
+  // End can't go before Start.
+  rig->keys("down 0");
+  CHECK(rig->fake->project().tracks[0].sound.end > rig->fake->project().tracks[0].sound.start);
+}
+
+TEST(sistra_crop_names) {
+  std::map<std::string, bool> taken;
+  auto exists = [](const char* p, void* m) {
+    return static_cast<std::map<std::string, bool>*>(m)->count(p) > 0;
+  };
+  char out[sistra::kPathLength];
+  CHECK(sistra::cropPath("drums/kick deep.wav", out, sizeof(out), exists, &taken));
+  CHECK(std::strcmp(out, "drums/kick deep crop.wav") == 0);
+  taken["drums/kick deep crop.wav"] = true;
+  CHECK(sistra::cropPath("drums/kick deep.wav", out, sizeof(out), exists, &taken));
+  CHECK(std::strcmp(out, "drums/kick deep crop 2.wav") == 0);
+  // A copy of a copy is named from the original.
+  CHECK(sistra::cropPath("drums/kick deep crop.wav", out, sizeof(out), exists, &taken));
+  CHECK(std::strcmp(out, "drums/kick deep crop 2.wav") == 0);
+  // Too long for a project.
+  std::string longName(60, 'x');
+  CHECK(!sistra::cropPath((longName + ".wav").c_str(), out, sizeof(out), exists, &taken));
+}
+
+TEST(sistra_crop_makes_a_new_sample_and_puts_it_on_the_track) {
+  auto rig = demoRig();
+  const sistra::SampleRef before = rig->studio.sampleOf(0);
+  rig->keys("fn+3 down down down 2 down 6 down enter");  // Start 20%, End 60%, Crop
+  CHECK(rig->app.stackDepth() > 0);  // the confirm
+  rig->keys("right enter");          // Yes
+  CHECK_EQ(rig->fake->crops, 1);
+  rig->tick();
+  const sistra::Project& p = rig->fake->project();
+  const sistra::Sound& s = p.tracks[0].sound;
+  CHECK(std::strcmp(p.samples[s.sample].path, "drums/kick deep crop.wav") == 0);
+  CHECK_EQ(s.start, 0);
+  CHECK_EQ(s.end, 65535);
+  CHECK(rig->fake->files.count("drums/kick deep crop.wav") == 1);
+  const sistra::SampleRef after = rig->studio.sampleOf(0);
+  CHECK(after.data != nullptr);
+  const uint32_t want = static_cast<uint32_t>(static_cast<uint64_t>(before.frames) * 6 / 10) -
+                        static_cast<uint32_t>(static_cast<uint64_t>(before.frames) * 2 / 10);
+  CHECK(std::abs(static_cast<int>(after.frames) - static_cast<int>(want)) <= 2);
+  // The same sound as the middle of the original.
+  CHECK_EQ(after.data[100], before.data[before.frames * 2 / 10 + 100]);
+  // The uncropped kick isn't the project's any more.
+  for (const sistra::SampleSlot& slot : p.samples) {
+    CHECK(std::strcmp(slot.path, "drums/kick deep.wav") != 0);
+  }
+}
+
+TEST(sistra_crop_needs_a_trim_first) {
+  auto rig = demoRig();
+  rig->keys("fn+3 down down down down down enter");  // Crop, with Start and End untouched
+  CHECK_EQ(rig->fake->crops, 0);
+  CHECK_EQ(rig->app.stackDepth(), 0);
+}

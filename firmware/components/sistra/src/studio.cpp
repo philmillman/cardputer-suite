@@ -38,6 +38,7 @@ void Studio::tick(uint32_t nowMs) {
   if (job.state == JobState::Done) {
     if (!resolveAfterJob_) {
       resolveAfterJob_ = true;
+      if (cropTrack_ >= 0) finishCrop(job);
       resolveSamples();
       if (loadingSlots_) {
         loadingSlots_ = false;
@@ -296,6 +297,81 @@ float Studio::loadProgress() const {
   return backend_.job().progress;
 }
 
+bool Studio::crop() {
+  error_[0] = '\0';
+  const Project& p = project();
+  const Sound& s = p.tracks[track_].sound;
+  if (s.sample >= kProjectSamples || !p.samples[s.sample].used()) {
+    std::snprintf(error_, sizeof(error_), "No sample to crop");
+    return false;
+  }
+  const SampleRef sample = sampleOf(track_);
+  if (!sample.data) {
+    std::snprintf(error_, sizeof(error_), "Not loaded yet");
+    return false;
+  }
+  const uint64_t frames = sample.frames;
+  const uint32_t from = static_cast<uint32_t>(frames * s.start / 65536);
+  uint32_t to = static_cast<uint32_t>(frames * s.end / 65536);
+  if (s.end == 65535) to = sample.frames;
+  if (to <= from + 64) {
+    std::snprintf(error_, sizeof(error_), "Too short to crop");
+    return false;
+  }
+  uint32_t keep[kProjectSamples];
+  int kept = 0;
+  for (const SampleSlot& slot : p.samples) {
+    if (slot.used()) keep[kept++] = hashText(slot.path);
+  }
+  const SampleSlot& slot = p.samples[s.sample];
+  if (!backend_.startCrop(slot.path, slot.rate, from, to, keep, kept)) {
+    std::snprintf(error_, sizeof(error_), backend_.sdReady() ? "Still loading" : "No SD card");
+    return false;
+  }
+  cropTrack_ = track_;
+  cropRate_ = slot.rate;
+  // Its "done" is new, even if the last job was left done.
+  resolveAfterJob_ = false;
+  return true;
+}
+
+void Studio::finishCrop(const JobStatus& job) {
+  const int track = cropTrack_;
+  cropTrack_ = -1;
+  backend_.clearJob();
+  if (job.result != ImportResult::Ok && job.result != ImportResult::AlreadyThere) {
+    std::snprintf(notice_, sizeof(notice_), "Can't crop: %s", importResultText(job.result));
+    return;
+  }
+  {
+    Edit e(*this);
+    Project& p = e.project();
+    Sound& s = p.tracks[track].sound;
+    const int slot = p.slotFor(job.label, cropRate_);
+    if (slot < 0) {
+      std::snprintf(notice_, sizeof(notice_), "A project holds 32 samples");
+      return;
+    }
+    s.sample = static_cast<uint8_t>(slot);
+    s.start = 0;
+    s.end = 65535;
+    s.loop = 0;
+    // The uncut one goes from the project if nothing else plays it, and from the pool when
+    // the space is next needed.
+    p.dropUnusedSlots();
+  }
+  const char* leaf = std::strrchr(job.label, '/');
+  char name[28];
+  displayName(leaf ? leaf + 1 : job.label, name, sizeof(name));
+  std::snprintf(notice_, sizeof(notice_), "Cropped: %s", name);
+}
+
+const char* Studio::takeNotice() {
+  std::snprintf(noticeOut_, sizeof(noticeOut_), "%s", notice_);
+  notice_[0] = '\0';
+  return noticeOut_;
+}
+
 // ---- Files ----
 
 bool Studio::saveTo(const char* name) {
@@ -351,7 +427,10 @@ bool Studio::loadFrom(const char* name, bool working) {
   backend_.unlock();
   resolveSamples();
   // Whatever's missing from the pool comes in from the card.
-  if (backend_.startLoadSlots(backend_.project().samples, kProjectSamples)) loadingSlots_ = true;
+  if (backend_.startLoadSlots(backend_.project().samples, kProjectSamples)) {
+    loadingSlots_ = true;
+    resolveAfterJob_ = false;
+  }
   if (!working) saveTo("");
   dirty_ = false;
   return true;

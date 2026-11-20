@@ -72,6 +72,10 @@ class StepsScreen : public ui::Screen {
 
 // How the selected track sounds: its sample drawn with its start, end and loop, and
 // every setting in a list. `a` plays it; Enter on the sample row opens Samples.
+//
+// On Start, End and Loop from, - and = move 5ms, with Shift 1/64 of the sample and with Fn
+// 1/8; 0 to 9 jump to 0% to 90%. The waveform zooms in around the marker being moved.
+// Crop writes just the part between Start and End to a new sample and puts it on the track.
 class SoundScreen : public ui::Screen {
  public:
   explicit SoundScreen(Studio& studio) : studio_(studio) {}
@@ -79,16 +83,25 @@ class SoundScreen : public ui::Screen {
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
   void onHide(ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
 
   enum Row {
-    kSample, kPitch, kFine, kStart, kEnd, kLoop, kLoopStart, kReverse, kGate, kAttack, kDecay,
+    kSample, kPitch, kFine, kStart, kEnd, kCrop, kLoop, kLoopStart, kReverse, kGate, kAttack, kDecay,
     kSustain, kRelease, kFilter, kCutoff, kResonance, kLevel, kDelay, kReverb, kChoke, kVoices,
     kNote, kRowCount,
   };
 
  private:
   void build(ui::ListRow* rows);
-  void change(int row, int direction, bool big);
+  void change(int row, int direction, const ui::KeyAction& key);
+  // Start, End or Loop from straight to `tenths` of the way.
+  void jump(int row, int tenths);
+  // How far one press moves a marker, in 1/65536 of the sample.
+  int markerStep(const ui::KeyAction& key) const;
+  bool editingMarker() const {
+    return selected_ == kStart || selected_ == kEnd || selected_ == kLoopStart;
+  }
   void drawWave(ui::Canvas& canvas, const ui::Rect& r);
 
   Studio& studio_;

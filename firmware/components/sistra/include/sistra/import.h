@@ -30,4 +30,11 @@ class Importer {
   WavConverter converter_;
 };
 
+// The name for a cropped copy of `path` (under kSamplesFolder), beside it: "drums/kick.wav"
+// gives "drums/kick crop.wav", then "kick crop 2.wav" and on while `exists` says those are
+// taken. A copy of a copy is named from the original. False when there's no free name, or
+// it would be too long for a project.
+bool cropPath(const char* path, char* out, int size, bool (*exists)(const char* path, void* context),
+              void* context);
+
 }  // namespace sistra

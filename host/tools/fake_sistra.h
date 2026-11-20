@@ -139,6 +139,42 @@ class FakeSistra : public sistra::Backend {
     job_.progress = holdJobs ? 0.3f : 1.0f;
     return true;
   }
+  bool startCrop(const char* path, uint16_t rate, uint32_t from, uint32_t to,
+                 const uint32_t* keep, int keepCount) override {
+    (void)keep;
+    (void)keepCount;
+    if (job_.state == sistra::JobState::Running) return false;
+    ++crops;
+    job_ = sistra::JobStatus{};
+    job_.state = sistra::JobState::Done;
+    const int index = pool_.findPath(sistra::hashText(path), rate);
+    char name[sistra::kPathLength];
+    auto exists = [](const char* p, void* self) {
+      return static_cast<FakeSistra*>(self)->files.count(p) > 0;
+    };
+    if (index < 0 || to > pool_.entry(index).frames ||
+        !sistra::cropPath(path, name, sizeof(name), exists, this)) {
+      job_.result = sistra::ImportResult::BadFile;
+      return true;
+    }
+    const uint32_t frames = to - from;
+    std::vector<uint8_t> w(sistra::kWavHeaderBytes + frames * 2);
+    sistra::writeWavHeader(w.data(), rate, frames);
+    std::memcpy(w.data() + sistra::kWavHeaderBytes, pool_.frames(index) + from, frames * 2);
+    addFile(name, w);
+    MemorySource src(w);
+    sistra::PoolEntry entry;
+    entry.pathHash = sistra::hashText(name);
+    entry.fileSize = static_cast<uint32_t>(w.size());
+    entry.fileTime = times[name];
+    std::snprintf(entry.name, sizeof(entry.name), "%s", name);
+    static sistra::Importer importer;
+    job_.result = importer.run(src, pool_, entry, rate, nullptr, nullptr, nullptr, nullptr,
+                               &job_.poolIndex);
+    pool_.commit();
+    std::snprintf(job_.label, sizeof(job_.label), "%s", name);
+    return true;
+  }
   sistra::JobStatus job() const override { return job_; }
   void clearJob() override {
     if (job_.state == sistra::JobState::Done) job_ = sistra::JobStatus{};
@@ -272,6 +308,7 @@ class FakeSistra : public sistra::Backend {
   std::vector<sistra::PlayerCommand> commands;
   int lockDepth = 0;
   int slotLoads = 0;
+  int crops = 0;
   int writes = 0;
   bool mic = true;
   bool recording = false;

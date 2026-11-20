@@ -81,6 +81,12 @@ class Studio : public SampleTarget {
   SampleRef sampleOf(int track) const;
   // Loading the project's samples into the pool, or -1 when nothing's loading.
   float loadProgress() const;
+  // Crops the selected track's sample to its Start and End: a new WAV on the card, loaded
+  // and put on the track, with Start and End reset. False, with error(), if it can't start.
+  bool crop();
+  bool cropping() const { return cropTrack_ >= 0; }
+  // Something to tell the user once a job finishes, or "". Clears it.
+  const char* takeNotice();
 
   // ---- Files ----
   bool save(const char* name);
@@ -105,6 +111,11 @@ class Studio : public SampleTarget {
   bool resolveAfterJob_ = false;
   char name_[kProjectNameLength] = "";
   char error_[40] = "";
+  char notice_[40] = "";
+  char noticeOut_[40] = "";
+  int cropTrack_ = -1;
+  uint16_t cropRate_ = kSampleRate;
+  void finishCrop(const JobStatus& job);
   seq::TapTempo tap_;
 };
 

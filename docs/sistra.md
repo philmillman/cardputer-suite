@@ -155,6 +155,19 @@ file is gone from the card still plays if the pool has it.
   Echoes go into the reverb too.
 - **The mix** is soft-clipped above -2.5dB, so a pile-up of hits rounds off.
 
+### Trimming and cropping
+
+Start, End and the loop's start are kept as 1/65536 of the sample, so trims are fine
+enough on a minute-long sample. On the Sound page, `-` and `=` move them 5ms, Shift 1/64
+of the sample and Fn 1/8; the digits jump to tenths. While one is picked, the waveform
+zooms in around its marker, to a 16th of the sample or a 16th of a second, whichever is
+more.
+
+Crop writes the trimmed part from the pool to a new WAV beside the original, at the
+pool's rate, named `name crop.wav` (then `crop 2` and on), and loads it like any sample.
+The worker reads the pool through a RAM buffer, since the SD card's DMA can't read mapped
+flash. The original file is never changed.
+
 ## The sequencer
 
 `components/sistra/src/project.cpp`, `player.cpp`:

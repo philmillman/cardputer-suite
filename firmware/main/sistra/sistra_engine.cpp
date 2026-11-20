@@ -65,7 +65,7 @@ bool gSdReady = false;
 // ---- The worker ----
 
 struct Job {
-  enum Type : uint8_t { Import, Slots, Record };
+  enum Type : uint8_t { Import, Slots, Record, Crop };
   Type type = Import;
   // One file, for Import.
   char path[sistra::kPathLength];
@@ -75,6 +75,9 @@ struct Job {
   // Samples to leave in the pool: the project's.
   uint32_t keep[sistra::kProjectSamples];
   int keepCount = 0;
+  // The frames to keep, for Crop, of the sample at `path` and `rate`.
+  uint32_t from = 0;
+  uint32_t to = 0;
   // Every slot of a project, for Slots.
   sistra::SampleSlot slots[sistra::kProjectSamples];
 };
@@ -233,6 +236,9 @@ void runSlots(const Job& job) {
   setJob(status);
 }
 
+// Frames on their way to the SD card, for the worker's jobs: one at a time, so one buffer.
+int16_t gCopyBuffer[2048];
+
 // Empties the capture into a new WAV until the recording stops.
 void runRecord(const Job& job) {
   sistra::JobStatus status;
@@ -245,7 +251,7 @@ void runRecord(const Job& job) {
   uint8_t header[sistra::kWavHeaderBytes];
   sistra::writeWavHeader(header, sistra::kSampleRate, 0);
   bool ok = f && std::fwrite(header, 1, sizeof(header), f) == sizeof(header);
-  static int16_t buffer[2048];
+  int16_t* const buffer = gCopyBuffer;
   uint32_t written = 0;
   for (;;) {
     const int n = gCapture.read(buffer, 2048);
@@ -280,6 +286,93 @@ void runRecord(const Job& job) {
            gCapture.overflowed() ? ", some lost" : "");
 }
 
+bool sampleExists(const char* path, void*) {
+  uint32_t size = 0;
+  uint32_t time = 0;
+  return statSample(path, size, time);
+}
+
+// Writes part of a pool sample to a new WAV beside its file, then loads that.
+void runCrop(const Job& job) {
+  sistra::JobStatus status;
+  status.state = sistra::JobState::Running;
+  std::snprintf(status.label, sizeof(status.label), "Cropping");
+  setJob(status);
+  auto fail = [&](sistra::ImportResult why) {
+    status.state = sistra::JobState::Done;
+    status.result = why;
+    setJob(status);
+  };
+  const int index = gPool.findPath(sistra::hashText(job.path), job.rate);
+  if (index < 0 || job.to > gPool.entry(index).frames || job.to <= job.from) {
+    fail(sistra::ImportResult::BadFile);
+    return;
+  }
+  char path[sistra::kPathLength];
+  if (!sistra::cropPath(job.path, path, sizeof(path), sampleExists, nullptr)) {
+    fail(sistra::ImportResult::BadFile);
+    return;
+  }
+  char full[sistra::kPathLength + 16];
+  samplePath(path, full, sizeof(full));
+  FILE* f = std::fopen(full, "wb");
+  if (!f) {
+    fail(sistra::ImportResult::FlashError);
+    return;
+  }
+  const uint32_t frames = job.to - job.from;
+  uint8_t header[sistra::kWavHeaderBytes];
+  sistra::writeWavHeader(header, job.rate, frames);
+  bool ok = std::fwrite(header, 1, sizeof(header), f) == sizeof(header);
+  // Through RAM: the pool is mapped flash, which the SD card's DMA can't read.
+  int16_t* const buffer = gCopyBuffer;
+  const int16_t* source = gPool.frames(index) + job.from;
+  for (uint32_t done = 0; ok && done < frames;) {
+    const uint32_t n = std::min<uint32_t>(2048, frames - done);
+    std::memcpy(buffer, source + done, n * 2);
+    ok = std::fwrite(buffer, 2, n, f) == n;
+    done += n;
+    status.progress = 0.5f * static_cast<float>(done) / static_cast<float>(frames);
+    setJob(status);
+  }
+  if (std::fclose(f) != 0) ok = false;
+  if (!ok) {
+    std::remove(full);
+    fail(sistra::ImportResult::FlashError);
+    return;
+  }
+  // Now into the pool, as any sample from the card.
+  uint32_t size = 0;
+  uint32_t time = 0;
+  statSample(path, size, time);
+  static SdFile file;
+  if (!file.open(full)) {
+    fail(sistra::ImportResult::BadFile);
+    return;
+  }
+  sistra::PoolEntry entry;
+  entry.pathHash = sistra::hashText(path);
+  entry.fileSize = size;
+  entry.fileTime = time;
+  const char* leaf = std::strrchr(path, '/');
+  std::snprintf(entry.name, sizeof(entry.name), "%s", leaf ? leaf + 1 : path);
+  Keep keep{job.keep, job.keepCount};
+  pauseAudio();
+  int added = -1;
+  const sistra::ImportResult result =
+      gImporter.run(file, gPool, entry, job.rate, kept, &keep, nullptr, nullptr, &added);
+  gPool.commit();
+  resumeAudio();
+  file.close();
+  status.state = sistra::JobState::Done;
+  status.result = result;
+  status.poolIndex = added;
+  status.progress = 1.0f;
+  std::snprintf(status.label, sizeof(status.label), "%s", path);
+  setJob(status);
+  ESP_LOGI(kTag, "cropped %s to %s: %s", job.path, path, sistra::importResultText(result));
+}
+
 void workerTask(void*) {
   for (;;) {
     if (xQueueReceive(gJobs, &gWorkerJob, portMAX_DELAY) != pdTRUE) continue;
@@ -287,6 +380,8 @@ void workerTask(void*) {
       runSlots(gWorkerJob);
     } else if (gWorkerJob.type == Job::Record) {
       runRecord(gWorkerJob);
+    } else if (gWorkerJob.type == Job::Crop) {
+      runCrop(gWorkerJob);
     } else {
       runImport(gWorkerJob);
     }
@@ -386,6 +481,20 @@ class FirmwareBackend : public sistra::Backend {
     job = Job{};
     job.type = Job::Slots;
     for (int i = 0; i < count && i < sistra::kProjectSamples; ++i) job.slots[i] = slots[i];
+    return queueJob(job);
+  }
+  bool startCrop(const char* path, uint16_t rate, uint32_t from, uint32_t to,
+                 const uint32_t* keep, int keepCount) override {
+    if (!gJobs || !gSdReady || readJob().state == sistra::JobState::Running) return false;
+    static Job job;
+    job = Job{};
+    job.type = Job::Crop;
+    std::snprintf(job.path, sizeof(job.path), "%s", path);
+    job.rate = rate;
+    job.from = from;
+    job.to = to;
+    job.keepCount = keep ? std::min(keepCount, sistra::kProjectSamples) : 0;
+    for (int i = 0; i < job.keepCount; ++i) job.keep[i] = keep[i];
     return queueJob(job);
   }
   sistra::JobStatus job() const override { return readJob(); }

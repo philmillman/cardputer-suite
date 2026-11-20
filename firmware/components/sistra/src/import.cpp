@@ -1,5 +1,11 @@
 #include "sistra/import.h"
 
+#include "sistra/audio.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
 namespace sistra {
 
 const char* importResultText(ImportResult result) {
@@ -72,6 +78,41 @@ ImportResult Importer::run(ByteSource& file, Pool& pool, const PoolEntry& entry,
   if (index) *index = added;
   if (progress) progress(1.0f, progressContext);
   return ImportResult::Ok;
+}
+
+bool cropPath(const char* path, char* out, int size, bool (*exists)(const char*, void*),
+              void* context) {
+  char base[kPathLength];
+  std::snprintf(base, sizeof(base), "%s", path);
+  // Without ".wav", and without " crop" or " crop N" from an earlier crop.
+  const size_t len = std::strlen(base);
+  if (len > 4 && base[len - 4] == '.') base[len - 4] = '\0';
+  char* tail = std::strstr(base, " crop");
+  while (tail) {
+    char* after = tail + 5;
+    while (*after == ' ' || (*after >= '0' && *after <= '9')) ++after;
+    if (*after == '\0') {
+      *tail = '\0';
+      break;
+    }
+    tail = std::strstr(tail + 1, " crop");
+  }
+  for (int n = 1; n < 100; ++n) {
+    char name[kPathLength + 16];
+    if (n == 1) {
+      std::snprintf(name, sizeof(name), "%s crop.wav", base);
+    } else {
+      std::snprintf(name, sizeof(name), "%s crop %d.wav", base, n);
+    }
+    if (static_cast<int>(std::strlen(name)) >= kPathLength || static_cast<int>(std::strlen(name)) >= size) {
+      return false;
+    }
+    if (!exists(name, context)) {
+      std::snprintf(out, static_cast<size_t>(size), "%s", name);
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace sistra

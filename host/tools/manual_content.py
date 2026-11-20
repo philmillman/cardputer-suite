@@ -971,6 +971,7 @@ def sistra():
         ["Sample", "The track's sample"],
         ["Pitch, Fine", "In semitones and cents"],
         ["Start, End", "The part of the sample that plays. Trimming here leaves the file alone"],
+        ["Crop to Start-End", "Makes the trim a new sample: see below"],
         ["Loop", "Off, Forward, or Ping-pong. A looping sound plays while held"],
         ["Loop from", "Where the loop starts, between Start and End"],
         ["Direction", "Forwards or backwards"],
@@ -987,6 +988,23 @@ def sistra():
     ], [100, W - 100])
     s += screens([("sistra_sound", "A kick, as it came"),
                   ("sistra_sound_filter", "Further down: the filter and sends")])
+    s += h2("Trimming and cropping")
+    s += screens([("sistra_sound_trim", "Moving Start: zoomed in seven times, at 0.065s"),
+                  ("sistra_sound_crop", "Crop asks first")])
+    s += table([
+        ["Key", "On Start, End and Loop from"],
+        ["<k>-  =</k>", "5 milliseconds"],
+        ["<k>Shift</k> with <k>-  =</k>", "1/64 of the sample"],
+        ["<k>Fn</k> with <k>-  =</k>", "1/8 of the sample"],
+        ["<k>0</k> to <k>9</k>", "Straight to 0%, 10% ... 90%"],
+    ], [100, W - 100])
+    s += [P("While one of them is picked, the sample zooms in around its marker, with the "
+            "marker's time in the corner, so a drum hit can be trimmed to the sample.")]
+    s += [P("<m>Crop to Start-End</m> makes the trim permanent without touching your file. It "
+            "writes the part between Start and End to a new WAV beside the original, named "
+            "like <m>kick deep crop.wav</m>, loads it, puts it on the track and resets Start, "
+            "End and the loop. The uncut sample leaves the project if no other track or lock "
+            "plays it, and the pool when the space is next needed.")]
 
     # ---- Samples
     s += chapter("SAMP", "Samples",
