@@ -136,8 +136,16 @@ main {
 .cover h1 .name { display: block; font-size: 24px; color: var(--text); }
 .tagline { color: var(--dim); margin: 0 0 16px; }
 
-.lines { display: grid; gap: 4px; margin: 0 auto 16px; max-width: 520px; }
-.lines div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* Labels and values each as wide as the longest, centred together, so a value only wraps
+   when the screen is too narrow for it. */
+.lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content);
+  justify-content: center;
+  gap: 4px 12px;
+  margin: 0 auto 16px;
+}
+.lines div { display: contents; }
 .lines dt { color: var(--accent); text-align: right; }
 .lines dd { margin: 0; color: var(--dim); text-align: left; }
 .version { color: var(--dim); font-size: 8px; }

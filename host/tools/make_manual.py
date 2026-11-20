@@ -176,7 +176,7 @@ BOOKS = [
          "SISTRA CARDPUTER", "sistra_splash_waiting", (0, 0, 960, 428),
          [("Steps", "16 tracks, locks on any step"),
           ("Samples", "from the SD card and the mic"),
-          ("Pool", "109s in flash, all at once")],
+          ("Memory", "109s of flash")],
          "User manual for Sistra Cardputer, firmware for the M5Stack Cardputer-ADV",
          content.sistra, SISTRA_COLORS),
 ]
