@@ -774,24 +774,28 @@ void SoundScreen::onConfirm(int id, ui::App& app) {
 
 namespace {
 
-// The loudest of a few dozen frames per column from `from` to `to`, scaled so the loudest
-// column fills the box: enough to see the shape, and cheap.
-void waveColumns(const SampleRef& sample, uint32_t from, uint32_t to, uint8_t* out, int columns) {
-  int peak = 1;
-  const uint64_t span = to - from;
+// The loudest of a few dozen frames per column from `from` to `to`, which can run past the
+// sample's ends: those columns are empty. In 1/128 of full scale. Returns the loudest.
+int waveColumns(const SampleRef& sample, int64_t from, int64_t to, uint8_t* out, int columns) {
+  int peak = 0;
+  const int64_t span = to - from;
   for (int c = 0; c < columns; ++c) {
-    const uint32_t a = from + static_cast<uint32_t>(span * c / columns);
-    uint32_t b = from + static_cast<uint32_t>(span * (c + 1) / columns);
+    int64_t a = from + span * c / columns;
+    int64_t b = from + span * (c + 1) / columns;
     if (b <= a) b = a + 1;
-    const uint32_t stride = std::max<uint32_t>(1, (b - a) / 48);
+    if (a < 0) a = 0;
+    if (b > static_cast<int64_t>(sample.frames)) b = sample.frames;
     int loud = 0;
-    for (uint32_t f = a; f < b && f < sample.frames; f += stride) {
-      loud = std::max(loud, std::abs(static_cast<int>(sample.data[f])));
+    if (a < b) {
+      const int64_t stride = std::max<int64_t>(1, (b - a) / 48);
+      for (int64_t f = a; f < b; f += stride) {
+        loud = std::max(loud, std::abs(static_cast<int>(sample.data[f])));
+      }
     }
     out[c] = static_cast<uint8_t>(std::min(255, loud >> 7));
     peak = std::max(peak, static_cast<int>(out[c]));
   }
-  for (int c = 0; c < columns; ++c) out[c] = static_cast<uint8_t>(out[c] * 255 / peak);
+  return peak;
 }
 
 }  // namespace
@@ -813,44 +817,44 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
   const uint32_t endF = static_cast<uint32_t>(frames * s.end / 65536);
   const uint32_t loopF = startF + static_cast<uint32_t>(static_cast<uint64_t>(endF - startF) *
                                                         s.loop / 65536);
+  // The whole sample, worked out again only when it changes. Its loudest column sets the
+  // height for every view, zoomed or not, so a quiet tail looks quiet.
+  if (sample.data != waveOf_ || sample.frames != waveFrames_) {
+    waveOf_ = sample.data;
+    waveFrames_ = sample.frames;
+    wavePeak_ = std::max(1, waveColumns(sample, 0, sample.frames, wave_, columns));
+  }
 
-  // Moving a marker: a sixteenth of the sample around it, or a sixteenth of a second,
-  // whichever is more, so where it lands can be seen, even on a short drum hit.
-  uint32_t from = 0;
-  uint32_t to = sample.frames;
+  // Moving a marker: it stays in the middle, with a sixteenth of the sample or a sixteenth
+  // of a second around it, whichever is more. Past the sample's ends is empty.
+  int64_t from = 0;
+  int64_t to = sample.frames;
   uint32_t marker = 0;
   const bool zoom = editingMarker();
-  if (zoom) {
-    marker = selected_ == kStart ? startF : (selected_ == kEnd ? endF : loopF);
-    const uint32_t window = std::max<uint32_t>(sample.frames / 16, sample.rate / 16);
-    if (window < sample.frames) {
-      from = marker > window / 2 ? marker - window / 2 : 0;
-      if (from + window > sample.frames) from = sample.frames - window;
-      to = from + window;
-    }
-  }
   uint8_t zoomed[sizeof(wave_)];
   const uint8_t* wave = wave_;
-  if (from == 0 && to == sample.frames) {
-    if (sample.data != waveOf_ || sample.frames != waveFrames_) {
-      waveOf_ = sample.data;
-      waveFrames_ = sample.frames;
-      waveColumns(sample, 0, sample.frames, wave_, columns);
+  if (zoom) {
+    marker = selected_ == kStart ? startF : (selected_ == kEnd ? endF : loopF);
+    const int64_t window = std::max<int64_t>(sample.frames / 16, sample.rate / 16);
+    if (window < static_cast<int64_t>(sample.frames)) {
+      from = static_cast<int64_t>(marker) - window / 2;
+      to = from + window;
+      waveColumns(sample, from, to, zoomed, columns);
+      wave = zoomed;
     }
-  } else {
-    waveColumns(sample, from, to, zoomed, columns);
-    wave = zoomed;
   }
+  const int64_t span = to - from;
   // Frame to x, or -1 off the box.
-  const uint64_t span = to - from;
   auto xOf = [&](uint32_t f) {
-    if (f < from || f > to) return -1;
-    return r.x + static_cast<int>(std::min<uint64_t>(columns - 1, (f - from) * columns / span));
+    const int64_t at = static_cast<int64_t>(f);
+    if (at < from || at > to) return -1;
+    return r.x + static_cast<int>(std::min<int64_t>(columns - 1, (at - from) * columns / span));
   };
   const int mid = r.y + r.h / 2;
   for (int c = 0; c < columns; ++c) {
-    const uint32_t f = from + static_cast<uint32_t>(span * c / columns);
-    const int h = wave[c] * (r.h / 2 - 1) / 255;
+    const int64_t f = from + span * c / columns;
+    if (f < 0 || f >= static_cast<int64_t>(sample.frames)) continue;
+    const int h = std::min(r.h / 2 - 1, wave[c] * (r.h / 2 - 1) / wavePeak_);
     const bool inside = f >= startF && f <= endF;
     canvas.vline(r.x + c, mid - h, 2 * h + 1, inside ? ui::kInfo : ui::kInfoDim);
   }
@@ -874,9 +878,9 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
     const int w = Canvas::textWidth(text, Font::Small);
     canvas.fillRect(r.right() - w - 3, r.y, w + 3, 9, ui::kBlack);
     canvas.text(r.right() - w - 1, r.y + 1, text, ui::kAccent);
-    if (sample.frames / std::max<uint32_t>(1, to - from) >= 2) {
-      std::snprintf(text, sizeof(text), "x%lu",
-                    static_cast<unsigned long>(sample.frames / std::max<uint32_t>(1, to - from)));
+    if (span > 0 && static_cast<int64_t>(sample.frames) / span >= 2) {
+      std::snprintf(text, sizeof(text), "x%ld",
+                    static_cast<long>(static_cast<int64_t>(sample.frames) / span));
       canvas.fillRect(r.x, r.bottom() - 9, Canvas::textWidth(text, Font::Small) + 3, 9, ui::kBlack);
       canvas.text(r.x + 1, r.bottom() - 8, text, ui::kTextDim);
     }

@@ -74,7 +74,8 @@ class StepsScreen : public ui::Screen {
 // every setting in a list. `a` plays it; Enter on the sample row opens Samples.
 //
 // On Start, End and Loop from, - and = move 5ms, with Shift 1/64 of the sample and with Fn
-// 1/8; 0 to 9 jump to 0% to 90%. The waveform zooms in around the marker being moved.
+// 1/8; 0 to 9 jump to 0% to 90%. The waveform zooms in around the marker being moved,
+// keeping it in the middle, at the same height scale as the whole sample.
 // Crop writes just the part between Start and End to a new sample and puts it on the track.
 class SoundScreen : public ui::Screen {
  public:
@@ -111,6 +112,7 @@ class SoundScreen : public ui::Screen {
   // The waveform, worked out again only when the sample changes.
   const int16_t* waveOf_ = nullptr;
   uint32_t waveFrames_ = 0;
+  int wavePeak_ = 1;
   uint8_t wave_[232] = {};
 };
 

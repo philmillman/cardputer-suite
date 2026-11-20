@@ -182,6 +182,8 @@ inline int renderPages(const std::string& outDir, const Save& save) {
       {"sistra_sound_filter", "fn+3 ] ] ] ] ] down down down down down down down down down down "
                               "down down down down down", nullptr},
       {"sistra_sound_trim", "fn+3 down down down 1 = = = =", nullptr},
+      {"sistra_sound_start", "fn+3 ] ] ] ] ] ] down down down", nullptr},
+      {"sistra_sound_end", "fn+3 ] ] ] ] ] ] down down down down", nullptr},
       {"sistra_sound_crop", "fn+3 down down down 1 down 7 down enter", nullptr},
       {"sistra_record", "fn+5", [](Rig& r) { r.fake->hum(3, 9000); }},
       {"sistra_record_waiting", "fn+5 down down = up up enter", nullptr},

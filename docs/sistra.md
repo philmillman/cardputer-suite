@@ -161,7 +161,8 @@ Start, End and the loop's start are kept as 1/65536 of the sample, so trims are 
 enough on a minute-long sample. On the Sound page, `-` and `=` move them 5ms, Shift 1/64
 of the sample and Fn 1/8; the digits jump to tenths. While one is picked, the waveform
 zooms in around its marker, to a 16th of the sample or a 16th of a second, whichever is
-more.
+more. The marker stays in the middle, and every view uses the whole sample's height
+scale, so Start and End look alike and a quiet tail looks quiet.
 
 Crop writes the trimmed part from the pool to a new WAV beside the original, at the
 pool's rate, named `name crop.wav` (then `crop 2` and on), and loads it like any sample.
