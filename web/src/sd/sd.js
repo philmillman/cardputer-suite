@@ -486,7 +486,7 @@ function samplesTotal() {
   $("samples-total").textContent =
     `${done.length === 1 ? "This one comes" : `These ${done.length} come`} to ${seconds(secs)}, ${share}% of the pool at ${rate / 1000}kHz ` +
     `(about ${Math.round(poolSeconds(rate))}s). The pool only holds the samples a project uses, ` +
-    `so the card can have far more.`;
+    `so the card can have far more. Load them with the Samples page at ${rate / 1000}k (q).`;
 }
 
 // Decodes one file, resampled by the browser to `rate`, and mixed to mono by averaging

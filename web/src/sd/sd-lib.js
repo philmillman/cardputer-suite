@@ -140,7 +140,7 @@ export const SAMPLES = {
   recordings: "rec",       // kRecordingsFolder: the board's own, never written here
   pathLength: 63,          // kPathLength (64) with its terminator
   maxSeconds: 60,          // kMaxSampleSeconds
-  rates: [32000, 16000],   // what the Samples page loads at
+  rates: [32000, 24000, 16000],  // kPoolRates: what the Samples page loads at
   poolBytes: 0x6b0000,     // the samples partition, partitions_sistra.csv
   poolReserved: 32 * 1024, // the two directories at its start
   sector: 4096,            // each sample starts on a sector
