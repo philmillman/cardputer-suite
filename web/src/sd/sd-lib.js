@@ -167,6 +167,23 @@ export function sampleFolder(text) {
   return parts.join("/");
 }
 
+// Sound files the page offers to convert, by extension. Hidden files (macOS's "._" ones)
+// are left out.
+export const SOUND_EXTENSIONS = ["wav", "wave", "aif", "aiff", "aifc", "flac", "mp3", "ogg", "oga", "opus", "m4a", "aac", "caf"];
+
+export function isSoundFile(name) {
+  const s = String(name);
+  if (s.startsWith(".")) return false;
+  const dot = s.lastIndexOf(".");
+  return dot > 0 && SOUND_EXTENSIONS.includes(s.slice(dot + 1).toLowerCase());
+}
+
+// The folder under /samples a file goes in: the folder typed on the page, then the folders
+// it was in under whatever was dropped or chosen ("" for a loose file).
+export function sampleSubfolder(target, sub) {
+  return sampleFolder([target, sub].filter(Boolean).join("/"));
+}
+
 // The WAV name for a source file: its name without the extension, ASCII-safe, short
 // enough that `folder/name.wav` fits a project's path. Empty when it can't fit at all.
 export function sampleFileName(sourceName, folder = "") {

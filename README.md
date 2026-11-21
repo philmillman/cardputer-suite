@@ -123,7 +123,7 @@ them from a card reader, in Chrome or Edge, writing straight to the card:
 
 - **Bay Mud:** the device charts and setups in this repo's `midi/`, and any other chart from
   [pencilresearch/midi](https://github.com/pencilresearch/midi), within the board's limits.
-- **Sistra Cardputer:** converts WAV, AIFF, FLAC, MP3, OGG or M4A to the 16-bit mono at 32kHz,
+- **Sistra Cardputer:** converts WAV, AIFF, FLAC, MP3, OGG or M4A files, or whole folders, to the 16-bit mono at 32kHz,
   24kHz or 16kHz its pool holds, with silence trimmed.
 - **Workshop Cardputer:** the catalogue, and the firmware of the cards you tick, checked
   against their hashes. `host/tools/fetch_cards.py` does the same from the command line.

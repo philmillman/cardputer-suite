@@ -132,7 +132,8 @@ up to 60 seconds long.
 | `/sistra/working.sis` | The working copy, saved three seconds after each change and opened at start-up |
 
 The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/)
-(`web/src/sd/`) converts sound files into `/samples` from a card reader. The browser
+(`web/src/sd/`) converts sound files, or whole folders of them in their own layout, into
+`/samples` from a card reader. The browser
 decodes them (WAV, AIFF, FLAC, MP3, OGG, M4A) and resamples them with its own sinc
 resampler to 32kHz, 24kHz or 16kHz; the page averages the channels to mono, as the board
 does, and writes 16-bit with triangular dither and the same 44-byte header as recordings.

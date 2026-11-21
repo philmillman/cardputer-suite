@@ -403,11 +403,22 @@ label.row { display: block; margin: 4px 0; }
   color: var(--dim);
   border: 2px dashed var(--line);
   background: var(--panel);
+}
+
+.drop.over { border-color: var(--accent); color: var(--text); }
+.drop input { display: none; }
+.drop-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+
+.pickbtn {
+  font-family: var(--pixel);
+  font-size: 16px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 8px 14px;
   cursor: pointer;
 }
 
-.drop.over, .drop:hover { border-color: var(--accent); color: var(--text); }
-.drop input { display: none; }
+.pickbtn:hover { color: var(--mint); border-color: var(--mint); }
 
 #samples-table td { word-break: break-word; }
 .m-state.good { color: var(--good); }

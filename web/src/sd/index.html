@@ -93,10 +93,21 @@
           <input id="samples-folder" type="text" placeholder="for example drums/909" autocomplete="off">
         </label>
 
-        <label id="drop" class="drop">
-          <input id="samples-files" type="file" multiple accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a">
-          <span>Drop sound files here, or click to choose them</span>
-        </label>
+        <div id="drop" class="drop">
+          <span>Drop sound files or folders here</span>
+          <span class="drop-buttons">
+            <label class="pickbtn">Choose files
+              <input id="samples-files" type="file" multiple accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a">
+            </label>
+            <label class="pickbtn">Choose a folder
+              <input id="samples-dir" type="file" webkitdirectory multiple>
+            </label>
+          </span>
+        </div>
+        <p class="hint">Folders keep their layout: drop a folder called kits with 909 inside
+          it, and its sounds go in /samples/kits/909, under the folder above if one's typed
+          there. Files that aren't sounds are left out.</p>
+        <p id="samples-skipped" class="hint" hidden></p>
         <div class="table" id="samples-table" hidden>
           <table>
             <thead><tr><th>File</th><th>On the card</th><th>Length</th><th></th></tr></thead>
