@@ -85,7 +85,7 @@ bool Pool::mount() {
     // Anything that doesn't fit the area is dropped rather than trusted.
     const bool fits = e.offset >= kDataStart && e.offset % PoolStorage::kSector == 0 &&
                       e.frames > 0 && e.offset + entryBytes(e) <= end &&
-                      (e.rate == 32000 || e.rate == 16000);
+                      isPoolRate(e.rate);
     if (!fits) {
       dirty_ = true;
       continue;

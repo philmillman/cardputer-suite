@@ -482,6 +482,18 @@ TEST(sistra_pool_import_converts_a_wav) {
                      nullptr, &index) == ImportResult::Ok);
   CHECK_EQ(pool.entry(index).rate, 16000);
   CHECK_EQ(pool.count(), 2);
+  // And at 24kHz, a third: three quarters of the 32kHz frames.
+  CHECK(importer.run(wav, pool, fileEntry("tone.wav"), 24000, noneInUse, nullptr, nullptr,
+                     nullptr, &index) == ImportResult::Ok);
+  CHECK_EQ(pool.entry(index).rate, 24000);
+  CHECK(std::abs(static_cast<int>(pool.entry(index).frames) - 12000) <= 2);
+  CHECK_EQ(pool.count(), 3);
+  // All three rates survive the directory being read back.
+  CHECK(pool.commit());
+  Pool again(flash);
+  again.mount();
+  CHECK_EQ(again.count(), 3);
+  CHECK(again.find(hashText("tone.wav"), 100, 1, 24000) >= 0);
   std::vector<uint8_t> bad(64, 0);
   MemorySource junk(bad);
   CHECK(importer.run(junk, pool, fileEntry("bad.wav"), 32000, noneInUse, nullptr) ==

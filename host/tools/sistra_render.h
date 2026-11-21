@@ -162,7 +162,7 @@ inline int renderPages(const std::string& outDir, const Save& save) {
       {"sistra_samples_drums", "fn+4 enter enter down down down enter down", nullptr, false},
       {"sistra_samples_loading", "fn+4 down down down enter",
        [](Rig& r) { r.fake->holdJobs = true; }, false},
-      {"sistra_samples_half_rate", "fn+4 down q", nullptr, false},
+      {"sistra_samples_half_rate", "fn+4 down q q", nullptr, false},
       {"sistra_samples_no_card", "fn+4", [](Rig& r) { r.fake->sd = false; }, false},
       {"sistra_patterns_empty", "", nullptr, false},
       {"sistra_patterns", "down", [](Rig& r) { r.play(6); }},

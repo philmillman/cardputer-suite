@@ -185,6 +185,7 @@ TEST(sistra_project_file_round_trips) {
   p->chain[0] = {3, 2};
   p->chain[1] = {0, 1};
   const int slot = p->slotFor("textures/harbour rain.wav", 16000);
+  const int mid = p->slotFor("drums/snare.wav", 24000);
   Track& t = p->tracks[11];
   t.sound.sample = static_cast<uint8_t>(slot);
   t.sound.loopMode = LoopMode::PingPong;
@@ -216,6 +217,7 @@ TEST(sistra_project_file_round_trips) {
   CHECK_EQ(q->chain[0].pattern, 3);
   CHECK(std::strcmp(q->samples[slot].path, "textures/harbour rain.wav") == 0);
   CHECK_EQ(q->samples[slot].rate, 16000);
+  CHECK_EQ(q->samples[mid].rate, 24000);
   CHECK(q->tracks[11].sound.loopMode == LoopMode::PingPong);
   CHECK_EQ(q->tracks[11].sound.start, 1234);
   CHECK_EQ(q->tracks[11].stepTicks, 32);
