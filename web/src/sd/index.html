@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardputer SD Card</title>
+  <meta name="description" content="Put LFO device charts, samples and Workshop Computer cards on a Cardputer's SD card, from the browser.">
+  <link rel="stylesheet" href="../site.css">
+</head>
+<body>
+  <nav class="bar" aria-label="Site">
+    <a class="home" href="../">Cardputer Flasher</a>
+    <a class="tool" href="./" aria-current="page">SD card</a>
+    <span class="books"><span class="label">Manuals</span><a href="../manual/bay-mud/">Bay Mud</a><a href="../manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="../manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
+  </nav>
+
+  <main>
+    <header class="cover">
+      <h1><span class="name">Cardputer</span> SD Card</h1>
+      <p class="tagline">What each firmware reads off the microSD card</p>
+      <p class="lede">Put the card in this computer's card reader, choose it below, and fill
+        it: device charts for Bay Mud's LFOs, samples for Sistra Cardputer, and program cards
+        for Workshop Cardputer. Nothing is uploaded anywhere; the page writes straight to
+        the card.</p>
+    </header>
+
+    <p id="unsupported" class="notice error" hidden>This browser can't write to folders on
+      this computer. Use Chrome or Edge on a computer.</p>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">1</span><h2>Choose the SD card</h2></div>
+      <button id="pick" type="button">Choose the SD card</button>
+      <p class="hint">Pick the card itself (its top folder), and allow the page to edit it.
+        Any folder works too, to copy to a card later.</p>
+      <div id="card-status" class="notice" hidden></div>
+    </section>
+
+    <section class="step" id="baymud">
+      <div class="chapter-head"><span class="pill">2</span><h2>Bay Mud: LFO device charts</h2></div>
+      <p>LFO mode sends its LFOs to the CCs of your gear, by name, from a chart per device in
+        <span class="m">/midi/devices</span>, with ready-made setups in
+        <span class="m">/midi/setups</span>. The board reads up to 32 charts.</p>
+      <div class="needs-card">
+        <div id="midi-status" class="notice" hidden></div>
+        <div id="midi-on-card" class="picklist" hidden></div>
+
+        <h3>Ready-made</h3>
+        <p class="dim">Charts that come with Bay Mud, each with LFO setups made for it.</p>
+        <div id="midi-bundle" class="picklist"></div>
+        <button id="midi-bundle-copy" type="button" disabled>Copy to card</button>
+
+        <h3>More devices</h3>
+        <p class="dim">Any chart from <a href="https://github.com/pencilresearch/midi">pencilresearch/midi</a>,
+          the open database of MIDI CC charts, copied as it is. These come without setups;
+          LFO mode's Edit page picks their CCs by name.</p>
+        <button id="midi-more-load" type="button">Load the list</button>
+        <div id="midi-more" hidden>
+          <input id="midi-search" class="search" type="search" placeholder="Search makers and devices" autocomplete="off">
+          <div id="midi-more-list" class="picklist tall"></div>
+          <button id="midi-more-copy" type="button" disabled>Copy to card</button>
+        </div>
+        <progress id="midi-progress" max="1" value="0" hidden></progress>
+        <pre id="midi-log" class="log" hidden></pre>
+      </div>
+    </section>
+
+    <section class="step sistra" id="sistra">
+      <div class="chapter-head"><span class="pill">3</span><h2>Sistra: samples</h2></div>
+      <p>Sistra Cardputer loads samples from <span class="m">/samples</span> into its pool as
+        16-bit mono. Converting them here, with a better resampler than the board's, means
+        they load as they are. Any sound file this browser can play works: WAV, AIFF, FLAC,
+        MP3, OGG or M4A.</p>
+      <div class="needs-card">
+        <div id="samples-status" class="notice" hidden></div>
+
+        <fieldset>
+          <legend>Rate</legend>
+          <label><input type="radio" name="rate" value="32000" checked> 32kHz</label>
+          <label><input type="radio" name="rate" value="16000"> 16kHz, half the room, nothing over 8kHz</label>
+        </fieldset>
+        <fieldset>
+          <legend>Each sound</legend>
+          <label class="row"><input type="checkbox" id="opt-trim" checked> Trim silence from the start and end</label>
+          <label class="row"><input type="checkbox" id="opt-normalise"> Normalise, so the loudest peak is just under full scale</label>
+          <label class="row"><input type="checkbox" id="opt-cut" checked> Cut anything longer than 60 seconds, the longest a sample can be</label>
+          <label class="row"><input type="checkbox" id="opt-replace"> Replace files of the same name</label>
+        </fieldset>
+        <label class="field">Folder in /samples
+          <input id="samples-folder" type="text" placeholder="for example drums/909" autocomplete="off">
+        </label>
+
+        <label id="drop" class="drop">
+          <input id="samples-files" type="file" multiple accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg,.m4a">
+          <span>Drop sound files here, or click to choose them</span>
+        </label>
+        <div class="table" id="samples-table" hidden>
+          <table>
+            <thead><tr><th>File</th><th>On the card</th><th>Length</th><th></th></tr></thead>
+            <tbody id="samples-rows"></tbody>
+          </table>
+        </div>
+        <p id="samples-total" class="hint" hidden></p>
+        <button id="samples-copy" type="button" disabled>Convert and copy</button>
+        <button id="samples-clear" type="button" class="quiet" hidden>Clear the list</button>
+        <progress id="samples-progress" max="1" value="0" hidden></progress>
+      </div>
+    </section>
+
+    <section class="step" id="workshop">
+      <div class="chapter-head"><span class="pill">4</span><h2>Workshop: program cards</h2></div>
+      <p>Workshop Cardputer can fetch cards over WiFi itself. With the catalogue and the
+        cards you want on the SD card, it writes them anywhere, with no WiFi. They go in
+        <span class="m">/wscards</span>.</p>
+      <div class="needs-card">
+        <div id="cards-status" class="notice" hidden></div>
+        <button id="cards-load" type="button">Load the catalogue</button>
+        <div id="cards" hidden>
+          <input id="cards-search" class="search" type="search" placeholder="Search cards" autocomplete="off">
+          <fieldset>
+            <legend>Show</legend>
+            <label><input type="radio" name="cards-show" value="all" checked> All</label>
+            <label><input type="radio" name="cards-show" value="on"> On the card</label>
+            <label><input type="radio" name="cards-show" value="off"> Not on it</label>
+          </fieldset>
+          <label class="row"><input type="checkbox" id="cards-skip-16mb"> Leave out firmwares that need a 16MB card</label>
+          <div id="cards-list" class="picklist tall"></div>
+          <button id="cards-copy" type="button">Copy to card</button>
+          <button id="cards-prune" type="button" class="quiet" hidden></button>
+          <p class="hint">Copies the catalogue, and the firmwares of the ticked cards that
+            aren't there yet. Each is checked against the catalogue's hash before it's kept.</p>
+        </div>
+        <progress id="cards-progress" max="1" value="0" hidden></progress>
+        <pre id="cards-log" class="log" hidden></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="../">Flasher</a> &middot;
+    <a href="../manual/bay-mud/">Bay Mud manual</a> &middot;
+    <a href="../manual/workshop/">Workshop Cardputer manual</a> &middot;
+    <a href="../manual/sistra/">Sistra Cardputer manual</a>
+    <p class="version">Device charts: CC BY-SA 4.0, pencilresearch/midi and contributors.
+      Workshop Computer cards belong to their makers and carry their own licences.</p>
+  </footer>
+  <script type="module" src="sd.js"></script>
+</body>
+</html>

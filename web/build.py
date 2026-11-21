@@ -1,5 +1,5 @@
-"""Builds the web flasher into web/dist: the page, the three firmwares, a manifest, and the
-manuals under manual/.
+"""Builds the web flasher into web/dist: the page, the three firmwares, a manifest, the
+manuals under manual/, and the SD card page under sd/ with the repo's midi/ beside it.
 
 Run from anywhere:
 
@@ -35,6 +35,8 @@ HOST = os.path.join(ROOT, "host")
 # host/tools/make_manual.py writes both manuals here, as HTML with their PDFs, laid out
 # as on the site: manual/bay-mud/, manual/workshop/, and pixel.ttf.
 MANUALS = os.path.join(HOST, "out", "manual", "site")
+# The LFO device charts and setups, offered ready-made on the SD card page.
+MIDI = os.path.join(ROOT, "midi")
 
 # The splash of each firmware, shown beside its checkbox.
 IMAGES = {
@@ -101,6 +103,21 @@ def describe(data, path, offset):
     }
 
 
+def bundle_midi(out):
+    """Copies the repo's midi/ beside the SD card page, with an index of its charts, so the
+    page offers them ready-made: each chart, and whether it has setups."""
+    shutil.copytree(MIDI, out)
+    charts = []
+    for name in sorted(os.listdir(os.path.join(MIDI, "devices")), key=str.lower):
+        if not name.lower().endswith(".csv"):
+            continue
+        setups = os.path.isfile(os.path.join(MIDI, "setups", name[:-4] + ".txt"))
+        charts.append({"file": name, "size": os.path.getsize(os.path.join(MIDI, "devices", name)),
+                       "setups": setups})
+    with open(os.path.join(out, "index.json"), "w") as fp:
+        json.dump({"charts": charts}, fp, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skip-build", action="store_true",
@@ -157,6 +174,7 @@ def main():
     shutil.copytree(SRC, DIST)
     for name, source in IMAGES.items():
         shutil.copyfile(source, os.path.join(DIST, name))
+    bundle_midi(os.path.join(DIST, "sd", "midi"))
 
     # The manuals need reportlab, fonttools and Pillow, so they run outside -I.
     if not args.skip_manual:
