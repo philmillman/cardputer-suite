@@ -114,6 +114,20 @@ mode, and flash. The manuals are there too, as web pages and PDFs.
 To put a board in download mode, press Fn+b on a running board, or switch it off and hold
 G0 while plugging in USB. [docs/bringup.md](docs/bringup.md#flashing) has the full steps.
 
+## The SD card
+
+Each firmware reads things off the microSD card: Bay Mud its LFO device charts in `/midi`,
+Sistra Cardputer its samples in `/samples`, and Workshop Cardputer its cards in `/wscards`.
+The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/) fills
+them from a card reader, in Chrome or Edge, writing straight to the card:
+
+- **Bay Mud:** the device charts and setups in this repo's `midi/`, and any other chart from
+  [pencilresearch/midi](https://github.com/pencilresearch/midi), within the board's limits.
+- **Sistra Cardputer:** converts WAV, AIFF, FLAC, MP3, OGG or M4A to the 16-bit mono at 32kHz
+  or 16kHz its pool holds, with silence trimmed.
+- **Workshop Cardputer:** the catalogue, and the firmware of the cards you tick, checked
+  against their hashes. `host/tools/fetch_cards.py` does the same from the command line.
+
 ## Building
 
 Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `firmware/`.
@@ -130,7 +144,7 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 
 ## The web flasher
 
-`web/` is the flasher's page. It writes the same images to the same places as the uploads
+`web/` is the flasher's page, and the SD card page in `web/src/sd/`. The flasher writes the same images to the same places as the uploads
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 
@@ -145,6 +159,12 @@ To try it on this computer (Web Serial works on localhost):
 
 ```bash
 python3 -m http.server -d web/dist 8000
+```
+
+The SD card page's rules (`web/src/sd/sd-lib.js`) have tests, run with Node 22:
+
+```bash
+node --test "web/tests/*.test.mjs"
 ```
 
 To put it on Cloudflare at the domain in `web/wrangler.jsonc`, from `web/`:
@@ -187,7 +207,7 @@ needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 | `firmware/main/sistra` | Sistra Cardputer on the board: start-up, the audio and worker tasks, the pool in flash, SD files |
 | `firmware/main/bringup.cpp` | The hardware test page |
 | `host/` | Tests, the UI and WAV renderers, the benchmark, the manuals, the TriplePlay simulator, the card fetcher |
-| `web/` | The web flasher: the page in `src/`, and `build.py` to package it with the firmwares and manuals |
+| `web/` | The web flasher and the SD card page in `src/`, their tests in `tests/`, and `build.py` to package them with the firmwares, manuals and `midi/` |
 | `docs/` | The three manuals, how each firmware works, and the board's hardware notes and bring-up results |
 | `profiles/` | An example synth profile, for `/profiles` on Bay Mud's SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on Bay Mud's SD card (CC BY-SA 4.0) |

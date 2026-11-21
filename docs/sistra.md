@@ -126,6 +126,14 @@ up to 60 seconds long.
 | `/sistra/projects` | Saved projects, `name.sis` |
 | `/sistra/working.sis` | The working copy, saved three seconds after each change and opened at start-up |
 
+The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/)
+(`web/src/sd/`) converts sound files into `/samples` from a card reader. The browser
+decodes them (WAV, AIFF, FLAC, MP3, OGG, M4A) and resamples them with its own sinc
+resampler to 32kHz or 16kHz; the page averages the channels to mono, as the board does,
+and writes 16-bit with triangular dither and the same 44-byte header as recordings. The
+board then loads them with no conversion. It can also trim silence, normalise, and cut to
+60 seconds, and keeps each path under `/samples` within a project's 63 characters.
+
 A project is a few hundred bytes. Only the steps and locks in use are written, magic
 `SIST`, and every field is checked before anything is changed. Opening a project loads
 whatever of its samples the pool doesn't have, or has an older copy of. A sample whose

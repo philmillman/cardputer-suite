@@ -448,7 +448,8 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 
 ## Device preset checks on the board
 
-Copy `midi/` to the SD card as `/midi`, and start in LFO mode. The card's file names
+Copy `midi/` to the SD card as `/midi`, or fill it from the SD card page (`web/src/sd/`),
+and start in LFO mode. The card's file names
 need long-name support, which this build adds; an older build only sees 8.3 names.
 
 - [ ] The splash shows no "MIDI" error, and the Edit page's Device list has all 17
