@@ -629,6 +629,7 @@ def build_html(book, blocks, version):
 <body class="book-{book.key}">
 <nav class="bar" aria-label="Site">
 <a class="home" href="../../">Cardputer Flasher</a>
+<a class="tool" href="../../sd/">SD card</a>
 <span class="books"><span class="label">Manuals</span>{others}</span>
 <a class="pdf" href="{book.key}-manual.pdf" download>PDF</a>
 </nav>

@@ -29,7 +29,7 @@
 /* Sistra Cardputer's colours, from its album covers, as on the board
    (firmware/components/sistra/src/theme.cpp): its manual's pages, and its card on the
    flasher. */
-.book-sistra, .choice.sistra {
+.book-sistra, .choice.sistra, .step.sistra {
   --black: #000000;
   --bg: #000000;
   --panel: #131224;
@@ -87,6 +87,8 @@ kbd { color: var(--accent); font-size: 16px; }
 .bar a { color: var(--text); text-decoration: none; }
 .bar a:hover, .bar a[aria-current="page"] { color: var(--mint); }
 .bar .home { color: var(--accent); }
+.bar .tool { border-bottom: 1px solid transparent; }
+.bar .tool[aria-current="page"] { border-color: var(--mint); }
 .bar .books { display: flex; align-items: center; gap: 8px; flex: 1; }
 .bar .label { color: var(--dim); }
 
@@ -329,7 +331,90 @@ progress {
 
 #log { max-height: 260px; white-space: pre-wrap; word-break: break-all; }
 
-@media (max-width: 820px) {
+/* ---- The SD card page ---- */
+
+/* Each section's controls wait for a card. */
+body:not(.has-card) .needs-card { opacity: 0.4; pointer-events: none; }
+body.busy .needs-card button { pointer-events: none; }
+
+.picklist {
+  margin-top: 12px;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.picklist.tall { max-height: 480px; }
+.picklist > p { margin: 8px 12px; }
+
+.pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "box name button" "box meta button";
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--panel-hi);
+  cursor: pointer;
+}
+
+div.pick { grid-template-areas: "name meta button"; grid-template-columns: minmax(0, 1fr) auto auto; cursor: default; }
+.pick:last-child { border-bottom: 0; }
+.pick:hover { background: var(--panel); }
+.pick.off { cursor: not-allowed; }
+.pick.off .pick-name { color: var(--dim); }
+.pick input { grid-area: box; width: 18px; height: 18px; }
+.pick-name { grid-area: name; }
+.pick-meta { grid-area: meta; color: var(--dim); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick button { grid-area: button; }
+.tag { margin-left: 8px; color: var(--good); font-size: 13px; }
+
+button.quiet {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  margin-left: 8px;
+}
+
+button.quiet:hover:not(:disabled) { background: transparent; color: var(--mint); border-color: var(--mint); }
+button.small { font-size: 8px; padding: 4px 8px; margin: 0; }
+
+.search, .field input {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.field { display: block; margin-top: 20px; color: var(--accent); }
+label.row { display: block; margin: 4px 0; }
+
+.drop {
+  display: block;
+  margin-top: 20px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--dim);
+  border: 2px dashed var(--line);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.drop.over, .drop:hover { border-color: var(--accent); color: var(--text); }
+.drop input { display: none; }
+
+#samples-table td { word-break: break-word; }
+.m-state.good { color: var(--good); }
+.m-state.bad { color: var(--bad); }
+
+.log { max-height: 260px; white-space: pre-wrap; word-break: break-word; }
+
+@media (max-width: 960px) {
   /* Too narrow for the bar on one line. It scrolls away, with the site's name (and the PDF)
      on the first line, and the manuals' tabs sharing the second. */
   .bar { position: static; row-gap: 8px; }
