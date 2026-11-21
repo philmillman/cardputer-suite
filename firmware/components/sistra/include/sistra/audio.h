@@ -8,6 +8,17 @@ constexpr int kSampleRate = 32000;
 constexpr int kBlockFrames = 64;
 constexpr int kTracks = 16;
 
+// The rates a sample can be kept at in the pool: 32kHz, the codec's own and the best sound,
+// then 24kHz and 16kHz, which fit a third more and twice as much, keeping nothing over
+// 12kHz and 8kHz. Voices play any of them at the codec's rate.
+constexpr uint16_t kPoolRates[] = {32000, 24000, 16000};
+inline bool isPoolRate(uint32_t rate) {
+  for (uint16_t r : kPoolRates) {
+    if (r == rate) return true;
+  }
+  return false;
+}
+
 // Samples live under this folder on the SD card. Paths in projects and the pool are
 // relative to it.
 constexpr const char* kSamplesFolder = "/samples";

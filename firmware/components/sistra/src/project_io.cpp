@@ -197,7 +197,7 @@ bool readAll(Project& p, Reader& r) {
     SampleSlot& s = p.samples[index];
     if (s.used()) return false;  // twice
     s.rate = r.u16();
-    if (s.rate != 32000 && s.rate != 16000) return false;
+    if (!isPoolRate(s.rate)) return false;
     const int len = r.u8();
     if (len == 0 || len >= kPathLength) return false;
     for (int c = 0; c < len; ++c) {

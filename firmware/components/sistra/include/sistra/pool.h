@@ -29,7 +29,7 @@ struct PoolEntry {
   uint32_t fileTime = 0;
   uint32_t offset = 0;    // bytes from the start of the pool
   uint32_t frames = 0;
-  uint16_t rate = 0;      // 32000 or 16000
+  uint16_t rate = 0;      // one of kPoolRates
   uint16_t peak = 0;      // largest absolute sample value
   char name[40] = "";     // the file name, for the screens
 };

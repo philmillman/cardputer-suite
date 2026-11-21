@@ -871,9 +871,9 @@ def sistra():
             "it on that track.")]
     s += [P("Or convert them first, at <m>cardputer.philmill.dev/sd</m> in Chrome or Edge with "
             "the card in a card reader. It takes WAV, AIFF, FLAC, MP3, OGG and M4A, and writes "
-            "16-bit mono at 32kHz or 16kHz, what the pool holds, so they load as they are, "
-            "resampled better than the board can. It can trim silence, normalise, and cut "
-            "anything over 60 seconds.")]
+            "16-bit mono at 32kHz, 24kHz or 16kHz, what the pool holds, resampled better than "
+            "the board can. Set the Samples page to the same rate with <k>q</k>, and they load "
+            "as they are. It can trim silence, normalise, and cut anything over 60 seconds.")]
 
     # ---- Patterns
     s += chapter("PAT", "Patterns",
@@ -1032,15 +1032,16 @@ def sistra():
         ["<k>Enter</k>", "Open a folder, or load and play a sample"],
         ["<k>Shift+Enter</k>", "Put the sample on the selected track"],
         ["<k>`</k>", "Up a folder"],
-        ["<k>q</k>", "New loads at 32kHz, or 16kHz for twice as much sound"],
+        ["<k>q</k>", "New loads at 32kHz, 24kHz or 16kHz, for more sound in the pool"],
         ["<k>r</k>", "Read the folder again"],
     ], [80, W - 80])
     s += h2("The pool")
     s += screens([("sistra_samples_loading", "Loading: the bar along the bottom"),
-                  ("sistra_samples_half_rate", "q: new loads at 16kHz")])
+                  ("sistra_samples_half_rate", "q twice: new loads at 16kHz")])
     s += [P("Samples play from the board's own flash, not the SD card, so all sixteen tracks "
-            "can play at once without a hiccup. The pool holds about 109 seconds at 32kHz, or "
-            "218 at 16kHz, which keeps everything up to 8kHz. A sample can be up to a minute "
+            "can play at once without a hiccup. The pool holds about 109 seconds at 32kHz, the "
+            "best sound; 145 at 24kHz, which keeps everything up to 12kHz; or 218 at 16kHz, up "
+            "to 8kHz, which dulls cymbals and hi-hats. A sample can be up to a minute "
             "long. The bar along the bottom shows how full it is.")]
     s += [P("Loading takes about a second per second of sound, and <b>the board goes quiet while "
             "it loads</b>: writing flash stops everything else for a moment. The pattern waits "
@@ -1194,6 +1195,6 @@ def sistra():
         ["Samples and Record", ""],
         ["<k>Enter</k>", "Load and play, or record and stop"],
         ["<k>Shift+Enter</k>", "Onto the selected track"],
-        ["<k>q</k>", "32kHz or 16kHz"],
+        ["<k>q</k>", "32kHz, 24kHz or 16kHz"],
     ], [80, W - 80])
     return s

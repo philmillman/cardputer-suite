@@ -64,7 +64,12 @@ There's no LittleFS. Projects live on the SD card.
 Samples play straight from flash. The `samples` partition is memory-mapped whole at
 start-up, so a voice reads a sample as if it were in RAM. 16-bit mono at 32kHz fills
 about 64KB a second, so the pool holds about 109 seconds of sound. A sample loaded at
-16kHz takes half the room, for 218 seconds, at the cost of everything over 8kHz.
+24kHz takes three quarters of the room, for 145 seconds, at the cost of everything over
+12kHz; at 16kHz, half, for 218 seconds, at the cost of everything over 8kHz. The Samples
+page's `q` picks the rate for new loads, 32kHz, then 24kHz, then 16kHz. A voice plays any
+of them at the codec's 32kHz, stepping through the sample at its rate over 32000
+(`components/sistra/src/voice.cpp`). `kPoolRates` in `sistra/audio.h` lists the three,
+and the pool's directory and project files accept only those.
 
 `components/sistra/src/pool.cpp` lays it out:
 
@@ -129,9 +134,10 @@ up to 60 seconds long.
 The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/)
 (`web/src/sd/`) converts sound files into `/samples` from a card reader. The browser
 decodes them (WAV, AIFF, FLAC, MP3, OGG, M4A) and resamples them with its own sinc
-resampler to 32kHz or 16kHz; the page averages the channels to mono, as the board does,
-and writes 16-bit with triangular dither and the same 44-byte header as recordings. The
-board then loads them with no conversion. It can also trim silence, normalise, and cut to
+resampler to 32kHz, 24kHz or 16kHz; the page averages the channels to mono, as the board
+does, and writes 16-bit with triangular dither and the same 44-byte header as recordings.
+Loaded with the Samples page at the same rate, they go into the pool with no conversion;
+at another rate the board resamples them again. It can also trim silence, normalise, and cut to
 60 seconds, and keeps each path under `/samples` within a project's 63 characters.
 
 A project is a few hundred bytes. Only the steps and locks in use are written, magic

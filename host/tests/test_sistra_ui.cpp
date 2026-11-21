@@ -81,10 +81,20 @@ TEST(sistra_samples_loads_then_plays_and_plays_again_without_loading) {
 
 TEST(sistra_samples_half_rate_is_a_separate_load) {
   auto rig = std::make_unique<SamplesRig>();
-  rig->keys("enter enter q enter");
+  rig->keys("enter enter q q enter");
   CHECK_EQ(rig->fake.imports, 2);
   CHECK_EQ(rig->fake.lastPreview.rate, 16000);
   CHECK_EQ(rig->fake.pool().count(), 2);
+}
+
+TEST(sistra_samples_q_goes_from_32k_to_24k_to_16k_and_round) {
+  auto rig = std::make_unique<SamplesRig>();
+  rig->keys("enter enter q enter");
+  CHECK_EQ(rig->fake.lastPreview.rate, 24000);
+  rig->keys("q q enter");
+  CHECK_EQ(rig->fake.lastPreview.rate, 32000);
+  // 32kHz was already loaded, so only 24kHz was a new copy.
+  CHECK_EQ(rig->fake.imports, 2);
 }
 
 TEST(sistra_samples_shift_enter_assigns_to_the_track) {
