@@ -5,7 +5,7 @@
 import {
   MIDI, PENCIL, SAMPLES, CARDS,
   chartsInTree, chartProblem, chartSummary,
-  sampleFolder, sampleFileName, freeSampleName, prepareSamples, toPcm16, wavFile,
+  sampleFolder, sampleSubfolder, sampleFileName, freeSampleName, isSoundFile, prepareSamples, toPcm16, wavFile,
   poolSeconds, poolBytesFor,
   catalogueCards, knownHashes, cardOnCard, cardMatches, hex, sameBytes,
 } from "./sd-lib.js";
@@ -418,9 +418,11 @@ async function midiRemove(file) {
 // 3. Sistra's samples
 
 const samples = {
-  queue: [],    // [{file, row, state}]
+  queue: [],    // [{file, sub, row, state, folder, name}]
   onCard: 0,
 };
+const kMaxFiles = 2000;  // in one drop, so a dropped home folder doesn't hang the page
+const kMaxDepth = 8;
 const samplesBar = progress("samples-progress");
 
 function sampleRate() {
@@ -444,32 +446,66 @@ async function samplesScan() {
     samples.onCard ? `${samples.onCard} WAVs in /samples on the card.` : "No samples on the card yet.");
 }
 
-function samplesAdd(fileList) {
-  for (const file of fileList) {
-    if (samples.queue.some((q) => q.state === "waiting" && q.file.name === file.name && q.file.size === file.size)) continue;
+// Adds files to the list: [{file, sub}], where `sub` is the folders the file was in under
+// what was dropped or chosen. Anything that isn't a sound file is left out and counted.
+function samplesAdd(items) {
+  let skipped = 0;
+  const sorted = [...items].sort((a, b) =>
+    `${a.sub}/${a.file.name}`.localeCompare(`${b.sub}/${b.file.name}`, "en", { numeric: true }));
+  for (const { file, sub } of sorted) {
+    if (!isSoundFile(file.name)) { skipped++; continue; }
+    if (samples.queue.some((q) => q.state === "waiting" && q.sub === sub &&
+                                  q.file.name === file.name && q.file.size === file.size)) continue;
     const row = el("tr", {},
-      el("td", {}, file.name),
+      el("td", {}, sub ? `${sub}/${file.name}` : file.name),
       el("td", { class: "m-out" }, ""),
       el("td", { class: "m-len" }, kb(file.size)),
       el("td", { class: "m-state dim" }, "waiting"));
-    samples.queue.push({ file, row, state: "waiting", frames: 0 });
+    samples.queue.push({ file, sub, row, state: "waiting", frames: 0 });
     $("samples-rows").append(row);
   }
+  const note = $("samples-skipped");
+  note.hidden = !skipped;
+  note.textContent = `Left out ${plural(skipped, "file")} that ${skipped === 1 ? "isn't a sound file" : "aren't sound files"}.`;
   $("samples-table").hidden = !samples.queue.length;
   $("samples-clear").hidden = !samples.queue.length;
   samplesNames();
   refreshButtons();
 }
 
-// The name each file will get, shown before anything's written.
+// Everything in a dropped file or folder, through the drag-and-drop entries API, which
+// sees inside folders. `sub` is the folders above it, from the dropped one down.
+async function walkEntry(entry, sub, out, depth = 0) {
+  if (out.length >= kMaxFiles || entry.name.startsWith(".")) return;
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject)).catch(() => null);
+    if (file) out.push({ file, sub });
+    return;
+  }
+  if (!entry.isDirectory || depth >= kMaxDepth) return;
+  const inner = [sub, entry.name].filter(Boolean).join("/");
+  const reader = entry.createReader();
+  // readEntries gives a batch at a time, and an empty one at the end.
+  for (;;) {
+    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject)).catch(() => []);
+    if (!batch.length) break;
+    for (const child of batch) await walkEntry(child, inner, out, depth + 1);
+  }
+}
+
+// The folder each file goes in and the name it'll get, shown before anything's written.
 function samplesNames() {
-  const dir = sampleFolder($("samples-folder").value);
-  const taken = new Set();
+  const target = sampleFolder($("samples-folder").value);
+  const taken = new Map();  // folder -> lower-case names
   for (const q of samples.queue) {
     if (q.state !== "waiting") continue;
+    const dir = sampleSubfolder(target, q.sub);
+    if (!taken.has(dir)) taken.set(dir, new Set());
+    const names = taken.get(dir);
     let name = sampleFileName(q.file.name, dir);
-    if (name && taken.has(name.toLowerCase())) name = freeSampleName(name, dir, taken);
-    if (name) taken.add(name.toLowerCase());
+    if (name && names.has(name.toLowerCase())) name = freeSampleName(name, dir, names);
+    if (name) names.add(name.toLowerCase());
+    q.folder = dir;
     q.name = name;
     q.row.querySelector(".m-out").textContent = name ? `/samples/${dir ? dir + "/" : ""}${name}` : "path too long";
   }
@@ -518,12 +554,19 @@ async function samplesCopy() {
       cut: $("opt-cut").checked,
     };
     const replace = $("opt-replace").checked;
-    const dir = await folder([SAMPLES.folder, folderPath].filter(Boolean).join("/"), true);
-    const existing = new Set([...(await files(dir)).keys()].map((n) => n.toLowerCase()));
+    // Each folder's handle and the names already in it, made and read when first needed.
+    const folders = new Map();
+    const open = async (path) => {
+      if (!folders.has(path)) {
+        const dir = await folder([SAMPLES.folder, path].filter(Boolean).join("/"), true);
+        folders.set(path, { dir, existing: new Set([...(await files(dir)).keys()].map((n) => n.toLowerCase())) });
+      }
+      return folders.get(path);
+    };
     const waiting = samples.queue.filter((q) => q.state === "waiting");
     let done = 0;
     for (const q of waiting) {
-      samplesBar.set(done / waiting.length);
+      samplesBar.set(done++ / waiting.length);
       const stateCell = q.row.querySelector(".m-state");
       const set = (state, text, kind = "") => {
         q.state = state;
@@ -533,8 +576,9 @@ async function samplesCopy() {
       try {
         let name = q.name;
         if (!name) { set("skipped", "path too long for a project", "bad"); continue; }
+        const { dir, existing } = await open(q.folder);
         if (existing.has(name.toLowerCase()) && !replace) {
-          name = freeSampleName(name, folderPath, existing);
+          name = freeSampleName(name, q.folder, existing);
           if (!name) { set("skipped", "no free name", "bad"); continue; }
         }
         set("working", "converting");
@@ -546,7 +590,7 @@ async function samplesCopy() {
         existing.add(name.toLowerCase());
         q.frames = prepared.samples.length;
         q.rate = rate;
-        q.row.querySelector(".m-out").textContent = `/samples/${folderPath ? folderPath + "/" : ""}${name}`;
+        q.row.querySelector(".m-out").textContent = `/samples/${q.folder ? q.folder + "/" : ""}${name}`;
         q.row.querySelector(".m-len").textContent = seconds(q.frames / rate);
         const notes = [];
         if (prepared.cut) notes.push("cut to 60s");
@@ -556,7 +600,6 @@ async function samplesCopy() {
       } catch (error) {
         set("failed", `couldn't read it: ${error.message || error.name}`, "bad");
       }
-      done++;
     }
     samplesBar.done();
     samplesTotal();
@@ -570,6 +613,7 @@ function samplesClear() {
   $("samples-table").hidden = true;
   $("samples-clear").hidden = true;
   $("samples-total").hidden = true;
+  $("samples-skipped").hidden = true;
   refreshButtons();
 }
 
@@ -776,14 +820,37 @@ function start() {
   $("midi-more-copy").addEventListener("click", midiCopyMore);
   $("midi-search").addEventListener("input", () => midiRenderMore());
 
-  $("samples-files").addEventListener("change", (event) => { samplesAdd(event.target.files); event.target.value = ""; });
+  $("samples-files").addEventListener("change", (event) => {
+    samplesAdd([...event.target.files].map((file) => ({ file, sub: "" })));
+    event.target.value = "";
+  });
+  // A chosen folder: each file's webkitRelativePath starts with the folder's own name.
+  $("samples-dir").addEventListener("change", (event) => {
+    const items = [...event.target.files].slice(0, kMaxFiles).map((file) => {
+      const parts = (file.webkitRelativePath || file.name).split("/");
+      parts.pop();
+      return { file, sub: parts.filter((p) => !p.startsWith(".")).length === parts.length ? parts.join("/") : null };
+    }).filter((item) => item.sub !== null);
+    samplesAdd(items);
+    event.target.value = "";
+  });
   const drop = $("drop");
   drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (event) => {
+  drop.addEventListener("drop", async (event) => {
     event.preventDefault();
     drop.classList.remove("over");
-    samplesAdd(event.dataTransfer.files);
+    // The entries have to be taken now, before the event is over; reading them can wait.
+    const entries = [...event.dataTransfer.items]
+      .map((item) => (item.kind === "file" && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null))
+      .filter(Boolean);
+    if (!entries.length) {
+      samplesAdd([...event.dataTransfer.files].map((file) => ({ file, sub: "" })));
+      return;
+    }
+    const items = [];
+    for (const entry of entries) await walkEntry(entry, "", items);
+    samplesAdd(items);
   });
   $("samples-folder").addEventListener("input", samplesNames);
   $("samples-copy").addEventListener("click", samplesCopy);

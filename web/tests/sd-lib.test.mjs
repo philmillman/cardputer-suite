@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   MIDI, SAMPLES,
   asciiName, chartFileName, chartsInTree, chartProblem, chartSummary, parseCsv,
-  sampleFolder, sampleFileName, freeSampleName, soundBounds, toPcm16, wavFile, prepareSamples,
+  sampleFolder, sampleSubfolder, isSoundFile, sampleFileName, freeSampleName, soundBounds, toPcm16, wavFile, prepareSamples,
   poolSeconds, poolBytesFor,
   checkUrl, catalogueCards, knownHashes, cardOnCard, cardMatches, hex, sameBytes,
 } from "../src/sd/sd-lib.js";
@@ -93,6 +93,20 @@ test("sampleFolder cleans what's typed and keeps out of the recordings", () => {
   assert.equal(sampleFolder("\\a\\b\\"), "a/b");
   assert.equal(sampleFolder("rec/mine"), "imported/mine");
   assert.equal(sampleFolder("REC"), "imported");
+});
+
+test("isSoundFile takes sound files and leaves out the rest", () => {
+  for (const name of ["kick.wav", "PAD.AIFF", "loop.flac", "vox.mp3", "a.b.m4a", "x.ogg"]) assert.ok(isSoundFile(name), name);
+  for (const name of ["._kick.wav", ".DS_Store", "notes.txt", "cover.jpg", "wav", "kit.wav.zip"]) assert.ok(!isSoundFile(name), name);
+});
+
+test("sampleSubfolder puts a dropped folder's layout under the typed folder", () => {
+  assert.equal(sampleSubfolder("chords/by_chord", "A"), "chords/by_chord/A");
+  assert.equal(sampleSubfolder("", "kits/909"), "kits/909");
+  assert.equal(sampleSubfolder("drums", ""), "drums");
+  assert.equal(sampleSubfolder("", ""), "");
+  assert.equal(sampleSubfolder("", "rec/old"), "imported/old");
+  assert.equal(sampleSubfolder("mine", "Café/../x"), "mine/Cafe/x");
 });
 
 test("sampleFileName fits a project's path", () => {
