@@ -159,8 +159,9 @@ test("prepareSamples trims, cuts to 60 seconds and normalises", () => {
   assert.equal(loud.samples.length, s.length);
 });
 
-test("the pool holds about 109 seconds at 32kHz and 218 at 16kHz", () => {
+test("the pool holds about 109 seconds at 32kHz, 145 at 24kHz and 218 at 16kHz", () => {
   assert.equal(Math.round(poolSeconds(32000)), 109);
+  assert.equal(Math.round(poolSeconds(24000)), 145);
   assert.equal(Math.round(poolSeconds(16000)), 218);
   assert.equal(poolBytesFor(1), 4096);
   assert.equal(poolBytesFor(2048), 4096);
