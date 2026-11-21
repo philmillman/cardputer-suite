@@ -83,7 +83,13 @@ The Workshop Computer site publishes every program card in one file,
 address and SHA-256. Nothing from it is kept in this repo: the firmwares belong to their
 authors, under the licences the catalogue lists.
 
-A script fills the SD card from it. From `host/`:
+The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/)
+(`web/src/sd/`) fills the card from a card reader, in Chrome or Edge: it copies the
+catalogue, then the firmware of the cards ticked, each checked against its hash before
+it's kept, with the same host rules as the script. It also removes a card's firmware, and
+the files the catalogue no longer lists.
+
+A script does the same from the command line. From `host/`:
 
 ```bash
 python3 tools/fetch_cards.py /Volumes/SDCARD

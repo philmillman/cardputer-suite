@@ -441,9 +441,12 @@ env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release 
 /midi/devices/            device CC charts, pencilresearch CSV
 /midi/setups/             ready-made LFO setups, one .txt per device
 """)
-    s += [P("The firmware repo's <m>midi/</m> folder is ready to copy to the card as "
-            "<m>/midi</m>. Files are read at start-up; a mistake in one is listed on the splash "
-            "with its file and line, and the rest still load.")]
+    s += [P("The SD card page at <m>cardputer.philmill.dev/sd</m>, in Chrome or Edge, fills "
+            "<m>/midi</m> from a card reader: the charts that come with Bay Mud and their setups, "
+            "and any other chart from pencilresearch/midi, checked against the 32 the board "
+            "reads. The firmware repo's <m>midi/</m> folder can also be copied to the card as it "
+            "is. Files are read at start-up; a mistake in one is listed on the splash with its "
+            "file and line, and the rest still load.")]
     s += h2("Synth profiles")
     s += [P("A profile names a synth's CCs, so the Track and LFO pages show <m>74 Cutoff</m> "
             "instead of <m>CC74</m>, and can set the channel it listens on. Up to 24 CCs, and 16 "
@@ -750,8 +753,11 @@ def workshop():
 /wscards/local/             your own .uf2 files
 """)
     s += [P("With WiFi, Update the catalogue fills the card, and each firmware arrives the first "
-            "time it's written. Without WiFi, the firmware repo has a script that fills the card "
-            "from a computer, about 130MB with every firmware. From its <m>host/</m> folder:")]
+            "time it's written. Without WiFi, fill the card from a computer with a card reader: "
+            "the SD card page at <m>cardputer.philmill.dev/sd</m>, in Chrome or Edge, copies the "
+            "catalogue and the cards you tick, each checked against its hash. The firmware repo "
+            "also has a script for it, about 130MB with every firmware. From its <m>host/</m> "
+            "folder:")]
     s += code("python3 tools/fetch_cards.py /Volumes/SDCARD")
     s += [P("<m>--no-firmware</m> takes the catalogue alone, and <m>--only \"simple midi\"</m> "
             "takes matching cards.")]
@@ -863,6 +869,11 @@ def sistra():
             "like. Any WAV works: any rate, mono or stereo, 16 or 24-bit or float. Then on the "
             "Samples page, pick a track first, find a sample, and press <k>Shift+Enter</k> to put "
             "it on that track.")]
+    s += [P("Or convert them first, at <m>cardputer.philmill.dev/sd</m> in Chrome or Edge with "
+            "the card in a card reader. It takes WAV, AIFF, FLAC, MP3, OGG and M4A, and writes "
+            "16-bit mono at 32kHz or 16kHz, what the pool holds, so they load as they are, "
+            "resampled better than the board can. It can trim silence, normalise, and cut "
+            "anything over 60 seconds.")]
 
     # ---- Patterns
     s += chapter("PAT", "Patterns",
