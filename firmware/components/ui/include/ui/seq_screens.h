@@ -92,13 +92,33 @@ class TrackScreen : public Screen {
 };
 
 // Tempo, clock, the internal synth's preset, the pattern, and saving.
+// The projects saved on the SD card. Enter opens one, after a confirm.
+class SdProjectListScreen : public Screen {
+ public:
+  static constexpr int kMax = 48;
+  explicit SdProjectListScreen(SeqMode& seq) : seq_(seq) {}
+  const char* title() const override { return "SD card"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+  void onConfirm(int id, App& app) override;
+  void refresh();
+
+ private:
+  SeqMode& seq_;
+  SeqBackend::SdName names_[kMax];
+  int count_ = -1;  // -1: no card
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
 class ProjectScreen : public Screen {
  public:
-  explicit ProjectScreen(SeqMode& seq) : seq_(seq) {}
+  explicit ProjectScreen(SeqMode& seq) : seq_(seq), sdList_(seq) {}
   const char* title() const override { return "Project"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
   void onConfirm(int id, App& app) override;
+  void onText(int id, const char* text, App& app) override;
 
  private:
   enum Row {
@@ -111,11 +131,15 @@ class ProjectScreen : public Screen {
     kSlot,
     kSave,
     kLoad,
+    kSdSave,
+    kSdOpen,
     kNew,
     kRows,
   };
   void build(ListRow* rows, App& app);
   SeqMode& seq_;
+  SdProjectListScreen sdList_;
+  char pendingName_[kSdNameLength + 1] = "";  // waiting on an overwrite confirm
   int selected_ = kTempo;
   int scroll_ = 0;
   int slot_ = 1;

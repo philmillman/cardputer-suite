@@ -173,7 +173,7 @@ been sent.
 | 1 Patterns | All 8 tracks of the current pattern, with the playhead. Up and down pick a track, as do `1` to `8`. Left and right change pattern. `-` and `=` change tempo |
 | 2 Steps | The selected track's steps, 16 at a time |
 | 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, arp and MIDI effects |
-| 4 Project | Tempo, clock, the internal synth's effects, pattern length, clearing, and the save slots |
+| 4 Project | Tempo, clock, the internal synth's effects, pattern length, clearing, the save slots, and saving to and opening from the SD card |
 | 5 System | See below |
 
 On every Sequencer page, Space starts and stops. On Patterns, `m` mutes the selected
@@ -228,6 +228,15 @@ is a ratchet.
 **Saving.** The project in use is kept in flash and saved 5 seconds after the last edit, so
 it's still there after a restart. Project has 8 save slots. Saving to a used slot, loading
 and starting a new project all ask first.
+
+**On the SD card.** Save to SD card asks for a name and writes the project, in the same
+encoding as the slots (`seq/project_io.h`), to `/baymud/projects/<name>.mud`. It's written
+to `~saving.tmp` first and renamed, so a card pulled halfway doesn't leave half a project.
+Names keep letters, numbers, spaces, `-` and `_`, up to 24. Open from SD card lists the
+folder in name order and opens one after a yes, checking the whole file before it touches
+the project. `SeqBackend` has the four SD calls with defaults that fail, so a backend
+without a card needs nothing. The SD card page's demo, `Bay Mud demo.mud`, is made by
+`host/tools/make_demos.cpp` (`demos/` in the repo).
 
 ## LFO pages
 
@@ -389,7 +398,7 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 |---|---|
 | NVS | Settings, the Guitar Synth sound, guitar setup and MIDI learn, and LFO mode's clock and input settings |
 | `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
-| microSD at `/sd` | Synth profiles in `/profiles`, and device charts and setups in `/midi` |
+| microSD at `/sd` | Synth profiles in `/profiles`, device charts and setups in `/midi`, and Sequencer projects in `/baymud/projects` |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.

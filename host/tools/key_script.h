@@ -7,7 +7,7 @@
 
 // Turns a line like "tab down down enter fn+` y" into key presses, for the renderer and
 // tests. Words: up down left right enter back tab stab (Shift+Tab) inc dec binc bdec
-// (Shift+Inc or Dec) senter (Shift+Enter) space; "fn+c" for Fn with a key; any single
+// (Shift+Inc or Dec) senter (Shift+Enter) del space; "fn+c" for Fn with a key; any single
 // character for itself.
 inline std::vector<ui::RawKey> parseKeys(const char* script) {
   std::vector<ui::RawKey> keys;
@@ -45,6 +45,8 @@ inline std::vector<ui::RawKey> parseKeys(const char* script) {
     } else if (word == "bdec") {
       k.key = '-';
       k.shift = true;
+    } else if (word == "del") {
+      k.key = ui::kKeyDelete;
     } else if (word == "space") {
       k.key = ' ';
     } else if (word.rfind("fn+", 0) == 0 && word.size() == 4) {

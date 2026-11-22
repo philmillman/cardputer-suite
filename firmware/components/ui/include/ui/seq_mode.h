@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "midi/event.h"
 #include "seq/project.h"
@@ -9,6 +10,13 @@
 namespace ui {
 
 constexpr int kProjectSlots = 8;
+
+// Projects saved to the SD card, as <name>.mud. Names are letters, numbers, spaces, - and _.
+constexpr const char* kSdProjectsFolder = "/sd/baymud/projects";
+constexpr const char* kSdProjectExtension = ".mud";
+constexpr int kSdNameLength = 24;
+// Keeps the characters a project name may have, up to kSdNameLength. Returns its length.
+int cleanProjectName(const char* text, char* out, int size);
 
 // Where a track's notes go, kept in seq::Track::profile as an index into profiles(). The
 // first two are built in; synth profiles from SD follow.
@@ -50,6 +58,34 @@ class SeqBackend {
   virtual int fileSize(int slot) = 0;  // -1 when there's no file
   virtual bool writeFile(int slot, const uint8_t* data, int size) = 0;
   virtual int readFile(int slot, uint8_t* out, int capacity) = 0;
+
+  // Projects on the SD card, by name: kSdProjectsFolder/<name>.mud, so they can be shared
+  // and backed up. Without a card these fail, as they do here for a backend with no SD.
+  struct SdName {
+    char text[kSdNameLength + 1] = "";
+  };
+  // The names in name order, up to `max`. -1 when there's no card.
+  virtual int listSdProjects(SdName* out, int max) {
+    (void)out;
+    (void)max;
+    return -1;
+  }
+  virtual int sdProjectSize(const char* name) {
+    (void)name;
+    return -1;
+  }
+  virtual bool writeSdProject(const char* name, const uint8_t* data, int size) {
+    (void)name;
+    (void)data;
+    (void)size;
+    return false;
+  }
+  virtual int readSdProject(const char* name, uint8_t* out, int capacity) {
+    (void)name;
+    (void)out;
+    (void)capacity;
+    return -1;
+  }
 };
 
 enum class StepParam : uint8_t { Note, Velocity, Gate, Probability, Ratchet };
@@ -131,10 +167,18 @@ class SeqMode {
   int slotSize(int slot) { return backend_.fileSize(slot); }
   bool saveSlot(int slot);
   bool loadSlot(int slot);
+  // To and from the SD card, by name. Loading checks the whole file first.
+  bool saveSd(const char* name);
+  bool loadSd(const char* name);
+  // The name last saved or opened on the SD card, offered when saving again.
+  const char* sdName() const { return sdName_; }
   void newProject();
 
  private:
   void applyProject();
+  void encodeProject(std::vector<uint8_t>& out);
+  // Replaces the project with a checked encoding.
+  bool loadBytes(const std::vector<uint8_t>& bytes);
 
   seq::Project& project_;
   seq::Sequencer& sequencer_;
@@ -144,6 +188,7 @@ class SeqMode {
   bool recording_ = false;
   bool dirty_ = false;
   uint8_t entryNote_[seq::kTracks];
+  char sdName_[kSdNameLength + 1] = "";
 };
 
 // "1/16", "1/8T" and so on, for a length in ticks at 96 per quarter note.

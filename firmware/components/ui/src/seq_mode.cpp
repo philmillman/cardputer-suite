@@ -249,23 +249,30 @@ bool SeqMode::takeDirty() {
   return d;
 }
 
-bool SeqMode::saveSlot(int slot) {
-  std::vector<uint8_t> bytes;
-  {
-    // Encoding is quick; the flash write afterwards happens without the lock, so the
-    // sequencer never waits on it.
-    Lock lock(*this);
-    bytes.resize(static_cast<size_t>(seq::encodeProject(project_, nullptr, 0)));
-    seq::encodeProject(project_, bytes.data(), static_cast<int>(bytes.size()));
+int cleanProjectName(const char* text, char* out, int size) {
+  int n = 0;
+  const int limit = size - 1 < kSdNameLength ? size - 1 : kSdNameLength;
+  for (int i = 0; text[i] && n < limit; ++i) {
+    const char c = text[i];
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                    c == ' ' || c == '-' || c == '_';
+    if (ok && !(c == ' ' && n == 0)) out[n++] = c;
   }
-  return backend_.writeFile(slot, bytes.data(), static_cast<int>(bytes.size()));
+  while (n > 0 && out[n - 1] == ' ') --n;  // FAT drops trailing spaces
+  out[n] = '\0';
+  return n;
 }
 
-bool SeqMode::loadSlot(int slot) {
-  const int size = backend_.fileSize(slot);
-  if (size <= 0) return false;
-  std::vector<uint8_t> bytes(static_cast<size_t>(size));
-  if (backend_.readFile(slot, bytes.data(), size) != size) return false;
+void SeqMode::encodeProject(std::vector<uint8_t>& out) {
+  // Encoding is quick; the write afterwards happens without the lock, so the sequencer
+  // never waits on flash or the SD card.
+  Lock lock(*this);
+  out.resize(static_cast<size_t>(seq::encodeProject(project_, nullptr, 0)));
+  seq::encodeProject(project_, out.data(), static_cast<int>(out.size()));
+}
+
+bool SeqMode::loadBytes(const std::vector<uint8_t>& bytes) {
+  const int size = static_cast<int>(bytes.size());
   if (!seq::decodeProject(bytes.data(), size, nullptr)) return false;
   {
     Lock lock(*this);
@@ -276,6 +283,42 @@ bool SeqMode::loadSlot(int slot) {
   }
   applyProject();
   dirty_ = true;  // the working copy becomes this project
+  return true;
+}
+
+bool SeqMode::saveSlot(int slot) {
+  std::vector<uint8_t> bytes;
+  encodeProject(bytes);
+  return backend_.writeFile(slot, bytes.data(), static_cast<int>(bytes.size()));
+}
+
+bool SeqMode::loadSlot(int slot) {
+  const int size = backend_.fileSize(slot);
+  if (size <= 0) return false;
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  if (backend_.readFile(slot, bytes.data(), size) != size) return false;
+  return loadBytes(bytes);
+}
+
+bool SeqMode::saveSd(const char* name) {
+  char clean[kSdNameLength + 1];
+  if (cleanProjectName(name, clean, sizeof(clean)) == 0) return false;
+  std::vector<uint8_t> bytes;
+  encodeProject(bytes);
+  if (!backend_.writeSdProject(clean, bytes.data(), static_cast<int>(bytes.size()))) return false;
+  std::snprintf(sdName_, sizeof(sdName_), "%s", clean);
+  return true;
+}
+
+bool SeqMode::loadSd(const char* name) {
+  // Bigger than any real project, which is a few KB; a file this size isn't one.
+  constexpr int kMaxBytes = 128 * 1024;
+  const int size = backend_.sdProjectSize(name);
+  if (size <= 0 || size > kMaxBytes) return false;
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  if (backend_.readSdProject(name, bytes.data(), size) != size) return false;
+  if (!loadBytes(bytes)) return false;
+  std::snprintf(sdName_, sizeof(sdName_), "%s", name);
   return true;
 }
 
