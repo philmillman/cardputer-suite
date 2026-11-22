@@ -383,6 +383,8 @@ def pdf_flowables(blocks):
             out += pdf_screens(b[1], b[2])
         elif kind == "big":
             out += [pdf_screen(b[1], b[2], CONTENT_W - 4), Spacer(1, 8)]
+        elif kind == "sdtool":
+            pass  # web only
         else:
             raise ValueError(f"unknown block {kind}")
     return out
@@ -542,6 +544,27 @@ def html_figure(name, caption, cls=""):
             f'loading="lazy"><figcaption>{html.escape(caption)}</figcaption></figure>')
 
 
+# The SD card page's tools, by name, cut from its markup between <!-- tool:x --> and
+# <!-- /tool:x -->, so a manual shows the same controls as the page.
+SD_PAGE = ROOT / "web" / "src" / "sd" / "index.html"
+
+
+def sd_tools():
+    text = SD_PAGE.read_text()
+    found = dict(re.findall(r"<!-- tool:([\w-]+) -->(.*?)<!-- /tool:\1 -->", text, re.S))
+    for name in ("unsupported", "card", "baymud", "sistra", "workshop"):
+        if name not in found:
+            raise SystemExit(f"make_manual.py: no tool:{name} in {SD_PAGE}")
+    return found
+
+
+def html_sd_tool(section, intro, seen):
+    tools = sd_tools()
+    return (f'<div class="sd-tool"><h3 id="{slug("Fill the SD card from here", seen)}">'
+            f"Fill the SD card from here</h3><p>{html_markup(intro)}</p>"
+            f'{tools["unsupported"]}{tools["card"]}{tools[section]}</div>')
+
+
 def html_blocks(blocks):
     out, toc, seen = [], [], set()
     open_section = False
@@ -586,6 +609,8 @@ def html_blocks(blocks):
             out.append(f'<div class="screens">{figs}</div>')
         elif kind == "big":
             out.append(html_figure(b[1], b[2], ' class="big"'))
+        elif kind == "sdtool":
+            out.append(html_sd_tool(b[1], b[2], seen))
         else:
             raise ValueError(f"unknown block {kind}")
     if open_section:
@@ -605,6 +630,9 @@ def build_html(book, blocks, version):
     shutil.copyfile(book.pdf, folder / f"{book.key}-manual.pdf")
 
     body, toc = html_blocks(blocks)
+    # The SD card page's script, for a manual with one of its tools.
+    script = ('<script type="module" src="../../sd/sd.js"></script>\n'
+              if any(b[0] == "sdtool" for b in blocks) else "")
     current = ' aria-current="page"'
     # On a phone the bar has room only for each manual's short name.
     def tab(b):
@@ -648,9 +676,14 @@ def build_html(book, blocks, version):
 {body}
 </main>
 <footer><a href="../../">Flash {book.name}</a> &middot; <a href="{book.key}-manual.pdf" download>Download the PDF</a></footer>
-</body>
+{script}</body>
 </html>
 """
+    # The SD card tools find their parts by id, so a chapter can't share one with them.
+    ids = re.findall(r'\bid="([^"]+)"', page)
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise SystemExit(f"make_manual.py: {book.key}'s page uses these ids twice: {', '.join(twice)}")
     (folder / "index.html").write_text(page)
     print(f"wrote {(folder / 'index.html').relative_to(ROOT)}")
 
