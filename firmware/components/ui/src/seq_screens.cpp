@@ -607,7 +607,8 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   }
   static const char* const kLabels[kRows] = {
       "Tempo", "Clock",  "Synth FX", "Pattern",  "Pattern length",
-      "Clear pattern", "Slot", "  Save to slot", "  Load slot", "New project"};
+      "Clear pattern", "Slot", "  Save to slot", "  Load slot", "Save to SD card",
+      "Open from SD card", "New project"};
   for (int i = 0; i < kRows; ++i) {
     rows[i] = ListRow{};
     rows[i].label = kLabels[i];
@@ -638,6 +639,12 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   rows[kSave].opens = true;
   rows[kLoad].opens = true;
   if (slotSizes_[slot_] < 0) rows[kLoad].valueColor = kTextDim;
+  rows[kSdSave].opens = true;
+  if (seq_.sdName()[0]) {
+    std::snprintf(rows[kSdSave].value, sizeof(rows[kSdSave].value), "%s", seq_.sdName());
+    rows[kSdSave].valueColor = kTextDim;
+  }
+  rows[kSdOpen].opens = true;
   rows[kNew].opens = true;
 }
 
@@ -703,6 +710,15 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
         app.confirm(text, this, kLoad);
       }
       break;
+    case kSdSave:
+      if (enter) app.editText("Save as", seq_.sdName()[0] ? seq_.sdName() : "", this, kSdSave,
+                              kSdNameLength);
+      break;
+    case kSdOpen:
+      if (!enter) break;
+      sdList_.refresh();
+      app.push(&sdList_);
+      break;
     case kNew:
       if (enter) app.confirm("Start a new project?", this, kNew);
       break;
@@ -710,6 +726,22 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
       break;
   }
   return true;
+}
+
+void ProjectScreen::onText(int id, const char* text, App& app) {
+  if (id != kSdSave) return;
+  if (cleanProjectName(text, pendingName_, sizeof(pendingName_)) == 0) {
+    app.toast("Needs a name");
+    return;
+  }
+  const int size = seq_.backend().sdProjectSize(pendingName_);
+  if (size >= 0 && std::strcmp(pendingName_, seq_.sdName()) != 0) {
+    char question[48];
+    std::snprintf(question, sizeof(question), "Replace %s on the SD card?", pendingName_);
+    app.confirm(question, this, kSdSave);
+    return;
+  }
+  onConfirm(kSdSave, app);
 }
 
 void ProjectScreen::onConfirm(int id, App& app) {
@@ -732,6 +764,15 @@ void ProjectScreen::onConfirm(int id, App& app) {
                     slot_);
       app.toast(text);
       break;
+    case kSdSave:
+      if (seq_.saveSd(pendingName_)) {
+        std::snprintf(text, sizeof(text), "Saved %s", pendingName_);
+        app.toast(text);
+      } else {
+        app.toast(seq_.backend().listSdProjects(nullptr, 0) < 0 ? "No SD card"
+                                                                : "Couldn't save it", 2500);
+      }
+      break;
     case kNew:
       seq_.newProject();
       app.toast("New project");
@@ -739,6 +780,63 @@ void ProjectScreen::onConfirm(int id, App& app) {
     default:
       break;
   }
+}
+
+// ---- Projects on the SD card ----
+
+void SdProjectListScreen::refresh() {
+  count_ = seq_.backend().listSdProjects(names_, kMax);
+  selected_ = 0;
+  scroll_ = 0;
+}
+
+bool SdProjectListScreen::onKey(const KeyAction& key, App& app) {
+  if (count_ <= 0) return false;
+  if (key.action == Action::Up || key.action == Action::Down) {
+    selected_ = std::clamp(selected_ + (key.action == Action::Up ? -1 : 1), 0, count_ - 1);
+    return true;
+  }
+  if (key.action == Action::Enter) {
+    char question[48];
+    std::snprintf(question, sizeof(question), "Replace this project with %s?",
+                  names_[selected_].text);
+    app.confirm(question, this, 0);
+    return true;
+  }
+  return false;
+}
+
+void SdProjectListScreen::onConfirm(int, App& app) {
+  char text[48];
+  const char* name = names_[selected_].text;
+  if (seq_.loadSd(name)) {
+    std::snprintf(text, sizeof(text), "Opened %s", name);
+    app.toast(text);
+    app.pop();
+  } else {
+    std::snprintf(text, sizeof(text), "Couldn't open %s", name);
+    app.toast(text, 2500);
+  }
+}
+
+void SdProjectListScreen::draw(Canvas& canvas, const Rect& body, App&) {
+  if (count_ <= 0) {
+    canvas.text({body.x, body.y + 30, body.w, 12},
+                count_ < 0 ? "No SD card" : "No projects in baymud/projects", kTextDim,
+                Font::Small, Align::Center);
+    return;
+  }
+  ListRow rows[kMax];
+  for (int i = 0; i < count_; ++i) {
+    rows[i] = ListRow{};
+    rows[i].label = names_[i].text;
+    rows[i].opens = true;
+    if (std::strcmp(names_[i].text, seq_.sdName()) == 0) {
+      std::snprintf(rows[i].value, sizeof(rows[i].value), "open now");
+      rows[i].valueColor = kGood;
+    }
+  }
+  drawList(canvas, body.inset(2), rows, count_, selected_, scroll_);
 }
 
 void ProjectScreen::draw(Canvas& canvas, const Rect& body, App& app) {

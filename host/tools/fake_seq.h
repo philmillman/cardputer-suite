@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <cstdio>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "midi/event.h"
@@ -34,6 +36,33 @@ class FakeSeq : public ui::SeqBackend, public midi::Sink {
     std::copy(it->second.begin(), it->second.begin() + n, out);
     return n;
   }
+  int listSdProjects(SdName* out, int max) override {
+    if (!sdCard) return -1;
+    int n = 0;
+    for (const auto& [name, bytes] : sdFiles) {  // a std::map is in name order already
+      if (n == max) break;
+      if (out) std::snprintf(out[n].text, sizeof(out[n].text), "%s", name.c_str());
+      ++n;
+    }
+    return n;
+  }
+  int sdProjectSize(const char* name) override {
+    auto it = sdFiles.find(name);
+    return !sdCard || it == sdFiles.end() ? -1 : static_cast<int>(it->second.size());
+  }
+  bool writeSdProject(const char* name, const uint8_t* data, int size) override {
+    if (!sdCard) return false;
+    if (depth != 0) lockedWrites++;
+    sdFiles[name].assign(data, data + size);
+    return true;
+  }
+  int readSdProject(const char* name, uint8_t* out, int capacity) override {
+    auto it = sdFiles.find(name);
+    if (!sdCard || it == sdFiles.end()) return -1;
+    const int n = std::min(capacity, static_cast<int>(it->second.size()));
+    std::copy(it->second.begin(), it->second.begin() + n, out);
+    return n;
+  }
   void send(const midi::Event& e) override { sent.push_back(e); }
 
   int depth = 0;
@@ -43,5 +72,7 @@ class FakeSeq : public ui::SeqBackend, public midi::Sink {
   ui::SynthSetup synth;
   int synthSends = 0;
   std::map<int, std::vector<uint8_t>> files;
+  bool sdCard = true;
+  std::map<std::string, std::vector<uint8_t>> sdFiles;
   std::vector<midi::Event> sent;
 };

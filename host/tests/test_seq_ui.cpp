@@ -292,6 +292,59 @@ TEST(seq_ui_project_page_clear_and_save) {
   CHECK_EQ(r.fake.depth, 0);
 }
 
+TEST(seq_ui_project_page_saves_and_opens_on_the_sd_card) {
+  Rig& r = *fresh();
+  r.mode.toggleStep(3);
+  r.mode.setBpm(9700);
+  // Save to SD card, typing a name with characters a file can't have.
+  r.keys("fn+4 down down down down down down down down down enter j a m ? 1 enter");
+  CHECK_EQ(r.fake.sdFiles.count("jam1"), 1u);
+  CHECK(std::strcmp(r.mode.sdName(), "jam1") == 0);
+  CHECK_EQ(r.fake.lockedWrites, 0);
+
+  // A second name that's already on the card asks first.
+  r.fake.sdFiles["other"] = r.fake.sdFiles["jam1"];
+  r.mode.toggleStep(5);
+  r.keys("enter");  // the name box opens with "jam1"
+  r.keys("del del del del o t h e r enter");
+  CHECK_EQ(r.app.stackDepth(), 1);  // the confirm
+  r.keys("y");
+  CHECK(r.fake.sdFiles["other"].size() > r.fake.sdFiles["jam1"].size());
+
+  // Open from SD card, after a new project: the list is in name order.
+  r.keys("down down enter y");  // New project
+  CHECK(r.mode.step(3) == nullptr);
+  r.keys("up enter");  // Open from SD card
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("enter y");  // jam1, the first
+  CHECK(r.mode.step(3) != nullptr);
+  CHECK(r.mode.step(5) == nullptr);
+  CHECK_EQ(r.project.bpmHundredths, 9700u);
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_project_page_sd_without_a_card) {
+  Rig& r = *fresh();
+  r.fake.sdCard = false;
+  r.mode.toggleStep(2);
+  CHECK(!r.mode.saveSd("jam"));
+  CHECK(!r.mode.loadSd("jam"));
+  r.keys("fn+4 down down down down down down down down down down enter");  // Open
+  CHECK_EQ(r.app.stackDepth(), 1);  // the list, saying there's no card
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(r.mode.step(2) != nullptr);
+}
+
+TEST(seq_ui_project_names_are_cleaned) {
+  char out[kSdNameLength + 1];
+  CHECK_EQ(cleanProjectName("  my song: take 2/3  ", out, sizeof(out)), 15);
+  CHECK(std::strcmp(out, "my song take 23") == 0);
+  CHECK_EQ(cleanProjectName("???", out, sizeof(out)), 0);
+  CHECK_EQ(cleanProjectName("abcdefghijklmnopqrstuvwxyz0123", out, sizeof(out)), kSdNameLength);
+}
+
 TEST(seq_ui_project_page_synth_preset) {
   Rig& r = *fresh();
   r.keys("fn+4 down down right right");  // Synth FX

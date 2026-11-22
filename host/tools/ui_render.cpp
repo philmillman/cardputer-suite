@@ -303,6 +303,13 @@ std::vector<Scenario> scenarios() {
   addSeq("seq_project_load", "fn+4 down down down down down down down down enter", [](ui::SeqMode& m) {
     m.saveSlot(1);
   });
+  addSeq("seq_project_sd", "fn+4 down down down down down down down down down down enter",
+         [song](ui::SeqMode& m) {
+           song(m);
+           m.saveSd("Bay Mud demo");
+           m.saveSd("night drive");
+           m.saveSd("jam 2");
+         });
   auto addLfo = [&](const char* name, const char* keys, std::function<void(ui::LfoMode&)> setUp) {
     add(name, Mode::Lfo, keys);
     list.back().setUpLfo = std::move(setUp);
