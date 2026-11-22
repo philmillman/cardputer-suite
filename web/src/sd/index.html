@@ -24,15 +24,19 @@
         the card.</p>
     </header>
 
+    <!-- tool:unsupported -->
     <p id="unsupported" class="notice error" hidden>This browser can't write to folders on
       this computer. Use Chrome or Edge on a computer.</p>
+    <!-- /tool:unsupported -->
 
     <section class="step">
       <div class="chapter-head"><span class="pill">1</span><h2>Choose the SD card</h2></div>
+      <!-- tool:card -->
       <button id="pick" type="button">Choose the SD card</button>
       <p class="hint">Pick the card itself (its top folder), and allow the page to edit it.
         Any folder works too, to copy to a card later.</p>
       <div id="card-status" class="notice" hidden></div>
+      <!-- /tool:card -->
     </section>
 
     <section class="step" id="baymud">
@@ -40,6 +44,7 @@
       <p>LFO mode sends its LFOs to the CCs of your gear, by name, from a chart per device in
         <span class="m">/midi/devices</span>, with ready-made setups in
         <span class="m">/midi/setups</span>. The board reads up to 32 charts.</p>
+      <!-- tool:baymud -->
       <div class="needs-card">
         <div id="midi-status" class="notice" hidden></div>
         <div id="midi-on-card" class="picklist" hidden></div>
@@ -62,6 +67,7 @@
         <progress id="midi-progress" max="1" value="0" hidden></progress>
         <pre id="midi-log" class="log" hidden></pre>
       </div>
+      <!-- /tool:baymud -->
     </section>
 
     <section class="step sistra" id="sistra">
@@ -70,6 +76,7 @@
         16-bit mono. Converting them here, with a better resampler than the board's, means
         they load as they are. Any sound file this browser can play works: WAV, AIFF, FLAC,
         MP3, OGG or M4A.</p>
+      <!-- tool:sistra -->
       <div class="needs-card">
         <div id="samples-status" class="notice" hidden></div>
 
@@ -119,6 +126,7 @@
         <button id="samples-clear" type="button" class="quiet" hidden>Clear the list</button>
         <progress id="samples-progress" max="1" value="0" hidden></progress>
       </div>
+      <!-- /tool:sistra -->
     </section>
 
     <section class="step" id="workshop">
@@ -126,10 +134,11 @@
       <p>Workshop Cardputer can fetch cards over WiFi itself. With the catalogue and the
         cards you want on the SD card, it writes them anywhere, with no WiFi. They go in
         <span class="m">/wscards</span>.</p>
+      <!-- tool:workshop -->
       <div class="needs-card">
         <div id="cards-status" class="notice" hidden></div>
         <button id="cards-load" type="button">Load the catalogue</button>
-        <div id="cards" hidden>
+        <div id="cards-picker" hidden>
           <input id="cards-search" class="search" type="search" placeholder="Search cards" autocomplete="off">
           <fieldset>
             <legend>Show</legend>
@@ -147,6 +156,7 @@
         <progress id="cards-progress" max="1" value="0" hidden></progress>
         <pre id="cards-log" class="log" hidden></pre>
       </div>
+      <!-- /tool:workshop -->
     </section>
   </main>
 

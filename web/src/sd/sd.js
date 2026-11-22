@@ -1,6 +1,9 @@
 // The SD card page: writes what each firmware reads off the card, straight to a folder
 // the person picks (the File System Access API, in Chrome and Edge). The rules are in
 // sd-lib.js; this is the clicking and the files.
+//
+// The manuals load it too, each with only its own section (host/tools/make_manual.py takes
+// the markup from this folder's index.html), so every section is optional.
 
 import {
   MIDI, PENCIL, SAMPLES, CARDS,
@@ -12,6 +15,16 @@ import {
 
 const $ = (id) => document.getElementById(id);
 let root = null;  // the SD card's top folder
+
+// The sections on this page.
+const has = {
+  midi: !!$("midi-bundle"),
+  samples: !!$("samples-rows"),
+  cards: !!$("cards-list"),
+};
+
+// The ready-made charts sit beside this script, wherever the page that loads it is.
+const bundled = (path) => new URL(`midi/${path}`, import.meta.url).href;
 
 // ---------------------------------------------------------------------------------------
 // Files
@@ -176,7 +189,12 @@ async function pickCard() {
   const warning = inside.includes(lower)
     ? ` That looks like a folder on the card, not the card itself; choose its top folder.` : "";
   status("card-status", `Writing to "${dir.name}".` + warning, warning ? "error" : "ok");
-  await Promise.all([midiScan(), samplesScan(), cardsScan()]);
+  await Promise.all([
+    has.midi && midiScan(),
+    has.samples && samplesScan(),
+    has.cards && cardsScan(),
+  ]);
+  refreshButtons();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -299,7 +317,7 @@ function midiRenderMore(room = midiFree() - midiNewPicks()) {
 
 async function midiLoadBundle() {
   try {
-    midi.bundle = (await fetchJson("midi/index.json")).charts;
+    midi.bundle = (await fetchJson(bundled("index.json"))).charts;
   } catch {
     midi.bundle = [];
     $("midi-bundle").replaceChildren(el("p", { class: "dim" }, "The ready-made charts aren't on this copy of the page."));
@@ -329,7 +347,7 @@ async function midiLoadMore() {
 // Writes the licence and the readme beside the charts, as the repo's midi/ has them.
 async function midiWriteLicence(dir) {
   for (const name of ["LICENSE.txt", "README.txt"]) {
-    const bytes = await fetchBytes(`midi/${name}`).catch(() => null);
+    const bytes = await fetchBytes(bundled(name)).catch(() => null);
     if (bytes && !sameBytes(bytes, await readBytes(dir, name))) await writeBytes(dir, name, bytes);
   }
 }
@@ -345,13 +363,13 @@ async function midiCopyBundle() {
     for (const item of picked) {
       midiBar.set(done / picked.length);
       try {
-        const chart = await fetchBytes(`midi/devices/${encodeURIComponent(item.file)}`);
+        const chart = await fetchBytes(bundled(`devices/${encodeURIComponent(item.file)}`));
         const same = sameBytes(chart, await readBytes(devices, item.file));
         if (!same) await writeBytes(devices, item.file, chart);
         let note = same ? "already there" : "copied";
         if (item.setups) {
           const name = item.file.replace(/\.csv$/i, ".txt");
-          const text = await fetchBytes(`midi/setups/${encodeURIComponent(name)}`);
+          const text = await fetchBytes(bundled(`setups/${encodeURIComponent(name)}`));
           if (!sameBytes(text, await readBytes(setups, name))) {
             await writeBytes(setups, name, text);
             note += ", setups copied";
@@ -443,7 +461,7 @@ async function countWavs(dir, depth = 0) {
 async function samplesScan() {
   samples.onCard = await countWavs(await folder(SAMPLES.folder));
   status("samples-status",
-    samples.onCard ? `${samples.onCard} WAVs in /samples on the card.` : "No samples on the card yet.");
+    samples.onCard ? `${plural(samples.onCard, "WAV")} in /samples on the card.` : "No samples on the card yet.");
 }
 
 // Adds files to the list: [{file, sub}], where `sub` is the folders the file was in under
@@ -657,12 +675,13 @@ async function cardsLoad() {
       return;
     }
     $("cards-load").hidden = true;
-    $("cards").hidden = false;
+    $("cards-picker").hidden = false;
     cardsRender();
   });
 }
 
 function cardsRender() {
+  if (!cards.list) return;
   const known = knownHashes(cards.list);
   cards.stale = [...cards.have].filter((s) => !known.has(s));
   const prune = $("cards-prune");
@@ -798,28 +817,28 @@ async function cardsPrune() {
 function refreshButtons() {
   const off = busy || !root;
   $("pick").disabled = busy;
-  $("midi-bundle-copy").disabled = off || !midi.bundlePicked.size;
-  $("midi-more-copy").disabled = off || !midi.morePicked.size;
-  $("midi-more-load").disabled = off;
-  $("samples-copy").disabled = off || !samples.queue.some((q) => q.state === "waiting");
-  $("cards-load").disabled = off;
-  $("cards-copy").disabled = off || !cards.list;
-  $("cards-prune").disabled = off;
+  if (has.midi) {
+    $("midi-bundle-copy").disabled = off || !midi.bundlePicked.size;
+    $("midi-more-copy").disabled = off || !midi.morePicked.size;
+    $("midi-more-load").disabled = off;
+  }
+  if (has.samples) $("samples-copy").disabled = off || !samples.queue.some((q) => q.state === "waiting");
+  if (has.cards) {
+    $("cards-load").disabled = off;
+    $("cards-copy").disabled = off || !cards.list;
+    $("cards-prune").disabled = off;
+  }
 }
 
-function start() {
-  if (!("showDirectoryPicker" in window)) {
-    $("unsupported").hidden = false;
-    $("pick").disabled = true;
-    return;
-  }
-  $("pick").addEventListener("click", pickCard);
-
+function startMidi() {
   $("midi-bundle-copy").addEventListener("click", midiCopyBundle);
   $("midi-more-load").addEventListener("click", midiLoadMore);
   $("midi-more-copy").addEventListener("click", midiCopyMore);
   $("midi-search").addEventListener("input", () => midiRenderMore());
+  midiLoadBundle();
+}
 
+function startSamples() {
   $("samples-files").addEventListener("change", (event) => {
     samplesAdd([...event.target.files].map((file) => ({ file, sub: "" })));
     event.target.value = "";
@@ -856,15 +875,27 @@ function start() {
   $("samples-copy").addEventListener("click", samplesCopy);
   $("samples-clear").addEventListener("click", samplesClear);
   for (const radio of document.querySelectorAll('input[name="rate"]')) radio.addEventListener("change", samplesTotal);
+}
 
+function startCards() {
   $("cards-load").addEventListener("click", cardsLoad);
   $("cards-copy").addEventListener("click", cardsCopy);
   $("cards-prune").addEventListener("click", () => exclusive(cardsPrune));
   $("cards-search").addEventListener("input", cardsRender);
   $("cards-skip-16mb").addEventListener("change", cardsRender);
   for (const radio of document.querySelectorAll('input[name="cards-show"]')) radio.addEventListener("change", cardsRender);
+}
 
-  midiLoadBundle();
+function start() {
+  if (!("showDirectoryPicker" in window)) {
+    $("unsupported").hidden = false;
+    $("pick").disabled = true;
+    return;
+  }
+  $("pick").addEventListener("click", pickCard);
+  if (has.midi) startMidi();
+  if (has.samples) startSamples();
+  if (has.cards) startCards();
   refreshButtons();
 }
 

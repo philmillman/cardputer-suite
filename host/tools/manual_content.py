@@ -58,6 +58,12 @@ def big_screen(name, caption):
     return [("big", name, caption)]
 
 
+def sd_tool(section, intro):
+    # One of the SD card page's tools ("baymud", "sistra" or "workshop"), working, in the
+    # web manual. The PDF leaves it out, so the text around it has to say where the page is.
+    return [("sdtool", section, intro)]
+
+
 # ---- Bay Mud ----
 
 def device_rows():
@@ -447,6 +453,9 @@ env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release 
             "reads. The firmware repo's <m>midi/</m> folder can also be copied to the card as it "
             "is. Files are read at start-up; a mistake in one is listed on the splash with its "
             "file and line, and the rest still load.")]
+    s += sd_tool("baymud", "With the SD card in this computer's card reader, in Chrome or Edge, "
+                 "this copies charts to it: the ready-made ones with their setups, and any other "
+                 "from pencilresearch/midi.")
     s += h2("Synth profiles")
     s += [P("A profile names a synth's CCs, so the Track and LFO pages show <m>74 Cutoff</m> "
             "instead of <m>CC74</m>, and can set the channel it listens on. Up to 24 CCs, and 16 "
@@ -761,6 +770,9 @@ def workshop():
     s += code("python3 tools/fetch_cards.py /Volumes/SDCARD")
     s += [P("<m>--no-firmware</m> takes the catalogue alone, and <m>--only \"simple midi\"</m> "
             "takes matching cards.")]
+    s += sd_tool("workshop", "With the SD card in this computer's card reader, in Chrome or Edge, "
+                 "this copies the catalogue and the cards you tick to it, each checked against "
+                 "its hash.")
     s += screens([("cards_missing", "No SD card catalogue yet"),
                   ("cards_building", "Reading a new catalogue")])
 
@@ -874,6 +886,8 @@ def sistra():
             "16-bit mono at 32kHz, 24kHz or 16kHz, what the pool holds, resampled better than "
             "the board can. Set the Samples page to the same rate with <k>q</k>, and they load "
             "as they are. It can trim silence, normalise, and cut anything over 60 seconds.")]
+    s += sd_tool("sistra", "With the SD card in this computer's card reader, in Chrome or Edge, "
+                 "this converts sound files, or whole folders of them, into <m>/samples</m> on it.")
 
     # ---- Patterns
     s += chapter("PAT", "Patterns",

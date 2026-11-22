@@ -334,6 +334,17 @@ progress {
 
 /* ---- The SD card page ---- */
 
+/* A tool from the SD card page inside a manual, set apart from the text around it. */
+.sd-tool {
+  margin: 24px 0;
+  padding: 4px 16px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+}
+
+.sd-tool > h3 { margin-top: 12px; }
+
 /* Each section's controls wait for a card. */
 body:not(.has-card) .needs-card { opacity: 0.4; pointer-events: none; }
 body.busy .needs-card button { pointer-events: none; }
