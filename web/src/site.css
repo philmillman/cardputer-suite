@@ -420,7 +420,10 @@ label.row { display: block; margin: 4px 0; }
 
 .pickbtn:hover { color: var(--mint); border-color: var(--mint); }
 
-#samples-table td { word-break: break-word; }
+/* The file and its path give way first, breaking anywhere; the length stays on one line,
+   and the state only breaks between words. */
+#samples-table td:nth-child(-n+2) { overflow-wrap: anywhere; }
+#samples-table td:nth-child(3) { white-space: nowrap; }
 .m-state.good { color: var(--good); }
 .m-state.bad { color: var(--bad); }
 
