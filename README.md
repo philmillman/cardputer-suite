@@ -125,6 +125,8 @@ them from a card reader, in Chrome or Edge, writing straight to the card:
   [pencilresearch/midi](https://github.com/pencilresearch/midi), within the board's limits.
 - **Sistra Cardputer:** converts WAV, AIFF, FLAC, MP3, OGG or M4A files, or whole folders, to the 16-bit mono at 32kHz,
   24kHz or 16kHz its pool holds, with silence trimmed.
+- **Demo projects:** a song for Bay Mud's Sequencer on its internal synth, and a beat for
+  Sistra Cardputer made from public domain recordings.
 - **Workshop Cardputer:** the catalogue, and the firmware of the cards you tick, checked
   against their hashes. `host/tools/fetch_cards.py` does the same from the command line.
 
@@ -211,3 +213,4 @@ needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 | `docs/` | The three manuals, how each firmware works, and the board's hardware notes and bring-up results |
 | `profiles/` | An example synth profile, for `/profiles` on Bay Mud's SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on Bay Mud's SD card (CC BY-SA 4.0) |
+| `demos/` | The demo projects for Bay Mud and Sistra Cardputer, and the Sistra demo's public domain samples, as the SD card page copies them |

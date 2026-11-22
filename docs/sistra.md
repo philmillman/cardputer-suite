@@ -130,6 +130,7 @@ up to 60 seconds long.
 | `/samples/rec` | Recordings: `rec-001.wav`, `rec-002.wav` and on |
 | `/sistra/projects` | Saved projects, `name.sis` |
 | `/sistra/working.sis` | The working copy, saved three seconds after each change and opened at start-up |
+| `/samples/demo`, `/sistra/projects/demo.sis` | The demo, from the SD card page: eight samples cut from public domain recordings, and a project that plays them (`demos/` in this repo) |
 
 The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/)
 (`web/src/sd/`) converts sound files, or whole folders of them in their own layout, into

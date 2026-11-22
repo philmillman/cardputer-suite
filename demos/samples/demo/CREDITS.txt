@@ -1,0 +1,44 @@
+Sistra Cardputer demo samples
+
+Cut from public domain and CC0 recordings on Wikimedia Commons, converted to 16-bit
+mono at 32kHz by host/tools/make_demo_samples.py in the Cardputer Suite repo.
+
+kick.wav
+  https://commons.wikimedia.org/wiki/File:Cr78.ogg
+  Public domain. Ianmacm (a Roland CR-78 pattern).
+  Cut 0.780s to 1.030s.
+
+hat closed.wav
+  https://commons.wikimedia.org/wiki/File:Cr78.ogg
+  Public domain. Ianmacm (a Roland CR-78 pattern).
+  Cut 0.280s to 0.405s.
+
+snare.wav
+  https://commons.wikimedia.org/wiki/File:Ba_dum_bum_stings.ogg
+  CC0. eggsandwichent, via Freesound.
+  Cut 4.225s to 4.490s.
+
+hat open.wav
+  https://commons.wikimedia.org/wiki/File:Cymbal_sounds.ogg
+  Public domain. aradlaw, via PDsounds.
+  Cut 0.430s to 1.600s.
+
+claves.wav
+  https://commons.wikimedia.org/wiki/File:Claves.ogg
+  Public domain. Wikipedia user wikipedia-ce.
+  Cut 4.065s to 4.600s.
+
+bell.wav
+  https://commons.wikimedia.org/wiki/File:Gong_or_bell_vibrant_%28short%29.ogg
+  CC0. stephan, via PDsounds.
+  Cut 0.280s to 3.500s.
+
+kantele.wav
+  https://commons.wikimedia.org/wiki/File:DIY_kantele_sample_raw.ogg
+  CC0. Olli Niemitalo.
+  Cut 43.150s to 46.500s.
+
+saturn.wav
+  https://commons.wikimedia.org/wiki/File:Saturn_sound.ogg
+  Public domain. NASA/JPL/University of Iowa (Cassini's radio and plasma wave instrument).
+  Cut 5.000s to 11.000s.

@@ -245,8 +245,8 @@ def bay_mud():
         ["<m>2 Steps</m>", "The selected track's steps, 16 at a time"],
         ["<m>3 Track</m>", "Output, channel, the synth's sound, voices and level, length, step "
          "size, mute, arp and MIDI effects"],
-        ["<m>4 Project</m>", "Tempo, clock, the synth's effects, pattern length, clearing, and 8 "
-         "save slots"],
+        ["<m>4 Project</m>", "Tempo, clock, the synth's effects, pattern length, clearing, 8 save "
+         "slots, and projects on the SD card"],
         ["<m>5 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += [P("<k>Space</k> starts and stops on every page. On Patterns, <k>m</k> mutes the track, "
@@ -317,6 +317,13 @@ def bay_mud():
             "survives a restart. Project has 8 save slots; saving over a used slot, loading and "
             "starting a new project all ask first. Projects saved before tracks had their own "
             "sounds play every track with the preset that was the project's.")]
+    s += [P("<b>Save to SD card</b> asks for a name and saves the project to "
+            "<m>/baymud/projects</m> on the card, as <m>name.mud</m>, to keep, back up or share. "
+            "<b>Open from SD card</b> lists them; <k>Enter</k> opens one after a yes. The SD card "
+            "page puts a demo project there, <m>Bay Mud demo</m>, played by the internal synth. "
+            "A project names synth profiles by number, so one that uses profiles plays them as "
+            "the board opening it numbers its own.")]
+    s += screens([("seq_project_sd", "Open from SD card: the projects on the card")])
     s += screens([("seq_patterns_queued_rec", "A queued pattern, and recording armed")])
 
     # ---- LFO
@@ -446,6 +453,7 @@ env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release 
 /profiles/                synth profiles, one .txt per synth
 /midi/devices/            device CC charts, pencilresearch CSV
 /midi/setups/             ready-made LFO setups, one .txt per device
+/baymud/projects/         sequencer projects, one .mud each
 """)
     s += [P("The SD card page at <m>cardputer.philmill.dev/sd</m>, in Chrome or Edge, fills "
             "<m>/midi</m> from a card reader: the charts that come with Bay Mud and their setups, "
@@ -455,7 +463,7 @@ env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release 
             "file and line, and the rest still load.")]
     s += sd_tool("baymud", "With the SD card in this computer's card reader, in Chrome or Edge, "
                  "this copies charts to it: the ready-made ones with their setups, and any other "
-                 "from pencilresearch/midi.")
+                 "from pencilresearch/midi. It also copies the Sequencer's demo project.")
     s += h2("Synth profiles")
     s += [P("A profile names a synth's CCs, so the Track and LFO pages show <m>74 Cutoff</m> "
             "instead of <m>CC74</m>, and can set the channel it listens on. Up to 24 CCs, and 16 "
@@ -886,8 +894,13 @@ def sistra():
             "16-bit mono at 32kHz, 24kHz or 16kHz, what the pool holds, resampled better than "
             "the board can. Set the Samples page to the same rate with <k>q</k>, and they load "
             "as they are. It can trim silence, normalise, and cut anything over 60 seconds.")]
+    s += [P("The same page has a demo project: a beat made from public domain recordings, with "
+            "kantele phrases and NASA's recording of Saturn under it. It puts the samples in "
+            "<m>samples/demo</m> and the project in <m>sistra/projects</m>; on Project, "
+            "<b>Open</b> lists it as <m>demo</m>.")]
     s += sd_tool("sistra", "With the SD card in this computer's card reader, in Chrome or Edge, "
-                 "this converts sound files, or whole folders of them, into <m>/samples</m> on it.")
+                 "this converts sound files, or whole folders of them, into <m>/samples</m> on it, "
+                 "or copies the demo.")
 
     # ---- Patterns
     s += chapter("PAT", "Patterns",

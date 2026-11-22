@@ -37,6 +37,8 @@ HOST = os.path.join(ROOT, "host")
 MANUALS = os.path.join(HOST, "out", "manual", "site")
 # The LFO device charts and setups, offered ready-made on the SD card page.
 MIDI = os.path.join(ROOT, "midi")
+# The demo projects and the Sistra demo's samples, offered on the SD card page.
+DEMOS = os.path.join(ROOT, "demos")
 
 # The splash of each firmware, shown beside its checkbox.
 IMAGES = {
@@ -118,6 +120,26 @@ def bundle_midi(out):
         json.dump({"charts": charts}, fp, indent=2)
 
 
+def bundle_demos(out):
+    """Copies the demo projects in demos/ beside the SD card page, laid out as on the card,
+    with an index of each firmware's files: Bay Mud's project, and Sistra's samples and
+    project. host/tools/make_demos.cpp makes the projects."""
+    files = {"baymud": [], "sistra": []}
+    for folder, _, names in os.walk(DEMOS):
+        for name in sorted(names):
+            if name.startswith(".") or name == "README.md":
+                continue
+            path = os.path.relpath(os.path.join(folder, name), DEMOS).replace(os.sep, "/")
+            which = "baymud" if path.startswith("baymud/") else "sistra"
+            files[which].append(path)
+            os.makedirs(os.path.join(out, os.path.dirname(path)), exist_ok=True)
+            shutil.copyfile(os.path.join(folder, name), os.path.join(out, path))
+    for which in files:
+        files[which].sort()
+    with open(os.path.join(out, "index.json"), "w") as fp:
+        json.dump(files, fp, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skip-build", action="store_true",
@@ -175,6 +197,7 @@ def main():
     for name, source in IMAGES.items():
         shutil.copyfile(source, os.path.join(DIST, name))
     bundle_midi(os.path.join(DIST, "sd", "midi"))
+    bundle_demos(os.path.join(DIST, "sd", "demos"))
 
     # The manuals need reportlab, fonttools and Pillow, so they run outside -I.
     if not args.skip_manual:
