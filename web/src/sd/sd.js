@@ -23,8 +23,11 @@ const has = {
   cards: !!$("cards-list"),
 };
 
-// The ready-made charts sit beside this script, wherever the page that loads it is.
+// The ready-made charts and the demos sit beside this script, wherever the page that
+// loads it is.
 const bundled = (path) => new URL(`midi/${path}`, import.meta.url).href;
+const demoFile = (path) =>
+  new URL(`demos/${path.split("/").map(encodeURIComponent).join("/")}`, import.meta.url).href;
 
 // ---------------------------------------------------------------------------------------
 // Files
@@ -433,6 +436,36 @@ async function midiRemove(file) {
 }
 
 // ---------------------------------------------------------------------------------------
+// The demo projects: files from demos/ beside this script (web/build.py lists them in its
+// index.json, by firmware), copied to the same paths on the card.
+
+async function copyDemo(which, statusId) {
+  await exclusive(async () => {
+    status(statusId, "Copying...");
+    try {
+      const index = await fetchJson(demoFile("index.json"));
+      const paths = index[which] || [];
+      if (!paths.length) throw new Error("this copy of the page has no demo");
+      let copied = 0;
+      for (const path of paths) {
+        const parts = path.split("/");
+        const name = parts.pop();
+        const bytes = await fetchBytes(demoFile(path));
+        const dir = await folder(parts.join("/"), true);
+        if (!sameBytes(bytes, await readBytes(dir, name))) {
+          await writeBytes(dir, name, bytes);
+          copied++;
+        }
+      }
+      status(statusId, copied ? `Copied ${plural(copied, "file")}.` : "It's on the card already.", "ok");
+    } catch (error) {
+      status(statusId, `Couldn't copy it: ${error.message}`, "error");
+    }
+    if (which === "sistra" && has.samples) await samplesScan();
+  });
+}
+
+// ---------------------------------------------------------------------------------------
 // 3. Sistra's samples
 
 const samples = {
@@ -818,11 +851,15 @@ function refreshButtons() {
   const off = busy || !root;
   $("pick").disabled = busy;
   if (has.midi) {
+    $("baymud-demo-copy").disabled = off;
     $("midi-bundle-copy").disabled = off || !midi.bundlePicked.size;
     $("midi-more-copy").disabled = off || !midi.morePicked.size;
     $("midi-more-load").disabled = off;
   }
-  if (has.samples) $("samples-copy").disabled = off || !samples.queue.some((q) => q.state === "waiting");
+  if (has.samples) {
+    $("samples-copy").disabled = off || !samples.queue.some((q) => q.state === "waiting");
+    $("sistra-demo-copy").disabled = off;
+  }
   if (has.cards) {
     $("cards-load").disabled = off;
     $("cards-copy").disabled = off || !cards.list;
@@ -831,6 +868,7 @@ function refreshButtons() {
 }
 
 function startMidi() {
+  $("baymud-demo-copy").addEventListener("click", () => copyDemo("baymud", "baymud-demo-status"));
   $("midi-bundle-copy").addEventListener("click", midiCopyBundle);
   $("midi-more-load").addEventListener("click", midiLoadMore);
   $("midi-more-copy").addEventListener("click", midiCopyMore);
@@ -839,6 +877,7 @@ function startMidi() {
 }
 
 function startSamples() {
+  $("sistra-demo-copy").addEventListener("click", () => copyDemo("sistra", "sistra-demo-status"));
   $("samples-files").addEventListener("change", (event) => {
     samplesAdd([...event.target.files].map((file) => ({ file, sub: "" })));
     event.target.value = "";

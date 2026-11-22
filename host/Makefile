@@ -13,7 +13,7 @@ LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tool
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting manual clean cards-check
+.PHONY: all test render bench ui sting manual clean cards-check demos
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -34,6 +34,16 @@ $(BUILD)/ui_render: $(LIB_SRC) tools/ui_render.cpp $(LIB_HDR)
 
 test: $(BUILD)/run_tests
 	./$(BUILD)/run_tests
+
+$(BUILD)/make_demos: $(LIB_SRC) tools/make_demos.cpp $(LIB_HDR)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/make_demos.cpp -o $@
+
+# The demo projects the SD card page offers, in ../demos as the card has them, made with the
+# firmwares' own encoders, and renders of both in host/out to listen to.
+demos: $(BUILD)/make_demos
+	@mkdir -p out $(ROOT)/demos/baymud/projects $(ROOT)/demos/sistra/projects
+	@./$(BUILD)/make_demos $(ROOT)/demos out
 
 $(BUILD)/cards_check: $(LIB_SRC) tools/cards_check.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
