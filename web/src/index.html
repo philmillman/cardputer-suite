@@ -9,8 +9,8 @@
 </head>
 <body>
   <nav class="bar" aria-label="Site">
-    <a class="home" href="./" aria-current="page">Cardputer Flasher</a>
-    <a class="tool" href="sd/">SD card</a>
+    <a class="home" href="./" aria-current="page">Flasher</a>
+    <a class="tool" href="sd/">SD tools</a>
     <span class="books"><span class="label">Manuals</span><a href="manual/bay-mud/">Bay Mud</a><a href="manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
   </nav>
 
@@ -29,27 +29,36 @@
     <section class="step">
       <div class="chapter-head"><span class="pill">1</span><h2>Choose what to flash</h2></div>
       <div class="choices">
-        <label class="choice">
-          <input type="checkbox" id="pick-baymud" checked>
-          <img src="baymud.gif" alt="Bay Mud's start-up screen" width="480" height="270">
-          <span class="name">Bay Mud</span>
-          <span class="what">Guitar Synth, Sequencer and LFO modes</span>
-          <span class="meta" id="meta-baymud"></span>
-        </label>
-        <label class="choice">
-          <input type="checkbox" id="pick-workshop" checked>
-          <img src="workshop.gif" alt="Workshop Cardputer's start-up screen" width="480" height="270">
-          <span class="name">Workshop Cardputer</span>
-          <span class="what">Writes Workshop Computer program cards</span>
-          <span class="meta" id="meta-workshop"></span>
-        </label>
-        <label class="choice sistra">
-          <input type="checkbox" id="pick-sistra">
-          <img src="sistra.gif" alt="Sistra Cardputer's start-up screen" width="480" height="270">
-          <span class="name">Sistra Cardputer</span>
-          <span class="what">16-track sampler and step sequencer, on its own</span>
-          <span class="meta" id="meta-sistra"></span>
-        </label>
+        <div class="pick-card">
+          <label class="choice">
+            <input type="checkbox" id="pick-baymud" checked>
+            <img src="baymud.gif" alt="Bay Mud's start-up screen" width="480" height="270">
+            <span class="name">Bay Mud</span>
+            <span class="what">Guitar Synth, Sequencer and LFO modes</span>
+            <span class="meta" id="meta-baymud"></span>
+          </label>
+          <a class="manual-link" href="manual/bay-mud/">Bay Mud manual</a>
+        </div>
+        <div class="pick-card">
+          <label class="choice">
+            <input type="checkbox" id="pick-workshop" checked>
+            <img src="workshop.gif" alt="Workshop Cardputer's start-up screen" width="480" height="270">
+            <span class="name">Workshop Cardputer</span>
+            <span class="what">Writes Workshop Computer program cards</span>
+            <span class="meta" id="meta-workshop"></span>
+          </label>
+          <a class="manual-link" href="manual/workshop/">Workshop Cardputer manual</a>
+        </div>
+        <div class="pick-card">
+          <label class="choice sistra">
+            <input type="checkbox" id="pick-sistra">
+            <img src="sistra.gif" alt="Sistra Cardputer's start-up screen" width="480" height="270">
+            <span class="name">Sistra Cardputer</span>
+            <span class="what">16-track sampler and step sequencer, on its own</span>
+            <span class="meta" id="meta-sistra"></span>
+          </label>
+          <a class="manual-link" href="manual/sistra/">Sistra Cardputer manual</a>
+        </div>
       </div>
 
       <p id="sistra-note" class="notice error" hidden>Sistra Cardputer has its own layout of the
@@ -104,7 +113,7 @@
     <a href="manual/bay-mud/">Bay Mud manual</a> &middot;
     <a href="manual/workshop/">Workshop Cardputer manual</a> &middot;
     <a href="manual/sistra/">Sistra Cardputer manual</a> &middot;
-    <a href="sd/">SD card</a>
+    <a href="sd/">SD tools</a>
     <p id="build" class="version"></p>
   </footer>
   <script type="module" src="flasher.js"></script>

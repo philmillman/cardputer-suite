@@ -235,5 +235,14 @@ for (const input of [...Object.values(picks), ...document.querySelectorAll('inpu
 }
 flashButton.addEventListener("click", flash);
 
+// A manual's "Flash" link names its firmware (?firmware=baymud): tick it alone, and start in it.
+const wanted = new URLSearchParams(location.search).get("firmware");
+if (Object.hasOwn(picks, wanted)) {
+  for (const k of Object.keys(picks)) picks[k].checked = k === wanted;
+  const start = document.querySelector(`input[name="start"][value="${wanted}"]`);
+  if (start) start.checked = true;
+}
+update();
+
 if (!("serial" in navigator)) $("unsupported").hidden = false;
 loadManifest();

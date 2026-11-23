@@ -644,6 +644,8 @@ def build_html(book, blocks, version):
                     for n, w in book.lines)
     contents = "".join(f'<li><a href="#{a}"><span class="pill">{html.escape(c)}</span> '
                        f"{html_markup(t)}</a></li>" for a, c, t in toc)
+    # The flasher, with this manual's firmware ticked (web/src/flasher.js reads it).
+    flash = f"../../?firmware={book.key.replace('-', '')}"
     x0, y0, x1, y1 = book.crop
     page = f"""<!doctype html>
 <html lang="en">
@@ -656,10 +658,9 @@ def build_html(book, blocks, version):
 </head>
 <body class="book-{book.key}">
 <nav class="bar" aria-label="Site">
-<a class="home" href="../../">Cardputer Flasher</a>
-<a class="tool" href="../../sd/">SD card</a>
+<a class="home" href="../../">Flasher</a>
+<a class="tool" href="../../sd/">SD tools</a>
 <span class="books"><span class="label">Manuals</span>{others}</span>
-<a class="pdf" href="{book.key}-manual.pdf" download>PDF</a>
 </nav>
 <main>
 <header class="cover">
@@ -667,6 +668,7 @@ def build_html(book, blocks, version):
 <h1><span class="name">{book.name}</span> Manual</h1>
 <p class="tagline">Firmware for the M5Stack Cardputer-ADV</p>
 <dl class="lines">{lines}</dl>
+<p class="cover-links"><a class="cta" href="{flash}">Flash {book.name}</a><a class="cta" href="{book.key}-manual.pdf" download>Download the PDF</a></p>
 <p class="version">{html.escape(version)}</p>
 </header>
 <nav class="toc" aria-label="Contents">
@@ -675,7 +677,7 @@ def build_html(book, blocks, version):
 </nav>
 {body}
 </main>
-<footer><a href="../../">Flash {book.name}</a> &middot; <a href="{book.key}-manual.pdf" download>Download the PDF</a></footer>
+<footer><a href="{flash}">Flash {book.name}</a> &middot; <a href="{book.key}-manual.pdf" download>Download the PDF</a></footer>
 {script}</body>
 </html>
 """
