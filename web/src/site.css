@@ -104,14 +104,6 @@ kbd { color: var(--accent); font-size: 16px; }
 .bar .books a:hover { border-color: var(--dim); }
 .bar .books a[aria-current="page"] { border-color: var(--mint); }
 
-.bar .pdf {
-  margin-left: auto;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  padding: 0 6px;
-}
-
-.bar .pdf:hover { color: var(--mint); border-color: var(--mint); }
 
 main {
   max-width: 760px;
@@ -152,6 +144,16 @@ main {
 .lines dt { color: var(--accent); text-align: right; }
 .lines dd { margin: 0; color: var(--dim); text-align: left; }
 .version { color: var(--dim); font-size: 8px; }
+
+/* A manual's way to its firmware on the flasher, and to its PDF. */
+.cover-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
+.cta {
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 4px 12px;
+  text-decoration: none;
+}
+.cta:hover { color: var(--mint); border-color: var(--mint); }
 
 .toc {
   background: var(--panel);
@@ -261,6 +263,12 @@ footer {
   border: 2px solid var(--line);
   cursor: pointer;
 }
+
+/* Each card with its manual's link under it. */
+.pick-card { display: flex; flex-direction: column; gap: 6px; }
+.pick-card .choice { flex: 1; }
+.manual-link { color: var(--dim); font-size: 15px; text-align: center; }
+.manual-link:hover { color: var(--mint); }
 
 .choice:has(input:checked) { border-color: var(--accent); }
 
@@ -441,8 +449,8 @@ label.row { display: block; margin: 4px 0; }
 .log { max-height: 260px; white-space: pre-wrap; word-break: break-word; }
 
 @media (max-width: 1100px) {
-  /* Too narrow for the bar on one line. It scrolls away, with the site's name (and the PDF)
-     on the first line, and the manuals' tabs sharing the second. */
+  /* Too narrow for the bar on one line. It scrolls away, with the site's name and the SD
+     tools on the first line, and the manuals' tabs sharing the second. */
   .bar { position: static; row-gap: 8px; }
   .bar .books { order: 3; flex-basis: 100%; }
   .bar .books a { flex: 1; padding: 2px 0; }
