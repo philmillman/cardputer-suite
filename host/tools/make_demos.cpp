@@ -7,6 +7,11 @@
 // and renders both, played by the firmwares' own synth and sampler, to WAVs in the renders
 // folder for listening. The Sistra demo's samples are read from <demos>/samples/demo, as
 // tools/make_demo_samples.py leaves them.
+//
+// It also writes stress.sis and stress-nofilter.sis to the renders folder, for measuring
+// Sistra's CPU on a board: the demo's samples on all 16 tracks, keeping every voice busy.
+// They aren't demos, so they stay out of <demos>. Copy one to /sistra/projects on a card
+// that has the demo's samples, open it, play, and read the System page.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -348,12 +353,65 @@ void makeSistra(sistra::Project& p) {
   p.chainLength = 2;
 }
 
+// Every voice busy, for the board's System page: the demo's eight samples on 16 tracks.
+// Tracks 1-8 hit their sample on every step, with ratchets; tracks 9-16 hold long looping
+// notes, four at a time, pitched about by locks. Both sends are up everywhere, and with
+// `filters` every track has a resonant filter, the heaviest a voice gets.
+void makeStress(sistra::Project& p, bool filters) {
+  using namespace sistra;
+  p.reset();
+  std::snprintf(p.name, sizeof(p.name), filters ? "stress" : "stress-nofilter");
+  p.bpmHundredths = 14000;
+  p.mix.delayFeedback = 60;
+  p.mix.reverbSize = 110;
+  const FilterType kinds[] = {FilterType::LowPass, FilterType::HighPass, FilterType::BandPass};
+  for (int t = 0; t < kTracks; ++t) {
+    Sound& s = p.tracks[t].sound;
+    s.sample = static_cast<uint8_t>(p.slotFor(kSamplePaths[t % kSistraTracks], 32000));
+    s.level = 70;
+    s.delaySend = 50;
+    s.reverbSend = 60;
+    if (filters) {
+      s.filter = kinds[t % 3];
+      s.cutoff = static_cast<uint8_t>(60 + 4 * t);
+      s.resonance = 60;
+    }
+    if (t >= kSistraTracks) {
+      s.loopMode = t % 2 ? LoopMode::PingPong : LoopMode::Forward;
+      s.loop = 16000;
+      s.oneShot = false;
+      s.attack = 40;
+      s.release = 60;
+      s.poly = 4;
+      s.reverse = t % 4 == 3;
+    }
+  }
+  for (int t = 0; t < kTracks; ++t) {
+    for (int st = 0; st < 16; ++st) {
+      if (t < kSistraTracks) {
+        Step* s = p.steps.findOrCreate(0, t, st);
+        s->velocity = 100;
+        if (st % 4 == 3) s->ratchet = 2;
+      } else if (st % 2 == (t % 2)) {
+        // A note every other step, each held for eight: four going at once per track.
+        Step* s = p.steps.findOrCreate(0, t, st);
+        s->velocity = 100;
+        s->gate = 8 * kGateUnit;
+        p.locks.set(0, t, st, Param::Pitch, 64 + ((st * 5 + t) % 25) - 12);
+      }
+    }
+  }
+}
+
 bool noneInUse(const sistra::PoolEntry&, void*) { return false; }
 
 // Plays the project the way Sistra does: each sample imported into a pool at its rate, by
 // the board's own importer, then the player and engine.
+// `mostVoices` and `meanVoices`, when given, get the most voices going at once and the
+// average over every block.
 std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::string& samples,
-                                  float seconds) {
+                                  float seconds, int* mostVoices = nullptr,
+                                  float* meanVoices = nullptr) {
   using namespace sistra;
   RamPoolStorage flash(8 * 1024 * 1024);
   Pool pool(flash);
@@ -388,12 +446,21 @@ std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::strin
   player->command(play);
   const int frames = static_cast<int>(seconds * kSampleRate);
   std::vector<int16_t> out;
+  int most = 0;
+  long total = 0;
+  int blocks = 0;
   for (int f = 0; f < frames; f += kBlockFrames) {
     player->process();
     int16_t block[kBlockFrames];
     engine->render(block);
     out.insert(out.end(), block, block + kBlockFrames);
+    const int going = engine->activeVoices();
+    most = going > most ? going : most;
+    total += going;
+    ++blocks;
   }
+  if (mostVoices) *mostVoices = most;
+  if (meanVoices) *meanVoices = blocks ? static_cast<float>(total) / static_cast<float>(blocks) : 0.0f;
   return out;
 }
 
@@ -428,5 +495,21 @@ int main(int argc, char** argv) {
   std::printf("wrote demo.sis: %zu bytes\n", sis.size());
   const std::vector<int16_t> sound = renderSistra(*check, demos + "/samples/demo", 24.0f);
   ok &= !sound.empty() && writeWav(renders + "/demo-sistra.wav", sound, sistra::kSampleRate);
+
+  for (bool filters : {true, false}) {
+    auto stress = std::make_unique<sistra::Project>();
+    makeStress(*stress, filters);
+    std::vector<uint8_t> data(static_cast<size_t>(sistra::encodeProject(*stress, nullptr, 0)));
+    sistra::encodeProject(*stress, data.data(), static_cast<int>(data.size()));
+    auto back = std::make_unique<sistra::Project>();
+    ok &= sistra::decodeProject(data.data(), static_cast<int>(data.size()), back.get());
+    const std::string name = std::string(stress->name) + ".sis";
+    ok &= writeFile(renders + "/" + name, data.data(), data.size());
+    int most = 0;
+    float mean = 0.0f;
+    ok &= !renderSistra(*back, demos + "/samples/demo", 8.0f, &most, &mean).empty();
+    std::printf("wrote %s: %zu bytes, %d voices at most, %.1f on average\n", name.c_str(),
+                data.size(), most, static_cast<double>(mean));
+  }
   return ok ? 0 : 1;
 }
