@@ -9,7 +9,8 @@ elseif(BAYMUD_TARGET STREQUAL "cards")
            "cards/cards_system.cpp" "cards/cards_worker.cpp" "app/crash_log.cpp")
 elseif(BAYMUD_TARGET STREQUAL "sistra")
   set(srcs "sistra/sistra_main.cpp" "sistra/sistra_engine.cpp" "sistra/sistra_files.cpp"
-           "sistra/sistra_store.cpp" "sistra/sistra_system.cpp" "app/crash_log.cpp")
+           "sistra/sistra_store.cpp" "sistra/sistra_system.cpp" "sistra/sistra_bench.cpp"
+           "app/crash_log.cpp")
 else()
   set(srcs "bringup.cpp")
 endif()

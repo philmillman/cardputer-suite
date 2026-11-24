@@ -19,6 +19,7 @@
 #include "sistra/project.h"
 #include "sistra/pool.h"
 #include "sistra/wav.h"
+#include "sistra_bench.h"
 #include "sistra_files.h"
 
 namespace sistra_fw {
@@ -391,6 +392,9 @@ void workerTask(void*) {
 // ---- The audio task ----
 
 void audioTask(void*) {
+#ifdef SISTRA_BENCH
+  benchEngine(gEngine, gPool);
+#endif
   gEngine.prepare();
   int16_t block[sistra::kBlockFrames] = {};
   uint32_t peak = 0;
