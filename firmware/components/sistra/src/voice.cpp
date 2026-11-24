@@ -139,143 +139,222 @@ void Voice::updateFilter() {
   a3_ = g_ * a2_;
 }
 
-float Voice::nextEnvelope() {
-  switch (state_) {
-    case State::Attack:
-      env_ += attackStep_;
-      if (env_ >= 1.0f) {
-        env_ = 1.0f;
-        state_ = p_.decayMs > 0.0f ? State::Decay : State::Sustain;
-      }
-      break;
-    case State::Decay:
-      env_ = p_.sustain + (env_ - p_.sustain) * decayCoef_;
-      if (env_ - p_.sustain < kSilent) {
-        env_ = p_.sustain;
-        state_ = State::Sustain;
-      }
-      break;
-    case State::Release:
-      env_ *= releaseCoef_;
-      break;
-    default:
-      break;
-  }
-  return env_;
-}
+struct Voice::Hot {
+  // The sample, from the region's first frame in the direction of play: frame i of the
+  // region is base[dir * i].
+  const int16_t* base;
+  int32_t dir;
+  uint32_t lastIndex;
+  uint64_t pos;
+  uint64_t step;
+  uint64_t end;       // lastIndex, in 32.32
+  uint64_t loopFrom;  // in 32.32
+  uint64_t span;      // of a forward loop, in 32.32
+  LoopMode loopMode;
+  bool tail;  // a one-shot run to its end, so its last frames fade
+  bool backwards;
 
-void Voice::render(float* dry, float* delay, float* reverb, float gain0, float gain1) {
-  if (state_ == State::Idle) return;
-  const int16_t* d = p_.sample.data;
-  const uint32_t lastIndex = length_ - 1;
-  const float gainStep = (gain1 - gain0) * (1.0f / static_cast<float>(kBlockFrames));
-  const bool filtered = p_.filter != FilterType::Off;
-  for (int n = 0; n < kBlockFrames; ++n) {
-    if (startDelay_ > 0) {
-      --startDelay_;
-      continue;
-    }
-    if (releaseDelay_ == 0) {
-      releaseDelay_ = -1;
-      if (state_ != State::Idle) state_ = State::Release;
-    } else if (releaseDelay_ > 0) {
-      --releaseDelay_;
-    }
-    if (fadeDelay_ == 0) {
-      fadeDelay_ = -1;
-      fading_ = true;
-      fadeLeft_ = kFadeFrames;
-    } else if (fadeDelay_ > 0) {
-      --fadeDelay_;
-    }
+  State state;
+  bool hasDecay;
+  float env;
+  float attackStep, decayCoef, releaseCoef, sustain;
+  float gain;
 
+  bool fading;
+  int fadeLeft;
+
+  float ic1, ic2, a1, a2, a3, k;
+  float delaySend, reverbSend;
+};
+
+template <FilterType F>
+bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
+                      float gain0, float gainStep) {
+  for (int n = from; n < to; ++n) {
     // Between frame i0 and the next, whichever way it's moving.
-    const uint32_t i0 = static_cast<uint32_t>(pos_ >> 32);
-    const uint32_t i1 = i0 < lastIndex ? i0 + 1 : lastIndex;
-    const float frac = static_cast<float>(static_cast<uint32_t>(pos_)) * (1.0f / 4294967296.0f);
-    const uint32_t f0 = p_.reverse ? first_ + lastIndex - i0 : first_ + i0;
-    const uint32_t f1 = p_.reverse ? first_ + lastIndex - i1 : first_ + i1;
-    const float s0 = static_cast<float>(d[f0]);
-    const float s1 = static_cast<float>(d[f1]);
+    const uint32_t i0 = static_cast<uint32_t>(h.pos >> 32);
+    const uint32_t i1 = i0 < h.lastIndex ? i0 + 1 : h.lastIndex;
+    const float frac = static_cast<float>(static_cast<uint32_t>(h.pos)) * (1.0f / 4294967296.0f);
+    const float s0 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i0)]);
+    const float s1 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i1)]);
     float x = (s0 + (s1 - s0) * frac) * kToFloat;
 
-    float amp = nextEnvelope() * p_.gain * (gain0 + gainStep * static_cast<float>(n));
-    if (fading_) {
-      amp *= static_cast<float>(fadeLeft_) * (1.0f / static_cast<float>(kFadeFrames));
-      if (--fadeLeft_ <= 0) {
-        state_ = State::Idle;
-        return;
-      }
+    switch (h.state) {
+      case State::Attack:
+        h.env += h.attackStep;
+        if (h.env >= 1.0f) {
+          h.env = 1.0f;
+          h.state = h.hasDecay ? State::Decay : State::Sustain;
+        }
+        break;
+      case State::Decay:
+        h.env = h.sustain + (h.env - h.sustain) * h.decayCoef;
+        if (h.env - h.sustain < kSilent) {
+          h.env = h.sustain;
+          h.state = State::Sustain;
+        }
+        break;
+      case State::Release:
+        h.env *= h.releaseCoef;
+        break;
+      default:
+        break;
     }
-    if (p_.loopMode == LoopMode::Off && !backwards_) {
-      const uint32_t left = lastIndex - i0;
+    float amp = h.env * h.gain * (gain0 + gainStep * static_cast<float>(n));
+    if (h.fading) {
+      amp *= static_cast<float>(h.fadeLeft) * (1.0f / static_cast<float>(kFadeFrames));
+      if (--h.fadeLeft <= 0) return false;
+    }
+    if (h.tail) {
+      const uint32_t left = h.lastIndex - i0;
       if (left < kTailFrames) amp *= static_cast<float>(left) * (1.0f / kTailFrames);
     }
 
-    if (filtered) {
-      const float v3 = x - ic2_;
-      const float v1 = a1_ * ic1_ + a2_ * v3;
-      const float v2 = ic2_ + a2_ * ic1_ + a3_ * v3;
-      ic1_ = 2.0f * v1 - ic1_;
-      ic2_ = 2.0f * v2 - ic2_;
-      switch (p_.filter) {
-        case FilterType::LowPass: x = v2; break;
-        case FilterType::HighPass: x = x - k_ * v1 - v2; break;
-        default: x = v1; break;
+    if (F != FilterType::Off) {
+      const float v3 = x - h.ic2;
+      const float v1 = h.a1 * h.ic1 + h.a2 * v3;
+      const float v2 = h.ic2 + h.a2 * h.ic1 + h.a3 * v3;
+      h.ic1 = 2.0f * v1 - h.ic1;
+      h.ic2 = 2.0f * v2 - h.ic2;
+      if (F == FilterType::LowPass) {
+        x = v2;
+      } else if (F == FilterType::HighPass) {
+        x = x - h.k * v1 - v2;
+      } else {
+        x = v1;
       }
     }
 
     const float y = x * amp;
     dry[n] += y;
-    if (p_.delaySend > 0.0f) delay[n] += y * p_.delaySend;
-    if (p_.reverbSend > 0.0f) reverb[n] += y * p_.reverbSend;
+    if (h.delaySend > 0.0f) delay[n] += y * h.delaySend;
+    if (h.reverbSend > 0.0f) reverb[n] += y * h.reverbSend;
 
     // On to the next frame.
-    if (!backwards_) {
-      pos_ += step_;
+    if (!h.backwards) {
+      h.pos += h.step;
     } else {
-      pos_ = pos_ > step_ ? pos_ - step_ : 0;
+      h.pos = h.pos > h.step ? h.pos - h.step : 0;
     }
-    const uint64_t end = static_cast<uint64_t>(lastIndex) << 32;
-    switch (p_.loopMode) {
+    switch (h.loopMode) {
       case LoopMode::Off:
-        if (pos_ >= end) {
-          state_ = State::Idle;
-          return;
-        }
+        if (h.pos >= h.end) return false;
         break;
       case LoopMode::Forward:
-        if (pos_ >= end) {
-          const uint64_t span = static_cast<uint64_t>(lastIndex - loopFrom_) << 32;
-          pos_ = span > 0 ? (pos_ - end) % span + (static_cast<uint64_t>(loopFrom_) << 32)
-                          : static_cast<uint64_t>(loopFrom_) << 32;
+        if (h.pos >= h.end) h.pos = h.span > 0 ? (h.pos - h.end) % h.span + h.loopFrom : h.loopFrom;
+        break;
+      case LoopMode::PingPong:
+        if (!h.backwards && h.pos >= h.end) {
+          const uint64_t over = h.pos - h.end;
+          h.pos = h.end > over ? h.end - over : h.loopFrom;
+          if (h.pos < h.loopFrom) h.pos = h.loopFrom;
+          h.backwards = true;
+        } else if (h.backwards && h.pos <= h.loopFrom) {
+          const uint64_t under = h.loopFrom - h.pos;
+          h.pos = h.loopFrom + under;
+          if (h.pos > h.end) h.pos = h.end;
+          h.backwards = false;
         }
         break;
-      case LoopMode::PingPong: {
-        const uint64_t from = static_cast<uint64_t>(loopFrom_) << 32;
-        if (!backwards_ && pos_ >= end) {
-          const uint64_t over = pos_ - end;
-          pos_ = end > over ? end - over : from;
-          if (pos_ < from) pos_ = from;
-          backwards_ = true;
-        } else if (backwards_ && pos_ <= from) {
-          const uint64_t under = from - pos_;
-          pos_ = from + under;
-          if (pos_ > end) pos_ = end;
-          backwards_ = false;
-        }
-        break;
-      }
       default:
         break;
     }
 
-    if ((state_ == State::Release || (state_ == State::Sustain && p_.sustain <= 0.0f)) &&
-        env_ < kSilent) {
-      state_ = State::Idle;
-      return;
+    if ((h.state == State::Release || (h.state == State::Sustain && h.sustain <= 0.0f)) &&
+        h.env < kSilent) {
+      return false;
     }
   }
+  return true;
+}
+
+void Voice::render(float* dry, float* delay, float* reverb, float gain0, float gain1) {
+  if (state_ == State::Idle) return;
+  int n = 0;
+  // Waiting to start: nothing else counts down until it does.
+  if (startDelay_ > 0) {
+    n = startDelay_ < kBlockFrames ? startDelay_ : kBlockFrames;
+    startDelay_ -= n;
+    if (n >= kBlockFrames) return;
+  }
+
+  const uint32_t lastIndex = length_ - 1;
+  Hot h;
+  h.base = p_.reverse ? p_.sample.data + first_ + lastIndex : p_.sample.data + first_;
+  h.dir = p_.reverse ? -1 : 1;
+  h.lastIndex = lastIndex;
+  h.pos = pos_;
+  h.step = step_;
+  h.end = static_cast<uint64_t>(lastIndex) << 32;
+  h.loopFrom = static_cast<uint64_t>(loopFrom_) << 32;
+  h.span = static_cast<uint64_t>(lastIndex - loopFrom_) << 32;
+  h.loopMode = p_.loopMode;
+  // backwards_ is only ever set by ping-pong, so a one-shot never runs backwards.
+  h.tail = p_.loopMode == LoopMode::Off;
+  h.backwards = backwards_;
+  h.state = state_;
+  h.hasDecay = p_.decayMs > 0.0f;
+  h.env = env_;
+  h.attackStep = attackStep_;
+  h.decayCoef = decayCoef_;
+  h.releaseCoef = releaseCoef_;
+  h.sustain = p_.sustain;
+  h.gain = p_.gain;
+  h.fading = fading_;
+  h.fadeLeft = fadeLeft_;
+  h.ic1 = ic1_;
+  h.ic2 = ic2_;
+  h.a1 = a1_;
+  h.a2 = a2_;
+  h.a3 = a3_;
+  h.k = k_;
+  h.delaySend = p_.delaySend;
+  h.reverbSend = p_.reverbSend;
+
+  const float gainStep = (gain1 - gain0) * (1.0f / static_cast<float>(kBlockFrames));
+  bool playing = true;
+  while (playing && n < kBlockFrames) {
+    // A release or fade due on this frame.
+    if (releaseDelay_ == 0) {
+      releaseDelay_ = -1;
+      h.state = State::Release;
+    }
+    if (fadeDelay_ == 0) {
+      fadeDelay_ = -1;
+      h.fading = true;
+      h.fadeLeft = kFadeFrames;
+    }
+    // Run to the next one, or the block's end.
+    int to = kBlockFrames;
+    if (releaseDelay_ > 0 && n + releaseDelay_ < to) to = n + releaseDelay_;
+    if (fadeDelay_ > 0 && n + fadeDelay_ < to) to = n + fadeDelay_;
+    if (releaseDelay_ > 0) releaseDelay_ -= to - n;
+    if (fadeDelay_ > 0) fadeDelay_ -= to - n;
+    switch (p_.filter) {
+      case FilterType::LowPass:
+        playing = renderRun<FilterType::LowPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
+        break;
+      case FilterType::HighPass:
+        playing = renderRun<FilterType::HighPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
+        break;
+      case FilterType::BandPass:
+        playing = renderRun<FilterType::BandPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
+        break;
+      default:
+        playing = renderRun<FilterType::Off>(h, n, to, dry, delay, reverb, gain0, gainStep);
+        break;
+    }
+    n = to;
+  }
+
+  pos_ = h.pos;
+  backwards_ = h.backwards;
+  state_ = playing ? h.state : State::Idle;
+  env_ = h.env;
+  fading_ = h.fading;
+  fadeLeft_ = h.fadeLeft;
+  ic1_ = h.ic1;
+  ic2_ = h.ic2;
 }
 
 }  // namespace sistra

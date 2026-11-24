@@ -69,8 +69,15 @@ class Voice {
 
  private:
   enum class State : uint8_t { Idle, Waiting, Attack, Decay, Sustain, Release };
+  // What render() changes frame by frame, copied out of the voice for the block so it
+  // stays in registers: the buses it writes to could otherwise be the voice's own floats.
+  struct Hot;
+  // Frames `from` to `to` of a block, with no start, release or fade waiting inside them.
+  // False when the note ended.
+  template <FilterType F>
+  static bool renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
+                        float gain0, float gainStep);
   void updateFilter();
-  float nextEnvelope();
 
   VoiceParams p_;
   State state_ = State::Idle;
