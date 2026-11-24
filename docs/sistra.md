@@ -262,7 +262,7 @@ itself at 60 seconds.
 
 ## Memory
 
-No PSRAM, so everything is in the S3's internal RAM. Static RAM is 240KB of 328KB:
+No PSRAM, so everything is in the S3's internal RAM. Static RAM is 242KB of 328KB:
 
 | Part | Size |
 |---|---|
@@ -272,14 +272,59 @@ No PSRAM, so everything is in the S3's internal RAM. Static RAM is 240KB of 328K
 | The screen's frame | 32KB |
 | `sistra::Pool`: the directory | 8KB |
 
-Free heap on the board isn't measured yet; it should be about 130KB.
+The audio path's code is in IRAM too, about 6.6KB (see CPU). Free heap on the board, once
+it's running with a project open, is about 60KB: `sistra-bench` measured 44KB, and it
+holds a 16KB buffer of its own.
 
 ## CPU
 
-On the desktop, all 24 voices with the filter on and both sends cost about 3× Bay Mud's
-heaviest preset. That preset peaks at 58% of the audio block on the board. Drums alone,
-without filters, cost about half that. The peak on the board is what decides the voice
-count. Diagnostics on the System page shows it.
+The voices are nearly all of it. `sistra-bench` (below) measured, on a board with 14
+samples in the pool, as a share of the 2ms each block has:
+
+| Load | Average | Peak |
+|---|---|---|
+| The delay and reverb alone | 4% | 4% |
+| 8 voices | 17% | 18% |
+| 24 voices, both sends | 42% | 43% |
+| 24 voices, low-pass on all | 47% | 49% |
+| 24 voices, a mix of the three filters, half reversed, pitches spread | 52% | 55% |
+| 24 voices, two octaves up | 52% | 62% |
+
+The sequencer, the mic and the meters come on top, and Diagnostics on the System page shows
+the whole of it while playing.
+
+Two things got it there from an average of 61-74% and peaks of up to 93%:
+
+- **`Voice::render` works in runs.** What changes frame by frame (position, envelope,
+  filter state) is copied into locals for the block, since the buses it writes could
+  otherwise be the voice's own floats, and the compiler reloaded and stored them every
+  frame. The block is split at the start, release and fade offsets, so the frame loop has
+  no countdowns, and each filter type has its own loop. `host/tests/sistra_voice_reference.h`
+  is a frozen copy of the old voice, and a test plays the same random notes through both:
+  they match within 1e-5.
+- **The hot path is in IRAM.** `components/sistra/linker.lf` puts `voice`, `engine` and
+  `effects` there. The pool's samples stream through the flash cache from all over 6.7MB,
+  and code in flash could be pushed out and fetched again. The gap between average and peak
+  went from about 16 points to 2, though the two changes were measured together.
+
+### Measuring it on a board
+
+```bash
+pio run -e sistra-bench -t upload
+```
+
+It waits 15 seconds for a serial monitor, then plays each load above for 2 seconds on the
+audio task, twice, with voices reading the pool's own samples from flash (a RAM sawtooth
+if the pool is empty), logs each, and starts as usual
+(`firmware/main/sistra/sistra_bench.cpp`).
+
+`make demos` in `host/` also writes `out/stress.sis` and `out/stress-nofilter.sis`: the
+demo's samples on all 16 tracks, keeping all 24 voices going through the player. Put one in
+`/sistra/projects` on a card with the demo's samples, play it, and read the System page.
+
+The desktop's `make bench` is a rough guide only. It makes 24 unfiltered voices 1.5× Bay
+Mud's heaviest preset and filtered ones 3×, where the board finds filters add about a
+tenth.
 
 ## On the desktop
 
@@ -296,7 +341,7 @@ The `sistra` component has no hardware code, so `host/` runs all of it:
 
 - The mic: the codec registers, the gain range, and whether the ADC needs its second of
   warming up.
-- Peak CPU with 24 voices, filters and sends, and the underrun count while playing.
+- The underrun count while playing `stress.sis`, with the sequencer and the mic on top.
 - Free heap while recording and while opening a project.
 - How fast samples load from the SD card, and how long the audio is muted.
 - Following MIDI clock from real gear.

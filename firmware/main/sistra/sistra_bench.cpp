@@ -100,6 +100,9 @@ void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
 }  // namespace
 
 void benchEngine(sistra::Engine& engine, const sistra::Pool& pool) {
+  // The serial port only comes up some seconds after a reset, so a monitor has time to
+  // open it before anything is logged.
+  vTaskDelay(pdMS_TO_TICKS(15000));
   for (int i = 0; i < static_cast<int>(sizeof(gFallback) / sizeof(gFallback[0])); ++i) {
     gFallback[i] = static_cast<int16_t>((i * 1200) % 24000 - 12000);
   }
@@ -107,12 +110,15 @@ void benchEngine(sistra::Engine& engine, const sistra::Pool& pool) {
            pool.count() ? "" : " (using a RAM ramp)",
            static_cast<unsigned>(esp_get_free_heap_size()),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
-  for (int round = 0; round < 2; ++round) {
+  for (int round = 1; round <= 2; ++round) {
+    ESP_LOGI(kTag, "round %d", round);
     for (const Load& load : kLoads) {
       run(engine, pool, load);
-      vTaskDelay(1);  // so the idle task runs, and the watchdog stays quiet
+      // So the idle task runs, the watchdog stays quiet, and the line goes out.
+      vTaskDelay(pdMS_TO_TICKS(20));
     }
   }
+  ESP_LOGI(kTag, "done");
   engine.prepare();
 }
 
