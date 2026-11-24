@@ -1,0 +1,10 @@
+# The audio task's hot path runs from IRAM, not through the flash cache. The pool's
+# samples stream through that cache too, from wherever in 6.7MB each voice is reading, so
+# code there can be pushed out and fetched again every block. The sources stay free of
+# hardware code; this only applies to the firmware's build.
+[mapping:sistra]
+archive: libsistra.a
+entries:
+    voice (noflash)
+    engine (noflash)
+    effects (noflash)
