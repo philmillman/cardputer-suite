@@ -11,6 +11,7 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sistra/adpcm.h"
 #include "sistra/backend.h"
 
 namespace sistra_fw {
@@ -20,9 +21,15 @@ constexpr const char* kTag = "bench";
 constexpr uint32_t kCyclesPerBlock = 240000000 / sistra::kSampleRate * sistra::kBlockFrames;
 constexpr int kBlocks = 1000;  // 2s of sound per load
 
-// A quarter second of a 160Hz sawtooth, for a board whose pool is empty. It's in RAM, so
-// it costs less than the pool's flash would.
-int16_t gFallback[8000];
+// For a board whose pool has nothing a load needs, a sample in RAM: a quarter second of a
+// 160Hz sawtooth, or about a second of ADPCM coded from the pool's first sample (or the
+// sawtooth). RAM costs less than the pool's flash would, so these read a little low.
+union Scratch {
+  int16_t pcm[8000];
+  uint8_t coded[121 * sistra::adpcm::kBlockBytes];  // 30976 frames
+};
+Scratch gScratch;
+uint32_t gCodedFrames = 0;
 
 struct Load {
   const char* name;
@@ -31,29 +38,84 @@ struct Load {
   float pitch;                // 0: spread from 0.5 to 2
   bool reverse;               // half of them
   bool sends;
+  bool adpcm;
 };
 
 constexpr Load kLoads[] = {
-    {"effects only", 0, sistra::FilterType::Off, 1.0f, false, true},
-    {"8 voices", 8, sistra::FilterType::Off, 1.0f, false, true},
-    {"24 voices", 24, sistra::FilterType::Off, 1.0f, false, true},
-    {"24 voices, no sends", 24, sistra::FilterType::Off, 1.0f, false, false},
-    {"24 voices, low-pass", 24, sistra::FilterType::LowPass, 1.0f, false, true},
-    {"24 voices, mixed", 24, sistra::FilterType::kCount, 0.0f, true, true},
-    {"24 voices, 2 octaves up", 24, sistra::FilterType::Off, 4.0f, false, true},
+    {"effects only", 0, sistra::FilterType::Off, 1.0f, false, true, false},
+    {"8 voices", 8, sistra::FilterType::Off, 1.0f, false, true, false},
+    {"24 voices", 24, sistra::FilterType::Off, 1.0f, false, true, false},
+    {"24 voices, no sends", 24, sistra::FilterType::Off, 1.0f, false, false, false},
+    {"24 voices, low-pass", 24, sistra::FilterType::LowPass, 1.0f, false, true, false},
+    {"24 voices, mixed", 24, sistra::FilterType::kCount, 0.0f, true, true, false},
+    {"24 voices, 2 octaves up", 24, sistra::FilterType::Off, 4.0f, false, true, false},
+    {"ADPCM 24 voices", 24, sistra::FilterType::Off, 1.0f, false, true, true},
+    {"ADPCM 24, low-pass", 24, sistra::FilterType::LowPass, 1.0f, false, true, true},
+    {"ADPCM 24, mixed", 24, sistra::FilterType::kCount, 0.0f, true, true, true},
+    {"ADPCM 24, 2 octaves up", 24, sistra::FilterType::Off, 4.0f, false, true, true},
 };
 
-sistra::SampleRef sampleFor(const sistra::Pool& pool, int voice) {
-  if (pool.count() == 0) {
-    sistra::SampleRef r;
-    r.data = gFallback;
-    r.frames = sizeof(gFallback) / sizeof(gFallback[0]);
-    return r;
+void fillSaw() {
+  for (int i = 0; i < 8000; ++i) {
+    gScratch.pcm[i] = static_cast<int16_t>((i * 1200) % 24000 - 12000);
   }
-  return sistra::sampleRef(pool, voice % pool.count());
+}
+
+// The pool's nth ADPCM sample, or nth 16-bit one; with nth -1, how many there are.
+int entries(const sistra::Pool& pool, bool adpcm, int nth) {
+  int seen = 0;
+  for (int i = 0; i < pool.count(); ++i) {
+    if (sistra::poolAdpcm(pool.entry(i).rate) != adpcm) continue;
+    if (nth >= 0 && seen == nth) return i;
+    ++seen;
+  }
+  return nth >= 0 ? -1 : seen;
+}
+
+// Codes the scratch sample from the pool's first sample, or the sawtooth.
+void fillCoded(const sistra::Pool& pool) {
+  int16_t frames[sistra::adpcm::kBlockFrames];
+  const int blocks = static_cast<int>(sizeof(gScratch.coded) / sistra::adpcm::kBlockBytes);
+  const sistra::SampleRef source =
+      entries(pool, false, -1) ? sistra::sampleRef(pool, entries(pool, false, 0)) : sistra::SampleRef{};
+  int index = 0;
+  gCodedFrames = 0;
+  for (int b = 0; b < blocks; ++b) {
+    const uint32_t at = static_cast<uint32_t>(b) * sistra::adpcm::kBlockFrames;
+    if (source.loaded() && at + sistra::adpcm::kBlockFrames > source.frames) break;
+    for (int i = 0; i < sistra::adpcm::kBlockFrames; ++i) {
+      frames[i] = static_cast<int16_t>(((at + static_cast<uint32_t>(i)) * 1200) % 24000 - 12000);
+    }
+    if (source.loaded()) sistra::readFrames(source, at, sistra::adpcm::kBlockFrames, frames);
+    sistra::adpcm::encodeBlock(frames, sistra::adpcm::kBlockFrames, index,
+                               gScratch.coded + b * sistra::adpcm::kBlockBytes);
+    gCodedFrames = at + sistra::adpcm::kBlockFrames;
+  }
+}
+
+sistra::SampleRef sampleFor(const sistra::Pool& pool, int voice, bool adpcm) {
+  sistra::SampleRef r;
+  const int have = entries(pool, adpcm, -1);
+  if (have > 0) return sistra::sampleRef(pool, entries(pool, adpcm, voice % have));
+  if (adpcm) {
+    r.blocks = gScratch.coded;
+    r.frames = gCodedFrames;
+  } else {
+    r.data = gScratch.pcm;
+    r.frames = 8000;
+  }
+  return r;
 }
 
 void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
+  // The scratch sample this load reads, if it needs one.
+  if (entries(pool, load.adpcm, -1) == 0) {
+    if (load.adpcm) {
+      fillCoded(pool);
+    } else {
+      fillSaw();
+    }
+  }
   engine.prepare();
   sistra::FxParams fx;
   if (!load.sends) {
@@ -63,7 +125,7 @@ void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
   engine.setFx(fx);
   for (int v = 0; v < load.voices; ++v) {
     sistra::VoiceParams p;
-    p.sample = sampleFor(pool, v);
+    p.sample = sampleFor(pool, v, load.adpcm);
     p.loopMode = sistra::LoopMode::Forward;
     p.oneShot = false;
     // Spread through each sample, so the voices read different parts of the flash.
@@ -83,18 +145,24 @@ void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
   float out[sistra::kBlockFrames];
   uint64_t total = 0;
   uint32_t peak = 0;
+  int peakAt = 0;
+  int over = 0;  // blocks over 80%
   for (int b = 0; b < kBlocks; ++b) {
     const uint32_t start = esp_cpu_get_cycle_count();
     engine.render(out);
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;
     total += cycles;
-    if (cycles > peak) peak = cycles;
+    if (cycles > peak) {
+      peak = cycles;
+      peakAt = b;
+    }
+    if (cycles > kCyclesPerBlock * 8 / 10) ++over;
   }
   const uint32_t average = static_cast<uint32_t>(total / kBlocks);
-  ESP_LOGI(kTag, "%-24s %2d voices  average %3lu%%  peak %3lu%%  (%lu cycles)", load.name,
-           engine.activeVoices(), static_cast<unsigned long>(average * 100 / kCyclesPerBlock),
-           static_cast<unsigned long>(peak * 100 / kCyclesPerBlock),
-           static_cast<unsigned long>(average));
+  ESP_LOGI(kTag, "%-24s %2d voices  average %3lu%%  peak %3lu%% in block %d, %d over 80%%",
+           load.name, engine.activeVoices(),
+           static_cast<unsigned long>(average * 100 / kCyclesPerBlock),
+           static_cast<unsigned long>(peak * 100 / kCyclesPerBlock), peakAt, over);
 }
 
 }  // namespace
@@ -103,11 +171,10 @@ void benchEngine(sistra::Engine& engine, const sistra::Pool& pool) {
   // The serial port only comes up some seconds after a reset, so a monitor has time to
   // open it before anything is logged.
   vTaskDelay(pdMS_TO_TICKS(15000));
-  for (int i = 0; i < static_cast<int>(sizeof(gFallback) / sizeof(gFallback[0])); ++i) {
-    gFallback[i] = static_cast<int16_t>((i * 1200) % 24000 - 12000);
-  }
-  ESP_LOGI(kTag, "pool: %d samples%s; free heap %u, internal %u", pool.count(),
-           pool.count() ? "" : " (using a RAM ramp)",
+  const int pcm = entries(pool, false, -1);
+  const int coded = entries(pool, true, -1);
+  ESP_LOGI(kTag, "pool: %d 16-bit samples%s, %d ADPCM%s; free heap %u, internal %u", pcm,
+           pcm ? "" : " (using a RAM ramp)", coded, coded ? "" : " (using a RAM copy)",
            static_cast<unsigned>(esp_get_free_heap_size()),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
   for (int round = 1; round <= 2; ++round) {

@@ -8,8 +8,9 @@
 // folder for listening. The Sistra demo's samples are read from <demos>/samples/demo, as
 // tools/make_demo_samples.py leaves them.
 //
-// It also writes stress.sis and stress-nofilter.sis to the renders folder, for measuring
-// Sistra's CPU on a board: the demo's samples on all 16 tracks, keeping every voice busy.
+// It also writes stress.sis, stress-nofilter.sis and stress-adpcm.sis (stress.sis with its
+// samples kept as ADPCM) to the renders folder, for measuring Sistra's CPU on a board: the
+// demo's samples on all 16 tracks, keeping every voice busy.
 // They aren't demos, so they stay out of <demos>. Copy one to /sistra/projects on a card
 // that has the demo's samples, open it, play, and read the System page.
 //
@@ -364,17 +365,19 @@ void makeSistra(sistra::Project& p) {
 // Tracks 1-8 hit their sample on every step, with ratchets; tracks 9-16 hold long looping
 // notes, four at a time, pitched about by locks. Both sends are up everywhere, and with
 // `filters` every track has a resonant filter, the heaviest a voice gets.
-void makeStress(sistra::Project& p, bool filters) {
+void makeStress(sistra::Project& p, bool filters, bool adpcm = false) {
   using namespace sistra;
   p.reset();
-  std::snprintf(p.name, sizeof(p.name), filters ? "stress" : "stress-nofilter");
+  std::snprintf(p.name, sizeof(p.name), "%s",
+                adpcm ? "stress-adpcm" : filters ? "stress" : "stress-nofilter");
   p.bpmHundredths = 14000;
   p.mix.delayFeedback = 60;
   p.mix.reverbSize = 110;
   const FilterType kinds[] = {FilterType::LowPass, FilterType::HighPass, FilterType::BandPass};
   for (int t = 0; t < kTracks; ++t) {
     Sound& s = p.tracks[t].sound;
-    s.sample = static_cast<uint8_t>(p.slotFor(kSamplePaths[t % kSistraTracks], 32000));
+    s.sample = static_cast<uint8_t>(
+        p.slotFor(kSamplePaths[t % kSistraTracks], adpcm ? 32000 | kAdpcmBit : 32000));
     s.level = 70;
     s.delaySend = 50;
     s.reverbSend = 60;
@@ -566,9 +569,9 @@ int main(int argc, char** argv) {
   const std::vector<int16_t> sound = renderSistra(*check, demos + "/samples/demo", 24.0f);
   ok &= !sound.empty() && writeWav(renders + "/demo-sistra.wav", sound, sistra::kSampleRate);
 
-  for (bool filters : {true, false}) {
+  for (int kind = 0; kind < 3; ++kind) {
     auto stress = std::make_unique<sistra::Project>();
-    makeStress(*stress, filters);
+    makeStress(*stress, kind != 1, kind == 2);
     std::vector<uint8_t> data(static_cast<size_t>(sistra::encodeProject(*stress, nullptr, 0)));
     sistra::encodeProject(*stress, data.data(), static_cast<int>(data.size()));
     auto back = std::make_unique<sistra::Project>();

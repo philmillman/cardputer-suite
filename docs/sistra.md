@@ -281,19 +281,19 @@ itself at 60 seconds.
 
 ## Memory
 
-No PSRAM, so everything is in the S3's internal RAM. Static RAM is 242KB of 328KB:
+No PSRAM, so everything is in the S3's internal RAM. Static RAM is 250KB of 328KB:
 
 | Part | Size |
 |---|---|
-| `sistra::Engine`: voices, delay, reverb | 82KB |
+| `sistra::Engine`: voices, delay, reverb | 92KB, 12KB of it the voices' ADPCM windows |
 | `sistra::Capture`: the recording ring | 32KB |
 | `sistra::Project` | 21KB |
 | The screen's frame | 32KB |
 | `sistra::Pool`: the directory | 8KB |
 
-The audio path's code is in IRAM too, about 6.6KB (see CPU). Free heap on the board, once
-it's running with a project open, is about 60KB: `sistra-bench` measured 44KB, and it
-holds a 16KB buffer of its own.
+The audio path's code is in IRAM too, about 12KB with the ADPCM decoder (see CPU). Free
+heap on the board, playing `stress-adpcm.sis`, was 38KB, and 32KB at its lowest since
+start-up. `sistra-bench` has 16KB less, for a buffer of its own: it measured 22KB.
 
 ## CPU
 
@@ -308,7 +308,30 @@ samples in the pool, as a share of the 2ms each block has:
 | 24 voices, low-pass on all | 47% | 49% |
 | 24 voices, a mix of the three filters, half reversed, pitches spread | 52% | 55% |
 | 24 voices, two octaves up | 52% | 62% |
+| 24 ADPCM voices, both sends | 52% | 67% |
+| 24 ADPCM voices, low-pass on all | 57% | 71% |
+| 24 ADPCM voices, the mix | 60% | 76% |
+| 24 ADPCM voices, two octaves up | 76% | 90% |
 
+An ADPCM voice costs about a fifth more than a 16-bit one at its own pitch, and half as
+much again two octaves up, where it decodes four frames for every one it plays. Its
+peaks are all in the first block, where 24 voices start at once and each decodes the
+frames it's about to play; after that, two octaves up, 2 blocks in 1,000 went over 80%.
+Getting there took three changes, each measured on the board:
+
+- **Decoding as far as the voice plays.** A voice decoded a whole block of 256 frames on
+  entering it. Voices that start together, as a beat's do, enter their next block in the
+  same 2ms, so every fourth audio block did all the decoding: `stress-adpcm.sis` peaked
+  at 130%. Now each voice decodes, before a run of frames, what that run will read.
+- **No checks in the frame loop.** `prepareWindow()` works out how many frames can play
+  reading only what's decoded, so the loop reads the window as the 16-bit one reads
+  flash; a loop's jump ends the run early. The host's tests build with
+  `SISTRA_CHECK_WINDOW`, which stops on any read outside it, and play 2,000 random notes
+  as ADPCM and as the same frames in 16-bit, which must match to the bit.
+- **Tables, and state in registers.** The decoder looks up each step's move and next
+  index. And the window is a struct of its own: passing the block's state to the
+  window's functions had made the compiler keep it all in memory, which made 16-bit
+  voices 12% slower too (47% for 24, not 42%) until they were apart.
 The sequencer, the mic and the meters come on top, and Diagnostics on the System page shows
 the whole of it while playing.
 
@@ -333,13 +356,19 @@ pio run -e sistra-bench -t upload
 ```
 
 It waits 15 seconds for a serial monitor, then plays each load above for 2 seconds on the
-audio task, twice, with voices reading the pool's own samples from flash (a RAM sawtooth
-if the pool is empty), logs each, and starts as usual
-(`firmware/main/sistra/sistra_bench.cpp`).
+audio task, twice, with voices reading the pool's own samples from flash, logs each with
+its peak's block and how many blocks went over 80%, and starts as usual
+(`firmware/main/sistra/sistra_bench.cpp`). 16-bit loads use the pool's 16-bit samples and
+ADPCM loads its ADPCM ones; with none of a kind, a RAM sawtooth, or about a second of the
+first sample coded into RAM, which read a little cheaper than flash.
 
-`make demos` in `host/` also writes `out/stress.sis` and `out/stress-nofilter.sis`: the
-demo's samples on all 16 tracks, keeping all 24 voices going through the player. Put one in
-`/sistra/projects` on a card with the demo's samples, play it, and read the System page.
+`make demos` in `host/` also writes `out/stress.sis`, `out/stress-nofilter.sis` and
+`out/stress-adpcm.sis`: the demo's samples on all 16 tracks, keeping all 24 voices going
+through the player, the last with its samples kept as ADPCM. Put one in `/sistra/projects`
+on a card with the demo's samples, play it, and read the System page. Opening
+`stress-adpcm.sis` loads its samples into the pool as ADPCM, so a `sistra-bench` after it
+reads ADPCM from flash. Played with ADPCM's first version it had no underruns, though
+it peaked at 130%.
 
 The desktop's `make bench` is a rough guide only. It makes 24 unfiltered voices 1.5× Bay
 Mud's heaviest preset and filtered ones 3×, where the board finds filters add about a
