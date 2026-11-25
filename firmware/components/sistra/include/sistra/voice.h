@@ -92,21 +92,24 @@ class Voice {
   // What render() changes frame by frame, copied out of the voice for the block so it
   // stays in registers: the buses it writes to could otherwise be the voice's own floats.
   struct Hot;
+  // An ADPCM voice's window of decoded frames, for the block.
+  struct Window;
   // Frames `from` to `to` of a block, with no start, release or fade waiting inside them.
   // False when the note ended.
   template <FilterType F, bool Adpcm>
-  static bool renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
-                        float gain0, float gainStep);
+  static bool renderRun(Hot& h, Window& w, int from, int to, float* dry, float* delay,
+                        float* reverb, float gain0, float gainStep);
+  // The block from frame n, once the start delay is done.
   template <bool Adpcm>
-  static bool renderRuns(Hot& h, FilterType filter, int from, int to, float* dry, float* delay,
-                         float* reverb, float gain0, float gainStep);
+  void renderBlock(int n, float* dry, float* delay, float* reverb, float gain0, float gain1);
+  void renderAdpcm(int n, float* dry, float* delay, float* reverb, float gain0, float gain1);
   // Moves the window to the ADPCM block holding sample frame `frame`.
-  static void startWindow(Hot& h, uint32_t frame);
+  static void startWindow(Window& w, uint32_t frame);
   // Decodes the window as far as frame `upTo` of it (0..256).
-  static void decodeWindow(Hot& h, uint32_t upTo);
-  // Readies the window for the frames from here, decoding what up to `want` of them will
+  static void decodeWindow(Window& w, uint32_t upTo);
+  // Readies the window for the frames from `pos`, decoding what up to `want` of them will
   // read, and returns how many (1..want) can be played reading only the window.
-  static int prepareWindow(Hot& h, int want);
+  static int prepareWindow(Window& w, uint64_t pos, uint64_t step, bool backwards, int want);
   void updateFilter();
 
   VoiceParams p_;
