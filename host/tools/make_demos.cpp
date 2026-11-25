@@ -12,6 +12,11 @@
 // Sistra's CPU on a board: the demo's samples on all 16 tracks, keeping every voice busy.
 // They aren't demos, so they stay out of <demos>. Copy one to /sistra/projects on a card
 // that has the demo's samples, open it, play, and read the System page.
+//
+//   make_demos <demos folder> <renders folder> adpcm
+//
+// only renders the Sistra demo from 16-bit and from IMA ADPCM samples, to hear the
+// difference (make adpcm).
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -37,6 +42,7 @@
 
 #include "fake_pool.h"
 #include "fake_seq.h"
+#include "ima_adpcm.h"
 
 namespace {
 
@@ -408,10 +414,11 @@ bool noneInUse(const sistra::PoolEntry&, void*) { return false; }
 // Plays the project the way Sistra does: each sample imported into a pool at its rate, by
 // the board's own importer, then the player and engine.
 // `mostVoices` and `meanVoices`, when given, get the most voices going at once and the
-// average over every block.
+// average over every block. With `adpcm`, each sample goes through IMA ADPCM and back
+// first, so the voices play what an ADPCM pool would give them.
 std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::string& samples,
                                   float seconds, int* mostVoices = nullptr,
-                                  float* meanVoices = nullptr) {
+                                  float* meanVoices = nullptr, bool adpcm = false) {
   using namespace sistra;
   RamPoolStorage flash(8 * 1024 * 1024);
   Pool pool(flash);
@@ -421,6 +428,8 @@ std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::strin
   engine->prepare();
   auto player = std::make_unique<Player>(*project, *engine);
   auto importer = std::make_unique<Importer>();
+  std::vector<std::vector<int16_t>> decoded;
+  decoded.reserve(kProjectSamples);
   for (int slot = 0; slot < kProjectSamples; ++slot) {
     const SampleSlot& s = project->samples[slot];
     if (!s.used()) continue;
@@ -439,7 +448,20 @@ std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::strin
       std::fprintf(stderr, "%s: %s\n", path.c_str(), importResultText(r));
       return {};
     }
-    player->setSample(slot, sampleRef(pool, index));
+    SampleRef ref = sampleRef(pool, index);
+    if (adpcm) {
+      decoded.push_back(ima_adpcm::roundTrip(ref.data, ref.frames));
+      double signal = 0.0, noise = 0.0;
+      for (uint32_t i = 0; i < ref.frames; ++i) {
+        const double e = static_cast<double>(decoded.back()[i]) - ref.data[i];
+        signal += static_cast<double>(ref.data[i]) * ref.data[i];
+        noise += e * e;
+      }
+      std::printf("  %-22s %6u frames  SNR %5.1f dB\n", s.path, static_cast<unsigned>(ref.frames),
+                  10.0 * std::log10(signal / (noise > 0.0 ? noise : 1e-9)));
+      ref.data = decoded.back().data();
+    }
+    player->setSample(slot, ref);
   }
   PlayerCommand play;
   play.type = PlayerCommand::Play;
@@ -466,9 +488,42 @@ std::vector<int16_t> renderSistra(const sistra::Project& saved, const std::strin
 
 }  // namespace
 
+// The Sistra demo played from 16-bit samples and from ADPCM ones, and what ADPCM changed:
+// demo-sistra-16bit.wav, demo-sistra-adpcm.wav and demo-sistra-adpcm-diff.wav, the last
+// at its true level and again 24dB up to hear what it is.
+bool compareAdpcm(const std::string& demos, const std::string& renders) {
+  auto project = std::make_unique<sistra::Project>();
+  makeSistra(*project);
+  std::printf("16-bit\n");
+  const std::vector<int16_t> clean = renderSistra(*project, demos + "/samples/demo", 24.0f);
+  std::printf("IMA ADPCM, %d-frame blocks\n", ima_adpcm::kBlockFrames);
+  const std::vector<int16_t> coded =
+      renderSistra(*project, demos + "/samples/demo", 24.0f, nullptr, nullptr, true);
+  if (clean.empty() || clean.size() != coded.size()) return false;
+  std::vector<int16_t> diff(clean.size()), loud(clean.size());
+  double signal = 0.0, noise = 0.0;
+  for (size_t i = 0; i < clean.size(); ++i) {
+    const int d = coded[i] - clean[i];
+    diff[i] = static_cast<int16_t>(d);
+    const int up = d * 16;
+    loud[i] = static_cast<int16_t>(up > 32767 ? 32767 : up < -32768 ? -32768 : up);
+    signal += static_cast<double>(clean[i]) * clean[i];
+    noise += static_cast<double>(d) * d;
+  }
+  std::printf("the mix: SNR %.1f dB\n", 10.0 * std::log10(signal / (noise > 0.0 ? noise : 1e-9)));
+  const uint32_t rate = sistra::kSampleRate;
+  return writeWav(renders + "/demo-sistra-16bit.wav", clean, rate) &&
+         writeWav(renders + "/demo-sistra-adpcm.wav", coded, rate) &&
+         writeWav(renders + "/demo-sistra-adpcm-diff.wav", diff, rate) &&
+         writeWav(renders + "/demo-sistra-adpcm-diff-24db.wav", loud, rate);
+}
+
 int main(int argc, char** argv) {
+  if (argc == 4 && std::strcmp(argv[3], "adpcm") == 0) {
+    return compareAdpcm(argv[1], argv[2]) ? 0 : 1;
+  }
   if (argc != 3) {
-    std::fprintf(stderr, "make_demos <demos folder> <renders folder>\n");
+    std::fprintf(stderr, "make_demos <demos folder> <renders folder> [adpcm]\n");
     return 2;
   }
   const std::string demos = argv[1];
