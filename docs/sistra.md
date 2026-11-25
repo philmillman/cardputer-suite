@@ -156,7 +156,9 @@ decodes them (WAV, AIFF, FLAC, MP3, OGG, M4A) and resamples them with its own si
 resampler to 32kHz, 24kHz or 16kHz; the page averages the channels to mono, as the board
 does, and writes 16-bit with triangular dither and the same 44-byte header as recordings.
 Loaded with the Samples page at the same rate, they go into the pool with no conversion;
-at another rate the board resamples them again. It can also trim silence, normalise, and cut to
+at another rate the board resamples them again. Its ADPCM choice writes 32kHz WAVs too,
+and counts the pool as ADPCM keeps them; the board codes them as the Samples page loads
+them at ADP. It can also trim silence, normalise, and cut to
 60 seconds, and keeps each path under `/samples` within a project's 63 characters.
 
 A project is a few hundred bytes. Only the steps and locks in use are written, magic

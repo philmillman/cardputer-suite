@@ -92,9 +92,12 @@
           <label class="row"><input type="radio" name="rate" value="32000" checked> 32kHz: 109 seconds in the pool, the best quality</label>
           <label class="row"><input type="radio" name="rate" value="24000"> 24kHz: 145 seconds, a little duller, nothing above 12kHz</label>
           <label class="row"><input type="radio" name="rate" value="16000"> 16kHz: 218 seconds, lower quality, nothing above 8kHz, so cymbals and hi-hats lose their shine</label>
+          <label class="row"><input type="radio" name="rate" value="adpcm"> ADPCM: about 420 seconds at 32kHz, with a hiss you can hear on hi-hats and quiet tails; for long pads, textures and loops</label>
           <p class="hint">The pool holds the samples a project uses, so these are the total seconds
             one project can play from. On the board, press <kbd>q</kbd> on the Samples page until
-            it shows the same rate before loading them, or it converts them again.</p>
+            it shows the same rate (<kbd>ADP</kbd> for ADPCM) before loading them, or it converts
+            them again. ADPCM files on the card are ordinary 32kHz WAVs: the board codes them as
+            it loads them.</p>
         </fieldset>
         <fieldset>
           <legend>Each sound</legend>
