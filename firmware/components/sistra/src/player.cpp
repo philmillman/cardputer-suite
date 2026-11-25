@@ -189,7 +189,7 @@ void Player::fire(int track, int stepIndex, const Step& step, float delayFrames,
   on.track = static_cast<uint8_t>(track);
   on.on = true;
   on.params = voiceFor(project_, track, locks, samples_, step.velocity);
-  if (!on.params.sample.data) return;
+  if (!on.params.sample.loaded()) return;
   const float stepFrames = framesPerTick() * static_cast<float>(project_.tracks[track].stepTicks);
   const int hitsInStep = step.ratchet < 1 ? 1 : step.ratchet;
   const float spacing = stepFrames / static_cast<float>(hitsInStep);

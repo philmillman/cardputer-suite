@@ -306,7 +306,7 @@ bool Studio::crop() {
     return false;
   }
   const SampleRef sample = sampleOf(track_);
-  if (!sample.data) {
+  if (!sample.loaded()) {
     std::snprintf(error_, sizeof(error_), "Not loaded yet");
     return false;
   }

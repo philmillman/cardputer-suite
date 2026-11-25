@@ -21,15 +21,15 @@ class PoolStorage {
   static constexpr uint32_t kSector = 4096;
 };
 
-// One sample in the pool: 16-bit mono at 32kHz or 16kHz, and where it came from. 64 bytes,
-// stored as is in the directory.
+// One sample in the pool: mono, kept as `rate` says (16-bit or ADPCM, see kPoolRates), and
+// where it came from. 64 bytes, stored as is in the directory.
 struct PoolEntry {
   uint32_t pathHash = 0;  // hashText() of the path under /samples
   uint32_t fileSize = 0;  // of the WAV on the SD card, to notice it changing
   uint32_t fileTime = 0;
   uint32_t offset = 0;    // bytes from the start of the pool
   uint32_t frames = 0;
-  uint16_t rate = 0;      // one of kPoolRates
+  uint16_t rate = 0;      // one of kPoolRates, with kAdpcmBit for ADPCM
   uint16_t peak = 0;      // largest absolute sample value
   char name[40] = "";     // the file name, for the screens
 };
@@ -66,8 +66,10 @@ class Pool {
   int findByHash(uint32_t pathHash) const;
   // The newest copy of a file at a rate, whatever its size and time. -1 when none.
   int findPath(uint32_t pathHash, uint16_t rate) const;
+  // A 16-bit sample's frames, or an ADPCM one's blocks.
   const int16_t* frames(const PoolEntry& entry) const;
   const int16_t* frames(int index) const { return frames(entries_[index]); }
+  const uint8_t* bytes(const PoolEntry& entry) const;
 
   uint32_t capacityBytes() const;
   uint32_t usedBytes() const;
@@ -75,7 +77,8 @@ class Pool {
 
   // Writing one sample: begin with its size, add its frames in order, then end. Fails
   // when there's no room for it outside the samples in use. Nothing is visible until
-  // end(), and nothing is kept across a restart until commit().
+  // end(), and nothing is kept across a restart until commit(). An ADPCM sample is coded
+  // a block at a time as its frames come.
   bool begin(const PoolEntry& info, InUse inUse, void* context);
   bool add(const int16_t* frames, uint32_t count);
   // Returns the new entry's index, or -1.
@@ -108,6 +111,8 @@ class Pool {
   void removeAt(int index);
   bool overlapsUsed(uint32_t from, uint32_t to, InUse inUse, void* context,
                     uint32_t& skipTo) const;
+  bool writeBytes(const void* data, uint32_t length);
+  bool flushBlock();
 
   PoolStorage& storage_;
   bool mounted_ = false;
@@ -120,8 +125,13 @@ class Pool {
   bool writing_ = false;
   PoolEntry pending_;
   uint32_t written_ = 0;      // bytes of the pending sample so far
+  uint32_t framesIn_ = 0;     // frames of it added so far
   uint32_t erasedTo_ = 0;     // end of the sectors erased for it
   uint16_t pendingPeak_ = 0;
+  // An ADPCM sample's frames waiting for their block to fill.
+  int16_t staged_[256];
+  int stagedCount_ = 0;
+  int adpcmIndex_ = 0;
 };
 
 }  // namespace sistra

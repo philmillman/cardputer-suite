@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "sistra/adpcm.h"
 #include "sistra/audio.h"
 
 namespace sistra {
@@ -15,7 +16,11 @@ uint32_t roundUp(uint32_t bytes) {
   return (bytes + PoolStorage::kSector - 1) / PoolStorage::kSector * PoolStorage::kSector;
 }
 
-uint32_t entryBytes(const PoolEntry& e) { return roundUp(e.frames * 2u); }
+uint32_t sampleBytes(uint32_t frames, uint16_t rate) {
+  return poolAdpcm(rate) ? adpcm::bytesFor(frames) : frames * 2u;
+}
+
+uint32_t entryBytes(const PoolEntry& e) { return roundUp(sampleBytes(e.frames, e.rate)); }
 
 }  // namespace
 
@@ -132,6 +137,10 @@ const int16_t* Pool::frames(const PoolEntry& entry) const {
   return reinterpret_cast<const int16_t*>(storage_.data() + entry.offset);
 }
 
+const uint8_t* Pool::bytes(const PoolEntry& entry) const {
+  return storage_.data() + entry.offset;
+}
+
 uint32_t Pool::capacityBytes() const {
   const uint32_t end = storage_.size() / PoolStorage::kSector * PoolStorage::kSector;
   return end > kDataStart ? end - kDataStart : 0;
@@ -224,41 +233,67 @@ bool Pool::begin(const PoolEntry& info, InUse inUse, void* context) {
     if (oldest < 0) return false;
     removeAt(oldest);
   }
-  const uint32_t offset = allocate(info.frames * 2u, inUse, context);
+  const uint32_t offset = allocate(sampleBytes(info.frames, info.rate), inUse, context);
   if (offset == 0) return false;
   pending_ = info;
   pending_.offset = offset;
   pending_.name[sizeof(pending_.name) - 1] = '\0';
   written_ = 0;
+  framesIn_ = 0;
   erasedTo_ = offset;
   pendingPeak_ = 0;
+  stagedCount_ = 0;
+  adpcmIndex_ = 0;
   writing_ = true;
   return true;
 }
 
-bool Pool::add(const int16_t* frames, uint32_t count) {
-  if (!writing_) return false;
-  const uint32_t bytes = count * 2u;
-  if (written_ + bytes > pending_.frames * 2u) return false;
-  const uint32_t needEnd = pending_.offset + written_ + bytes;
+bool Pool::writeBytes(const void* data, uint32_t length) {
+  const uint32_t needEnd = pending_.offset + written_ + length;
   while (erasedTo_ < needEnd) {
     if (!storage_.erase(erasedTo_, PoolStorage::kSector)) return false;
     erasedTo_ += PoolStorage::kSector;
   }
-  if (!storage_.write(pending_.offset + written_, frames, bytes)) return false;
+  if (!storage_.write(pending_.offset + written_, data, length)) return false;
+  written_ += length;
+  return true;
+}
+
+bool Pool::flushBlock() {
+  uint8_t block[adpcm::kBlockBytes];
+  adpcm::encodeBlock(staged_, stagedCount_, adpcmIndex_, block);
+  stagedCount_ = 0;
+  return writeBytes(block, sizeof(block));
+}
+
+bool Pool::add(const int16_t* frames, uint32_t count) {
+  if (!writing_) return false;
+  if (framesIn_ + count > pending_.frames) return false;
   for (uint32_t i = 0; i < count; ++i) {
     const int v = frames[i] < 0 ? -static_cast<int>(frames[i]) : frames[i];
     if (v > pendingPeak_) pendingPeak_ = static_cast<uint16_t>(v > 32767 ? 32767 : v);
   }
-  written_ += bytes;
+  framesIn_ += count;
+  if (!poolAdpcm(pending_.rate)) return writeBytes(frames, count * 2u);
+  static_assert(sizeof(staged_) / sizeof(staged_[0]) == adpcm::kBlockFrames, "a block");
+  while (count > 0) {
+    uint32_t n = static_cast<uint32_t>(adpcm::kBlockFrames - stagedCount_);
+    if (n > count) n = count;
+    for (uint32_t i = 0; i < n; ++i) staged_[stagedCount_ + static_cast<int>(i)] = frames[i];
+    stagedCount_ += static_cast<int>(n);
+    frames += n;
+    count -= n;
+    if (stagedCount_ == adpcm::kBlockFrames && !flushBlock()) return false;
+  }
   return true;
 }
 
 int Pool::end() {
   if (!writing_) return -1;
   writing_ = false;
-  if (written_ == 0) return -1;
-  pending_.frames = written_ / 2u;
+  if (stagedCount_ > 0 && !flushBlock()) return -1;
+  if (framesIn_ == 0) return -1;
+  pending_.frames = framesIn_;
   pending_.peak = pendingPeak_;
   // An older copy of the same file at the same rate is replaced.
   for (int i = count_ - 1; i >= 0; --i) {

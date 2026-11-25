@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "../tools/fake_pool.h"
+#include "sistra/adpcm.h"
+#include "sistra/backend.h"
 #include "sistra/engine.h"
 #include "sistra/import.h"
 #include "sistra/pool.h"
@@ -197,10 +199,10 @@ PoolEntry fileEntry(const char* path, uint32_t size = 100, uint32_t time = 1) {
 
 // Writes `frames` frames of `value` into the pool as one sample.
 int addSample(Pool& pool, const char* path, uint32_t frames, int16_t value,
-              Pool::InUse inUse = noneInUse, void* context = nullptr) {
+              Pool::InUse inUse = noneInUse, void* context = nullptr, uint16_t rate = 32000) {
   PoolEntry e = fileEntry(path);
   e.frames = frames;
-  e.rate = 32000;
+  e.rate = rate;
   if (!pool.begin(e, inUse, context)) return -1;
   std::vector<int16_t> data(frames, value);
   if (!pool.add(data.data(), frames)) return -1;
@@ -498,6 +500,90 @@ TEST(sistra_pool_import_converts_a_wav) {
   MemorySource junk(bad);
   CHECK(importer.run(junk, pool, fileEntry("bad.wav"), 32000, noneInUse, nullptr) ==
         ImportResult::BadFile);
+}
+
+TEST(sistra_pool_import_keeps_adpcm) {
+  RamPoolStorage flash(1024 * 1024);
+  Pool pool(flash);
+  pool.mount();
+  MemorySource wav(sineWav(44100, 44100 / 2, 500.0f));
+  static Importer importer;
+  int pcm = -1;
+  int coded = -1;
+  CHECK(importer.run(wav, pool, fileEntry("tone.wav"), 32000, noneInUse, nullptr, nullptr,
+                     nullptr, &pcm) == ImportResult::Ok);
+  const uint32_t before = pool.usedBytes();
+  const uint16_t kept = 32000 | kAdpcmBit;
+  CHECK(importer.run(wav, pool, fileEntry("tone.wav"), kept, noneInUse, nullptr, nullptr,
+                     nullptr, &coded) == ImportResult::Ok);
+  CHECK_EQ(pool.count(), 2);  // a copy of its own, beside the 16-bit one
+  const PoolEntry& e = pool.entry(coded);
+  CHECK_EQ(e.rate, kept);
+  CHECK_EQ(e.frames, pool.entry(pcm).frames);
+  CHECK_EQ(e.peak, pool.entry(pcm).peak);
+  // A quarter of the room, give or take the block headers and a sector.
+  const uint32_t room = pool.usedBytes() - before;
+  CHECK(room <= adpcm::bytesFor(e.frames) + PoolStorage::kSector);
+  CHECK(room < pool.entry(pcm).frames * 2u / 2u);
+  CHECK(pool.find(hashText("tone.wav"), 100, 1, kept) == coded);
+
+  // The blocks are exactly the 16-bit copy's frames coded.
+  const uint32_t frames = e.frames;
+  std::vector<uint8_t> expect(adpcm::bytesFor(frames));
+  int index = 0;
+  for (uint32_t b = 0; b < adpcm::blocksFor(frames); ++b) {
+    const uint32_t at = b * adpcm::kBlockFrames;
+    const uint32_t n = std::min<uint32_t>(adpcm::kBlockFrames, frames - at);
+    adpcm::encodeBlock(pool.frames(pcm) + at, static_cast<int>(n), index,
+                       &expect[b * adpcm::kBlockBytes]);
+  }
+  CHECK(std::memcmp(pool.bytes(e), expect.data(), expect.size()) == 0);
+
+  // Ready to play: blocks, no frames, and the rate in Hz.
+  const SampleRef ref = sampleRef(pool, coded);
+  CHECK(ref.blocks == pool.bytes(e));
+  CHECK(ref.data == nullptr);
+  CHECK(ref.loaded());
+  CHECK_EQ(ref.rate, 32000);
+  CHECK_EQ(ref.frames, frames);
+  CHECK(sampleRef(pool, pcm).blocks == nullptr);
+
+  CHECK(pool.commit());
+  Pool again(flash);
+  again.mount();
+  CHECK_EQ(again.count(), 2);
+  CHECK(again.find(hashText("tone.wav"), 100, 1, kept) >= 0);
+}
+
+TEST(sistra_pool_wraps_round_with_both_kinds) {
+  // Room for 6 samples of 64KB, or about four times as many coded.
+  RamPoolStorage flash(Pool::kDataStart + 6 * 65536);
+  Pool pool(flash);
+  pool.mount();
+  char name[16];
+  const uint16_t kept = 32000 | kAdpcmBit;
+  for (int i = 0; i < 40; ++i) {
+    std::snprintf(name, sizeof(name), "m%d.wav", i);
+    const bool coded = i % 3 != 0;
+    CHECK(addSample(pool, name, 32768, static_cast<int16_t>(100 * i), noneInUse, nullptr,
+                    coded ? kept : 32000) >= 0);
+  }
+  // Whatever's left reads back as written, and nothing overlaps.
+  for (int i = 0; i < pool.count(); ++i) {
+    const PoolEntry& e = pool.entry(i);
+    int n = -1;
+    std::sscanf(e.name, "m%d.wav", &n);
+    int16_t first = 0;
+    readFrames(sampleRef(pool, i), 1000, 1, &first);
+    CHECK(std::abs(first - 100 * n) <= 2);
+    const uint32_t bytes = poolAdpcm(e.rate) ? adpcm::bytesFor(e.frames) : e.frames * 2u;
+    for (int j = 0; j < pool.count(); ++j) {
+      if (j == i) continue;
+      const PoolEntry& o = pool.entry(j);
+      CHECK(o.offset >= e.offset + bytes || o.offset < e.offset);
+    }
+  }
+  CHECK(pool.count() > 6);
 }
 
 // ---- Voice ----
