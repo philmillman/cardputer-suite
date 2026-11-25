@@ -159,8 +159,10 @@ class FakeSistra : public sistra::Backend {
     }
     const uint32_t frames = to - from;
     std::vector<uint8_t> w(sistra::kWavHeaderBytes + frames * 2);
-    sistra::writeWavHeader(w.data(), rate, frames);
-    std::memcpy(w.data() + sistra::kWavHeaderBytes, pool_.frames(index) + from, frames * 2);
+    sistra::writeWavHeader(w.data(), sistra::poolHz(rate), frames);
+    std::vector<int16_t> cut(frames);
+    sistra::readFrames(sistra::sampleRef(pool_, index), from, frames, cut.data());
+    std::memcpy(w.data() + sistra::kWavHeaderBytes, cut.data(), frames * 2);
     addFile(name, w);
     MemorySource src(w);
     sistra::PoolEntry entry;

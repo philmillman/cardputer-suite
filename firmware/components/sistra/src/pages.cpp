@@ -783,6 +783,7 @@ namespace {
 int waveColumns(const SampleRef& sample, int64_t from, int64_t to, uint8_t* out, int columns) {
   int peak = 0;
   const int64_t span = to - from;
+  FrameReader reader(sample);
   for (int c = 0; c < columns; ++c) {
     int64_t a = from + span * c / columns;
     int64_t b = from + span * (c + 1) / columns;
@@ -793,7 +794,7 @@ int waveColumns(const SampleRef& sample, int64_t from, int64_t to, uint8_t* out,
     if (a < b) {
       const int64_t stride = std::max<int64_t>(1, (b - a) / 48);
       for (int64_t f = a; f < b; f += stride) {
-        loud = std::max(loud, std::abs(static_cast<int>(sample.data[f])));
+        loud = std::max(loud, std::abs(static_cast<int>(reader.at(static_cast<uint32_t>(f)))));
       }
     }
     out[c] = static_cast<uint8_t>(std::min(255, loud >> 7));
@@ -823,8 +824,9 @@ void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
                                                         s.loop / 65536);
   // The whole sample, worked out again only when it changes. Its loudest column sets the
   // height for every view, zoomed or not, so a quiet tail looks quiet.
-  if (sample.data != waveOf_ || sample.frames != waveFrames_) {
-    waveOf_ = sample.data;
+  const void* of = sample.data ? static_cast<const void*>(sample.data) : sample.blocks;
+  if (of != waveOf_ || sample.frames != waveFrames_) {
+    waveOf_ = of;
     waveFrames_ = sample.frames;
     wavePeak_ = std::max(1, waveColumns(sample, 0, sample.frames, wave_, columns));
   }

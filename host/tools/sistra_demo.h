@@ -11,7 +11,9 @@ inline void fillDemo(FakeSistra& fake, sistra::Studio& studio) {
                          "drums/hat open.wav",  "drums/rim.wav",         "textures/harbour rain.wav",
                          "textures/bowed glass.wav"};
   for (int t = 0; t < 7; ++t) {
-    p.tracks[t].sound.sample = static_cast<uint8_t>(p.slotFor(paths[t], t == 5 ? 16000 : 32000));
+    // The rain at 16kHz and the glass as ADPCM, so every way of keeping a sample is in use.
+    const uint16_t rate = t == 5 ? 16000 : t == 6 ? 32000 | sistra::kAdpcmBit : 32000;
+    p.tracks[t].sound.sample = static_cast<uint8_t>(p.slotFor(paths[t], rate));
   }
   p.bpmHundredths = 9200;
   p.swing = 56;

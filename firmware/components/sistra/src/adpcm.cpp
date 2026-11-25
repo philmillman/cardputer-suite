@@ -133,4 +133,14 @@ void readFrames(const SampleRef& sample, uint32_t from, uint32_t count, int16_t*
   }
 }
 
+int16_t FrameReader::at(uint32_t frame) {
+  if (sample_.data) return sample_.data[frame];
+  if (frame - from_ >= static_cast<uint32_t>(adpcm::kBlockFrames)) {
+    const uint32_t b = frame / adpcm::kBlockFrames;
+    from_ = b * adpcm::kBlockFrames;
+    adpcm::decodeBlock(sample_.blocks + b * adpcm::kBlockBytes, block_);
+  }
+  return block_[frame - from_];
+}
+
 }  // namespace sistra

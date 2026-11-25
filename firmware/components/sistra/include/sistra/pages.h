@@ -113,7 +113,7 @@ class SoundScreen : public ui::Screen {
   int scroll_ = 0;
   bool auditioning_ = false;
   // The waveform, worked out again only when the sample changes.
-  const int16_t* waveOf_ = nullptr;
+  const void* waveOf_ = nullptr;  // the sample's frames or blocks
   uint32_t waveFrames_ = 0;
   int wavePeak_ = 1;
   int zoom_ = 0;  // 0 is the whole sample; 1, 2, 3 are x4, x16, x64
