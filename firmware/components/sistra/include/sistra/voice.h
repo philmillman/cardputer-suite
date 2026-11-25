@@ -100,8 +100,10 @@ class Voice {
   template <bool Adpcm>
   static bool renderRuns(Hot& h, FilterType filter, int from, int to, float* dry, float* delay,
                          float* reverb, float gain0, float gainStep);
-  // Decodes the ADPCM block holding sample frame `frame` into the window.
-  static void fillWindow(Hot& h, uint32_t frame);
+  // Moves the window to the ADPCM block holding sample frame `frame`.
+  static void startWindow(Hot& h, uint32_t frame);
+  // Decodes the window as far as frame `upTo` of it (0..256), and a little further.
+  static void decodeWindow(Hot& h, uint32_t upTo);
   void updateFilter();
 
   VoiceParams p_;
@@ -133,11 +135,17 @@ class Voice {
   float g_ = 0.0f, k_ = 2.0f, a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f;
   float ic1_ = 0.0f, ic2_ = 0.0f;
 
-  // An ADPCM sample's frames are read from one decoded block at a time: frames
-  // windowFrom_ to windowFrom_ + 255 of the sample, then the next block's first frame, so
-  // the two frames between which a voice is reading are always both there.
+  // An ADPCM sample's frames are read from one block at a time: frames windowFrom_ to
+  // windowFrom_ + 255 of the sample, then the next block's first frame, so the two frames
+  // between which a voice is reading are always both there. The block is decoded only as
+  // far as the voice has read, so voices that started together don't all decode a whole
+  // block in the same 2ms; the first decoded_ frames are there, and the decoder is after
+  // them.
   static constexpr uint32_t kNoWindow = 0x80000000u;
   uint32_t windowFrom_ = kNoWindow;
+  int decoded_ = 0;
+  int predictor_ = 0;
+  int stepIndex_ = 0;
   int16_t window_[257];
 };
 

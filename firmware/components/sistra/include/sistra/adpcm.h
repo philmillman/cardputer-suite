@@ -30,6 +30,17 @@ void encodeBlock(const int16_t* in, int n, int& index, uint8_t* out, int search 
 // All 256 frames of a block, the padding of a short last block too.
 void decodeBlock(const uint8_t* block, int16_t* out);
 
+// Where a decoder is in a block: the last frame it decoded and the step index after it.
+struct Decoder {
+  int predictor;
+  int index;
+};
+// A decoder at a block's first frame, which is `firstFrame(block)`.
+Decoder startBlock(const uint8_t* block);
+// Frames `from` to `to` - 1 of a block (1 <= from <= to <= 256) into out[from..to-1], from
+// a decoder at frame from - 1, which is left at frame to - 1.
+void decodeRange(const uint8_t* block, int from, int to, Decoder& d, int16_t* out);
+
 // The block's first frame, read from its header without decoding.
 inline int16_t firstFrame(const uint8_t* block) {
   return static_cast<int16_t>(static_cast<uint16_t>(block[0] | block[1] << 8));
