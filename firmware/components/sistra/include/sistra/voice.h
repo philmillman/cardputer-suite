@@ -81,9 +81,14 @@ class Voice {
   struct Hot;
   // Frames `from` to `to` of a block, with no start, release or fade waiting inside them.
   // False when the note ended.
-  template <FilterType F>
+  template <FilterType F, bool Adpcm>
   static bool renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
                         float gain0, float gainStep);
+  template <bool Adpcm>
+  static bool renderRuns(Hot& h, FilterType filter, int from, int to, float* dry, float* delay,
+                         float* reverb, float gain0, float gainStep);
+  // Decodes the ADPCM block holding sample frame `frame` into the window.
+  static void fillWindow(Hot& h, uint32_t frame);
   void updateFilter();
 
   VoiceParams p_;
@@ -114,6 +119,13 @@ class Voice {
   // State-variable filter (Zavalishin's TPT form).
   float g_ = 0.0f, k_ = 2.0f, a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f;
   float ic1_ = 0.0f, ic2_ = 0.0f;
+
+  // An ADPCM sample's frames are read from one decoded block at a time: frames
+  // windowFrom_ to windowFrom_ + 255 of the sample, then the next block's first frame, so
+  // the two frames between which a voice is reading are always both there.
+  static constexpr uint32_t kNoWindow = 0x80000000u;
+  uint32_t windowFrom_ = kNoWindow;
+  int16_t window_[257];
 };
 
 }  // namespace sistra

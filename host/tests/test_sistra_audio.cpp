@@ -861,6 +861,8 @@ TEST(sistra_engine_sends_reach_the_effects) {
 }
 
 TEST(sistra_engine_fits_in_ram) {
-  // The board has no PSRAM; the engine has to leave room for everything else.
-  CHECK(sizeof(Engine) <= 90 * 1024);
+  // The board has no PSRAM; the engine has to leave room for everything else. About 12KB
+  // of it is the voices' ADPCM decode windows; the board's heap is measured with them in
+  // docs/sistra.md.
+  CHECK(sizeof(Engine) <= 96 * 1024);
 }

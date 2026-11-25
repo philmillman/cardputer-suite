@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "sistra/adpcm.h"
+
 namespace sistra {
 namespace {
 
@@ -28,7 +30,7 @@ float coefficientFor(float ms) {
 void Voice::start(const VoiceParams& params, int track, uint8_t note, uint32_t order,
                   int offset) {
   p_ = params;
-  if (!p_.sample.data || p_.sample.frames < 2) {
+  if (!p_.sample.loaded() || p_.sample.frames < 2) {
     state_ = State::Idle;
     return;
   }
@@ -72,6 +74,7 @@ void Voice::start(const VoiceParams& params, int track, uint8_t note, uint32_t o
   if (step_ == 0) step_ = 1;
   pos_ = 0;
   backwards_ = false;
+  windowFrom_ = kNoWindow;
 
   float attackFrames = p_.attackMs / kFrameMs;
   if (attackFrames < kMinRampFrames && (first_ > 0 || p_.reverse)) attackFrames = kMinRampFrames;
@@ -141,9 +144,15 @@ void Voice::updateFilter() {
 
 struct Voice::Hot {
   // The sample, from the region's first frame in the direction of play: frame i of the
-  // region is base[dir * i].
+  // region is base[dir * i] for 16-bit, and frame origin + dir * i of the sample for
+  // ADPCM, read through the window.
   const int16_t* base;
   int32_t dir;
+  const uint8_t* blocks;
+  uint32_t origin;
+  uint32_t frames;  // in the whole sample
+  int16_t* window;
+  uint32_t windowFrom;
   uint32_t lastIndex;
   uint64_t pos;
   uint64_t step;
@@ -167,7 +176,17 @@ struct Voice::Hot {
   float delaySend, reverbSend;
 };
 
-template <FilterType F>
+void Voice::fillWindow(Hot& h, uint32_t frame) {
+  const uint32_t block = frame / adpcm::kBlockFrames;
+  h.windowFrom = block * adpcm::kBlockFrames;
+  const uint8_t* at = h.blocks + block * adpcm::kBlockBytes;
+  adpcm::decodeBlock(at, h.window);
+  h.window[adpcm::kBlockFrames] = h.windowFrom + adpcm::kBlockFrames < h.frames
+                                      ? adpcm::firstFrame(at + adpcm::kBlockBytes)
+                                      : h.window[adpcm::kBlockFrames - 1];
+}
+
+template <FilterType F, bool Adpcm>
 bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
                       float gain0, float gainStep) {
   for (int n = from; n < to; ++n) {
@@ -175,8 +194,19 @@ bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float*
     const uint32_t i0 = static_cast<uint32_t>(h.pos >> 32);
     const uint32_t i1 = i0 < h.lastIndex ? i0 + 1 : h.lastIndex;
     const float frac = static_cast<float>(static_cast<uint32_t>(h.pos)) * (1.0f / 4294967296.0f);
-    const float s0 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i0)]);
-    const float s1 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i1)]);
+    float s0;
+    float s1;
+    if (Adpcm) {
+      const uint32_t a = h.origin + static_cast<uint32_t>(h.dir * static_cast<int32_t>(i0));
+      const uint32_t b = h.origin + static_cast<uint32_t>(h.dir * static_cast<int32_t>(i1));
+      const uint32_t low = a < b ? a : b;
+      if (low - h.windowFrom >= static_cast<uint32_t>(adpcm::kBlockFrames)) fillWindow(h, low);
+      s0 = static_cast<float>(h.window[a - h.windowFrom]);
+      s1 = static_cast<float>(h.window[b - h.windowFrom]);
+    } else {
+      s0 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i0)]);
+      s1 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i1)]);
+    }
     float x = (s0 + (s1 - s0) * frac) * kToFloat;
 
     switch (h.state) {
@@ -268,6 +298,21 @@ bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float*
   return true;
 }
 
+template <bool Adpcm>
+bool Voice::renderRuns(Hot& h, FilterType filter, int from, int to, float* dry, float* delay,
+                       float* reverb, float gain0, float gainStep) {
+  switch (filter) {
+    case FilterType::LowPass:
+      return renderRun<FilterType::LowPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
+    case FilterType::HighPass:
+      return renderRun<FilterType::HighPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
+    case FilterType::BandPass:
+      return renderRun<FilterType::BandPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
+    default:
+      return renderRun<FilterType::Off, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
+  }
+}
+
 void Voice::render(float* dry, float* delay, float* reverb, float gain0, float gain1) {
   if (state_ == State::Idle) return;
   int n = 0;
@@ -280,8 +325,14 @@ void Voice::render(float* dry, float* delay, float* reverb, float gain0, float g
 
   const uint32_t lastIndex = length_ - 1;
   Hot h;
-  h.base = p_.reverse ? p_.sample.data + first_ + lastIndex : p_.sample.data + first_;
+  const bool coded = p_.sample.data == nullptr;
+  h.origin = p_.reverse ? first_ + lastIndex : first_;
+  h.base = coded ? nullptr : p_.sample.data + h.origin;
   h.dir = p_.reverse ? -1 : 1;
+  h.blocks = p_.sample.blocks;
+  h.frames = p_.sample.frames;
+  h.window = window_;
+  h.windowFrom = windowFrom_;
   h.lastIndex = lastIndex;
   h.pos = pos_;
   h.step = step_;
@@ -330,25 +381,14 @@ void Voice::render(float* dry, float* delay, float* reverb, float gain0, float g
     if (fadeDelay_ > 0 && n + fadeDelay_ < to) to = n + fadeDelay_;
     if (releaseDelay_ > 0) releaseDelay_ -= to - n;
     if (fadeDelay_ > 0) fadeDelay_ -= to - n;
-    switch (p_.filter) {
-      case FilterType::LowPass:
-        playing = renderRun<FilterType::LowPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
-        break;
-      case FilterType::HighPass:
-        playing = renderRun<FilterType::HighPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
-        break;
-      case FilterType::BandPass:
-        playing = renderRun<FilterType::BandPass>(h, n, to, dry, delay, reverb, gain0, gainStep);
-        break;
-      default:
-        playing = renderRun<FilterType::Off>(h, n, to, dry, delay, reverb, gain0, gainStep);
-        break;
-    }
+    playing = coded ? renderRuns<true>(h, p_.filter, n, to, dry, delay, reverb, gain0, gainStep)
+                    : renderRuns<false>(h, p_.filter, n, to, dry, delay, reverb, gain0, gainStep);
     n = to;
   }
 
   pos_ = h.pos;
   backwards_ = h.backwards;
+  windowFrom_ = h.windowFrom;
   state_ = playing ? h.state : State::Idle;
   env_ = h.env;
   fading_ = h.fading;
