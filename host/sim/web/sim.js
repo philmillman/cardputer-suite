@@ -217,7 +217,7 @@
         data[j + 3] = 0xff;
       }
       ctx.putImageData(image, 0, 0);
-      canvas.style.filter = backlight < 255 ? `brightness(${backlight / 255})` : "";
+      canvas.style.filter = backlight < 1000 ? `brightness(${backlight / 1000})` : "";
     }
     requestAnimationFrame(draw);
   }

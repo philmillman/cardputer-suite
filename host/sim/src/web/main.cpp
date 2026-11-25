@@ -43,11 +43,12 @@ EMSCRIPTEN_KEEPALIVE void sim_key(int key, int pressed, int arrow) {
 
 EMSCRIPTEN_KEEPALIVE uint32_t sim_frame() { return sim::frameCount(); }
 
-// Copies the screen to `out` (kWidth * kHeight of 0x00RRGGBB) and returns the backlight.
+// Copies the screen to `out` (kWidth * kHeight of 0x00RRGGBB) and returns how bright the
+// backlight makes it look, 0-1000.
 EMSCRIPTEN_KEEPALIVE int sim_copy_frame(uint32_t* out) {
   uint8_t backlight = 255;
   sim::copyPixels(out, backlight);
-  return backlight;
+  return static_cast<int>(sim::perceivedBacklight(backlight) * 1000.0f + 0.5f);
 }
 
 EMSCRIPTEN_KEEPALIVE int sim_restart_requested() {

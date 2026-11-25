@@ -239,10 +239,11 @@ int main(int argc, char** argv) {
       uint8_t backlight;
       sim::copyPixels(pixels.data(), backlight);
       if (backlight < 255) {
+        const uint32_t scale = static_cast<uint32_t>(sim::perceivedBacklight(backlight) * 256.0f);
         for (uint32_t& p : pixels) {
-          const uint32_t r = ((p >> 16) & 0xFF) * backlight / 255;
-          const uint32_t g = ((p >> 8) & 0xFF) * backlight / 255;
-          const uint32_t b = (p & 0xFF) * backlight / 255;
+          const uint32_t r = ((p >> 16) & 0xFF) * scale >> 8;
+          const uint32_t g = ((p >> 8) & 0xFF) * scale >> 8;
+          const uint32_t b = (p & 0xFF) * scale >> 8;
           p = (r << 16) | (g << 8) | b;
         }
       }
