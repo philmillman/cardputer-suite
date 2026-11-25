@@ -5,6 +5,7 @@
 [mapping:sistra]
 archive: libsistra.a
 entries:
+    adpcm (noflash)
     voice (noflash)
     engine (noflash)
     effects (noflash)

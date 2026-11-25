@@ -8,12 +8,19 @@ namespace sistra {
 enum class LoopMode : uint8_t { Off, Forward, PingPong, kCount };
 enum class FilterType : uint8_t { Off, LowPass, HighPass, BandPass, kCount };
 
-// Sample data in the pool: 16-bit mono at 32kHz or 16kHz.
+// Sample data in the pool: mono at one of the pool's rates, either 16-bit frames at `data`
+// or IMA ADPCM blocks at `blocks` (sistra/adpcm.h).
 struct SampleRef {
   const int16_t* data = nullptr;
+  const uint8_t* blocks = nullptr;
   uint32_t frames = 0;
-  uint16_t rate = kSampleRate;
+  uint16_t rate = kSampleRate;  // in Hz
+  bool loaded() const { return data || blocks; }
 };
+
+// Frames `from` to `from + count` of a sample, whichever way it's kept, for the screens and
+// Crop. The range must be inside the sample.
+void readFrames(const SampleRef& sample, uint32_t from, uint32_t count, int16_t* out);
 
 // Everything one note needs, worked out by the caller from the track's sound, the step's
 // locks and the velocity.
