@@ -99,3 +99,7 @@ sting: $(BUILD)/render_wav
 # Needs reportlab, fonttools and Pillow.
 manual: $(BUILD)/ui_render
 	python3 tools/make_manual.py
+
+# The desktop simulator.
+include sim/sim.mk
+include sim/web.mk

@@ -191,6 +191,13 @@ the sequencers, the card writer and the sampler. Needs clang++ and Python 3. Run
 | `make sting` | Bay Mud's start-up sound, to `host/out/sting.wav` |
 | `make manual` | All three manuals, as PDFs in `docs/` and as web pages for the flasher |
 
+The whole firmwares run on a Mac too, in a window the size of the screen: `make
+sim-baymud`, `make sim-sistra` or `make sim-cards`. Each builds its firmware's own
+`app_main` and the rest of `firmware/main` with the board's drivers swapped for the
+computer's keyboard, sound card, CoreMIDI and folders, so start-up, saving, the engines and
+mode changes all run as on the board. It needs SDL2 (`brew install sdl2`);
+[host/sim/README.md](host/sim/README.md) has the keys and what it can't check.
+
 The TriplePlay simulator is `host/tools/tripleplay_sim.py`. Sending real MIDI with it
 needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 
@@ -210,6 +217,7 @@ needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 | `firmware/main/sistra` | Sistra Cardputer on the board: start-up, the audio and worker tasks, the pool in flash, SD files |
 | `firmware/main/bringup.cpp` | The hardware test page |
 | `host/` | Tests, the UI and WAV renderers, the benchmark, the manuals, the TriplePlay simulator, the card fetcher |
+| `host/sim` | The desktop simulator: stand-ins for ESP-IDF, FreeRTOS and the board's drivers |
 | `web/` | The web flasher and the SD card page in `src/`, their tests in `tests/`, and `build.py` to package them with the firmwares, manuals and `midi/` |
 | `docs/` | The three manuals, how each firmware works, and the board's hardware notes and bring-up results |
 | `profiles/` | An example synth profile, for `/profiles` on Bay Mud's SD card |
