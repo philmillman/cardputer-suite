@@ -17,19 +17,41 @@ constexpr int16_t kSteps[89] = {
     12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 constexpr int8_t kIndexStep[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
 
+// The decoder's work for each step index and nibble magnitude, worked out once: how far
+// the predictor moves, and the next step index. It's what IMA's shifts and adds give, so
+// the sound is exactly the standard decoder's, for about a third of the work a frame.
+struct Tables {
+  int16_t diff[89 * 8];
+  uint8_t next[89 * 8];
+};
+
+constexpr Tables makeTables() {
+  Tables t{};
+  for (int index = 0; index < 89; ++index) {
+    const int step = kSteps[index];
+    for (int n = 0; n < 8; ++n) {
+      int diff = step >> 3;
+      if (n & 4) diff += step;
+      if (n & 2) diff += step >> 1;
+      if (n & 1) diff += step >> 2;
+      int next = index + kIndexStep[n];
+      next = next < 0 ? 0 : next > 88 ? 88 : next;
+      t.diff[index * 8 + n] = static_cast<int16_t>(diff);
+      t.next[index * 8 + n] = static_cast<uint8_t>(next);
+    }
+  }
+  return t;
+}
+
+constexpr Tables kTables = makeTables();
+
 // What the decoder does with one nibble.
 inline int decodeNibble(int& predictor, int& index, int nibble) {
-  const int step = kSteps[index];
-  int diff = step >> 3;
-  if (nibble & 4) diff += step;
-  if (nibble & 2) diff += step >> 1;
-  if (nibble & 1) diff += step >> 2;
+  const int at = index * 8 + (nibble & 7);
+  const int diff = kTables.diff[at];
   predictor += (nibble & 8) ? -diff : diff;
-  if (predictor > 32767) predictor = 32767;
-  if (predictor < -32768) predictor = -32768;
-  index += kIndexStep[nibble & 7];
-  if (index < 0) index = 0;
-  if (index > 88) index = 88;
+  predictor = predictor > 32767 ? 32767 : predictor < -32768 ? -32768 : predictor;
+  index = kTables.next[at];
   return predictor;
 }
 
@@ -105,10 +127,18 @@ void decodeRange(const uint8_t* block, int from, int to, Decoder& d, int16_t* ou
   const uint8_t* nibbles = block + kHeaderBytes;
   int predictor = d.predictor;
   int index = d.index;
-  for (int i = from; i < to; ++i) {
-    const uint8_t b = nibbles[(i - 1) / 2];
-    out[i] = static_cast<int16_t>(decodeNibble(predictor, index, (i - 1) % 2 ? b >> 4 : b & 15));
+  int i = from;
+  // Frame i's nibble is the low half of byte (i - 1) / 2 for odd i, the high half for even.
+  if (i < to && i % 2 == 0) {
+    out[i] = static_cast<int16_t>(decodeNibble(predictor, index, nibbles[(i - 1) / 2] >> 4));
+    ++i;
   }
+  for (; i + 1 < to; i += 2) {
+    const uint8_t b = nibbles[(i - 1) / 2];
+    out[i] = static_cast<int16_t>(decodeNibble(predictor, index, b & 15));
+    out[i + 1] = static_cast<int16_t>(decodeNibble(predictor, index, b >> 4));
+  }
+  if (i < to) out[i] = static_cast<int16_t>(decodeNibble(predictor, index, nibbles[(i - 1) / 2] & 15));
   d.predictor = predictor;
   d.index = index;
 }
