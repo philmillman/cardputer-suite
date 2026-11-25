@@ -239,11 +239,16 @@ esp_reset_reason_t esp_reset_reason() {
 
 void esp_restart() { sim::restart(); }
 
-// The board's figures with the synth loaded, near enough for the Diagnostics page.
-uint32_t esp_get_free_heap_size() { return 97 * 1024; }
-uint32_t esp_get_minimum_free_heap_size() { return 88 * 1024; }
-size_t heap_caps_get_free_size(uint32_t) { return 97 * 1024; }
-size_t heap_caps_get_largest_free_block(uint32_t) { return 64 * 1024; }
+// The desktop's heap can't stand for the board's, so these are figures like the board's:
+// Bay Mud and Sistra with their audio engines in, Workshop Cardputer with room for WiFi,
+// which it checks for before starting it.
+namespace {
+bool roomy() { return sim::config().firmware == "cards"; }
+}  // namespace
+uint32_t esp_get_free_heap_size() { return (roomy() ? 160 : 97) * 1024; }
+uint32_t esp_get_minimum_free_heap_size() { return (roomy() ? 140 : 88) * 1024; }
+size_t heap_caps_get_free_size(uint32_t) { return esp_get_free_heap_size(); }
+size_t heap_caps_get_largest_free_block(uint32_t) { return (roomy() ? 96 : 64) * 1024; }
 
 // ---- NVS ----
 

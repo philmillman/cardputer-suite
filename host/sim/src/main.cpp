@@ -110,11 +110,13 @@ void usage(const char* exe) {
                "  --flash DIR  the board's flash: settings, presets, projects, samples\n"
                "  --scale N    window size, N times the screen's 240x135 (default 4)\n"
                "  --no-mic     don't open the microphone\n"
+               "  --computer   start with a Workshop Computer plugged in, in its boot ROM\n"
                "  --mute       no sound\n"
                "  --hidden     no window, for scripts\n"
                "  --record WAV saves everything the speaker plays\n"
                "  --script S   plays S and quits: words as in host/tools/key_script.h, plus\n"
-               "               @MS to wait MS milliseconds and shot=PATH to save the screen.\n"
+               "               @MS to wait MS milliseconds, shot=PATH to save the screen and\n"
+               "               plug to plug the Computer in or out.\n"
                "               | starts the part for the next start, after a restart\n",
                exe, SIM_DEFAULT_SD);
 }
@@ -123,7 +125,8 @@ void printKeys() {
   std::fprintf(stderr,
                "Keys: the Cardputer's own, plus\n"
                "  Ctrl = Fn   Option = Opt   Esc = `   arrows = Fn + ; . , /\n"
-               "  Backspace = Del   Return = Enter   Cmd+Q quits\n");
+               "  Backspace = Del   Return = Enter   Cmd+Q quits\n"
+               "  F1 plugs a Workshop Computer in boot mode into the USB port, or unplugs it\n");
 }
 
 std::mutex gRecordLock;
@@ -208,6 +211,8 @@ void runScript(std::string script) {
     if (word.empty()) continue;
     if (word[0] == '@') {
       std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(word.c_str() + 1)));
+    } else if (word == "plug") {
+      togglePicoboot();
     } else if (word.rfind("shot=", 0) == 0) {
       // A moment for the next frame to be drawn.
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -349,6 +354,8 @@ int main(int argc, char** argv) {
       c.scale = std::max(1, std::atoi(argv[++i]));
     } else if (arg == "--no-mic") {
       c.mic = false;
+    } else if (arg == "--computer") {
+      sim::togglePicoboot();
     } else if (arg == "--mute") {
       c.mute = true;
     } else if (arg == "--hidden") {
@@ -427,6 +434,10 @@ int main(int argc, char** argv) {
       if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat) {
         // Cmd is the computer's: Cmd+Q, Cmd+Tab and the like.
         if (e.key.keysym.mod & KMOD_GUI) continue;
+        if (e.key.keysym.sym == SDLK_F1) {
+          if (e.type == SDL_KEYDOWN) sim::togglePicoboot();
+          continue;
+        }
         bool arrow = false;
         const char key = sim::cardputerKey(e.key.keysym.sym, arrow);
         if (!key) continue;
