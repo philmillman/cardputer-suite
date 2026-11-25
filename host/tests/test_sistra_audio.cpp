@@ -555,6 +555,14 @@ TEST(sistra_pool_import_keeps_adpcm) {
   CHECK(again.find(hashText("tone.wav"), 100, 1, kept) >= 0);
 }
 
+TEST(sistra_pool_knows_what_a_second_takes) {
+  CHECK_EQ(Pool::bytesPerSecond(32000), 64000);
+  CHECK_EQ(Pool::bytesPerSecond(24000), 48000);
+  CHECK_EQ(Pool::bytesPerSecond(16000), 32000);
+  // 125 blocks of 132 bytes: about a quarter.
+  CHECK_EQ(Pool::bytesPerSecond(32000 | kAdpcmBit), 16500);
+}
+
 TEST(sistra_pool_wraps_round_with_both_kinds) {
   // Room for 6 samples of 64KB, or about four times as many coded.
   RamPoolStorage flash(Pool::kDataStart + 6 * 65536);

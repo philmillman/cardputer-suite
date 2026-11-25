@@ -304,10 +304,12 @@ void SamplesScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App&) {
   } else if (!pool.mounted()) {
     std::snprintf(foot, sizeof(foot), "No sample pool in flash");
   } else {
-    const uint32_t used = pool.usedBytes() / 64000;
-    const uint32_t total = pool.capacityBytes() / 64000;
-    std::snprintf(foot, sizeof(foot), "Pool %d samples, %lus of %lus", pool.count(),
-                  static_cast<unsigned long>(used), static_cast<unsigned long>(total));
+    // The room left, in seconds kept the way new loads will be, as the pill says.
+    const uint32_t capacity = pool.capacityBytes();
+    const uint32_t used = pool.usedBytes();
+    const uint32_t left = (capacity > used ? capacity - used : 0) / Pool::bytesPerSecond(rate_);
+    std::snprintf(foot, sizeof(foot), "Pool %d samples, %lus left", pool.count(),
+                  static_cast<unsigned long>(left));
     fraction = pool.capacityBytes() ? static_cast<float>(pool.usedBytes()) /
                                           static_cast<float>(pool.capacityBytes())
                                     : 0.0f;
