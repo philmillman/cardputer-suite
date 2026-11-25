@@ -95,9 +95,16 @@
     node.connect(context.destination);
     await context.resume();
 
-    // Only Sistra records.
+    // Only Sistra records. ?mic=0 leaves the microphone alone, and ?mic=tone records a
+    // 440Hz tone instead, for checking the Record page without one.
     let mic = false;
-    if (fw === "sistra" && params.get("mic") !== "0" && navigator.mediaDevices) {
+    if (fw === "sistra" && params.get("mic") === "tone") {
+      const tone = new OscillatorNode(context, { frequency: 440 });
+      const level = new GainNode(context, { gain: 0.25 });
+      tone.connect(level).connect(node);
+      tone.start();
+      mic = true;
+    } else if (fw === "sistra" && params.get("mic") !== "0" && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -286,6 +293,32 @@
     held.clear();
     setModifier(KEY.fn, false);
     setModifier(KEY.shift, false);
+  });
+
+  // ---- Sistra's samples: WAVs from this computer into /samples/added on the card ----
+
+  const sampleButton = document.getElementById("samples");
+  const sampleFiles = document.getElementById("sample-files");
+  sampleButton.hidden = fw !== "sistra";
+  sampleButton.addEventListener("click", () => sampleFiles.click());
+  sampleFiles.addEventListener("change", async () => {
+    if (!started) {
+      say("Start the simulator first, then add samples.");
+      return;
+    }
+    const folder = "/sim/sd/samples/added";
+    if (!exists("/sim/sd/samples")) FS().mkdir("/sim/sd/samples");
+    if (!exists(folder)) FS().mkdir(folder);
+    const names = [];
+    for (const file of sampleFiles.files) {
+      // FAT keeps names short and plain, so the card's do too.
+      const name = file.name.replace(/[^A-Za-z0-9 ._-]/g, "_").slice(-40);
+      FS().writeFile(`${folder}/${name}`, new Uint8Array(await file.arrayBuffer()));
+      names.push(name);
+    }
+    sampleFiles.value = "";
+    await save();
+    say(`Added ${names.length} to samples/added on the SD card: ${names.join(", ")}`);
   });
 
   // ---- Starting over ----

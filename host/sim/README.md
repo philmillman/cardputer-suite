@@ -55,12 +55,13 @@ terminal may use it. `--no-mic` leaves it closed.
 
 ## In a browser
 
-Bay Mud also runs in a browser, built with Emscripten (`brew install emscripten`). From
+Bay Mud and Sistra Cardputer also run in a browser, built with Emscripten (`brew install emscripten`). From
 `host/`:
 
     make sim-web-serve
 
-builds `host/out/sim-web` and serves it at http://localhost:8765. It's the same firmware
+builds `host/out/sim-web` and serves it at http://localhost:8765, with `?fw=baymud` or
+`?fw=sistra` picking the firmware. It's the same firmware
 code and the same stand-ins, with the page (`sim/web`) in place of the window:
 
 | On the desktop | In a browser |
@@ -78,6 +79,11 @@ so the page waits for one before starting the firmware, and again after a restar
 
 Option and Ctrl are both Fn there, as Ctrl+number and Ctrl+W belong to the browser outside
 a Mac. "Start over as a new board" erases the browser's flash and SD card.
+
+Sistra's page has "Add samples to the SD card", which puts WAVs from the computer in
+`samples/added`. Its Record page records from the microphone, through the same worklet,
+once the browser has asked for it. `?mic=0` leaves the microphone alone, and `?mic=tone`
+records a 440Hz tone instead, to check the Record page without one.
 
 ## Workshop Cardputer
 
