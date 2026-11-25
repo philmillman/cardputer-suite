@@ -22,6 +22,19 @@ struct SampleRef {
 // Crop. The range must be inside the sample.
 void readFrames(const SampleRef& sample, uint32_t from, uint32_t count, int16_t* out);
 
+// Frames of a sample one at a time, mostly in order, as the waveform reads them: an ADPCM
+// block is decoded once for all the frames read from it in a row.
+class FrameReader {
+ public:
+  explicit FrameReader(const SampleRef& sample) : sample_(sample) {}
+  int16_t at(uint32_t frame);
+
+ private:
+  SampleRef sample_;
+  uint32_t from_ = 0x80000000u;  // the first frame decoded into block_, or none
+  int16_t block_[256];
+};
+
 // Everything one note needs, worked out by the caller from the track's sound, the step's
 // locks and the velocity.
 struct VoiceParams {

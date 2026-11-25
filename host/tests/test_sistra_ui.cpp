@@ -159,8 +159,11 @@ TEST(sistra_demo_samples_resolve_after_loading) {
   auto rig = demoRig();
   CHECK(rig->fake->slotLoads == 1);
   // Every track with a sample can play it now.
-  for (int t = 0; t < 7; ++t) CHECK(rig->studio.sampleOf(t).data != nullptr);
-  CHECK(rig->studio.sampleOf(7).data == nullptr);
+  for (int t = 0; t < 7; ++t) CHECK(rig->studio.sampleOf(t).loaded());
+  CHECK(!rig->studio.sampleOf(7).loaded());
+  // The glass is kept as ADPCM.
+  CHECK(rig->studio.sampleOf(6).blocks != nullptr);
+  CHECK_EQ(rig->studio.sampleOf(6).rate, 32000);
 }
 
 TEST(sistra_steps_toggle_edit_and_lock) {
@@ -446,6 +449,39 @@ TEST(sistra_crop_makes_a_new_sample_and_puts_it_on_the_track) {
   for (const sistra::SampleSlot& slot : p.samples) {
     CHECK(std::strcmp(slot.path, "drums/kick deep.wav") != 0);
   }
+}
+
+TEST(sistra_crop_keeps_an_adpcm_sample_as_adpcm) {
+  auto rig = demoRig();
+  rig->keys("fn+2 ] ] ] ] ] ]");  // track 7, the glass
+  CHECK_EQ(rig->studio.track(), 6);
+  const sistra::SampleRef before = rig->studio.sampleOf(6);
+  rig->keys("fn+3 down down down 2 down 6 down enter right enter");  // Start 20%, End 60%, Crop
+  CHECK_EQ(rig->fake->crops, 1);
+  rig->tick();
+  const sistra::Project& p = rig->fake->project();
+  const sistra::Sound& s = p.tracks[6].sound;
+  CHECK(std::strcmp(p.samples[s.sample].path, "textures/bowed glass crop.wav") == 0);
+  CHECK_EQ(p.samples[s.sample].rate, 32000 | sistra::kAdpcmBit);
+  const sistra::SampleRef after = rig->studio.sampleOf(6);
+  CHECK(after.blocks != nullptr);
+  // The middle of the original, coded a second time: close, not exact.
+  int16_t a[256];
+  int16_t b[256];
+  sistra::readFrames(after, 1000, 256, a);
+  sistra::readFrames(before, before.frames * 2 / 10 + 1000, 256, b);
+  double signal = 0.0, noise = 0.0;
+  for (int i = 0; i < 256; ++i) {
+    signal += static_cast<double>(b[i]) * b[i];
+    noise += static_cast<double>(a[i] - b[i]) * (a[i] - b[i]);
+  }
+  CHECK(noise < signal / 30.0);
+  // And it draws, whole and zoomed.
+  static ui::Canvas canvas;
+  rig->keys("up up up");  // back to Start
+  rig->app.draw(canvas);
+  rig->keys("z z z");
+  rig->app.draw(canvas);
 }
 
 TEST(sistra_crop_needs_a_trim_first) {

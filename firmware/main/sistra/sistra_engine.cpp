@@ -323,14 +323,15 @@ void runCrop(const Job& job) {
   }
   const uint32_t frames = job.to - job.from;
   uint8_t header[sistra::kWavHeaderBytes];
-  sistra::writeWavHeader(header, job.rate, frames);
+  sistra::writeWavHeader(header, sistra::poolHz(job.rate), frames);
   bool ok = std::fwrite(header, 1, sizeof(header), f) == sizeof(header);
-  // Through RAM: the pool is mapped flash, which the SD card's DMA can't read.
+  // Through RAM: the pool is mapped flash, which the SD card's DMA can't read. An ADPCM
+  // sample is written out decoded, and coded again when it goes back in.
   int16_t* const buffer = gCopyBuffer;
-  const int16_t* source = gPool.frames(index) + job.from;
+  const sistra::SampleRef source = sistra::sampleRef(gPool, index);
   for (uint32_t done = 0; ok && done < frames;) {
     const uint32_t n = std::min<uint32_t>(2048, frames - done);
-    std::memcpy(buffer, source + done, n * 2);
+    sistra::readFrames(source, job.from + done, n, buffer);
     ok = std::fwrite(buffer, 2, n, f) == n;
     done += n;
     status.progress = 0.5f * static_cast<float>(done) / static_cast<float>(frames);
