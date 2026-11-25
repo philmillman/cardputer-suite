@@ -49,7 +49,7 @@ $(SIMW_OUT)/%: $(SIM)/web/%
 	cp $< $@
 
 .PHONY: sim-web sim-web-serve
-sim-web: $(SIMW_OUT)/sim_baymud.js $(addprefix $(SIMW_OUT)/,index.html sim.js audio-worklet.js)
+sim-web: $(SIMW_OUT)/sim_baymud.js $(SIMW_OUT)/sim_sistra.js $(addprefix $(SIMW_OUT)/,index.html sim.js audio-worklet.js)
 
 sim-web-serve: sim-web
 	python3 $(SIM)/web/serve.py
