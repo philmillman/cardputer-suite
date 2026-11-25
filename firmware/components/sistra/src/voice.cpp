@@ -145,18 +145,9 @@ void Voice::updateFilter() {
 
 struct Voice::Hot {
   // The sample, from the region's first frame in the direction of play: frame i of the
-  // region is base[dir * i] for 16-bit. For ADPCM it's frame origin + dir * i of the
-  // sample, which is window[shift + dir * i] while it's in the window.
+  // region is base[dir * i]. For ADPCM, base is null and the window has the frames.
   const int16_t* base;
   int32_t dir;
-  const uint8_t* blocks;
-  uint32_t origin;
-  int16_t* window;
-  uint32_t windowFrom;
-  int32_t shift;  // origin - windowFrom
-  int decoded;    // window[0..decoded - 1] are decoded
-  int valid;      // and so is everything to window[valid], which can be the next block's
-  adpcm::Decoder decoder;
   uint32_t lastIndex;
   uint64_t pos;
   uint64_t step;
@@ -180,82 +171,103 @@ struct Voice::Hot {
   float delaySend, reverbSend;
 };
 
-void Voice::startWindow(Hot& h, uint32_t frame) {
+// An ADPCM voice's window, for the block. It's kept apart from Hot, which the window's
+// functions don't need: Hot never leaves render(), so the compiler can keep it in
+// registers, as it can't for anything whose address is passed on.
+struct Voice::Window {
+  const uint8_t* blocks;
+  uint32_t origin;  // the sample frame of the region's frame 0
+  int32_t dir;
+  uint32_t lastIndex;
+  int16_t* data;
+  uint32_t from;  // the sample frame of data[0]
+  int32_t shift;  // origin - from: region frame i is data[shift + dir * i]
+  int decoded;    // data[0..decoded - 1] are decoded
+  int valid;      // and so is everything to data[valid], which can be the next block's
+  adpcm::Decoder decoder;
+};
+
+void Voice::startWindow(Window& w, uint32_t frame) {
   const uint32_t block = frame / adpcm::kBlockFrames;
-  h.windowFrom = block * adpcm::kBlockFrames;
-  h.shift = static_cast<int32_t>(h.origin - h.windowFrom);
-  h.decoder = adpcm::startBlock(h.blocks + block * adpcm::kBlockBytes);
-  h.window[0] = static_cast<int16_t>(h.decoder.predictor);
-  h.decoded = 1;
-  h.valid = 0;
+  w.from = block * adpcm::kBlockFrames;
+  w.shift = static_cast<int32_t>(w.origin - w.from);
+  w.decoder = adpcm::startBlock(w.blocks + block * adpcm::kBlockBytes);
+  w.data[0] = static_cast<int16_t>(w.decoder.predictor);
+  w.decoded = 1;
+  w.valid = 0;
 }
 
-void Voice::decodeWindow(Hot& h, uint32_t upTo) {
-  const uint8_t* at = h.blocks + h.windowFrom / adpcm::kBlockFrames * adpcm::kBlockBytes;
+void Voice::decodeWindow(Window& w, uint32_t upTo) {
+  const uint8_t* at = w.blocks + w.from / adpcm::kBlockFrames * adpcm::kBlockBytes;
   const int to = upTo < adpcm::kBlockFrames ? static_cast<int>(upTo) + 1 : adpcm::kBlockFrames;
-  if (to > h.decoded) {
-    adpcm::decodeRange(at, h.decoded, to, h.decoder, h.window);
-    h.decoded = to;
+  if (to > w.decoded) {
+    adpcm::decodeRange(at, w.decoded, to, w.decoder, w.data);
+    w.decoded = to;
   }
-  if (h.valid < h.decoded - 1) h.valid = h.decoded - 1;
+  if (w.valid < w.decoded - 1) w.valid = w.decoded - 1;
   // Only asked for when the voice reads between this block's last frame and the next's
   // first, so the next block is there.
-  if (upTo == adpcm::kBlockFrames && h.valid < adpcm::kBlockFrames) {
-    h.window[adpcm::kBlockFrames] = adpcm::firstFrame(at + adpcm::kBlockBytes);
-    h.valid = adpcm::kBlockFrames;
+  if (upTo == adpcm::kBlockFrames && w.valid < adpcm::kBlockFrames) {
+    w.data[adpcm::kBlockFrames] = adpcm::firstFrame(at + adpcm::kBlockBytes);
+    w.valid = adpcm::kBlockFrames;
   }
 }
 
-int Voice::prepareWindow(Hot& h, int want) {
-  const uint32_t i0 = static_cast<uint32_t>(h.pos >> 32);
-  const uint32_t i1 = i0 < h.lastIndex ? i0 + 1 : h.lastIndex;
-  const uint32_t a = h.origin + static_cast<uint32_t>(h.dir * static_cast<int32_t>(i0));
-  const uint32_t b = h.origin + static_cast<uint32_t>(h.dir * static_cast<int32_t>(i1));
+int Voice::prepareWindow(Window& w, uint64_t pos, uint64_t step, bool backwards, int want) {
+  const uint32_t i0 = static_cast<uint32_t>(pos >> 32);
+  const uint32_t i1 = i0 < w.lastIndex ? i0 + 1 : w.lastIndex;
+  const uint32_t a = w.origin + static_cast<uint32_t>(w.dir * static_cast<int32_t>(i0));
+  const uint32_t b = w.origin + static_cast<uint32_t>(w.dir * static_cast<int32_t>(i1));
   const uint32_t low = a < b ? a : b;
   const uint32_t high = a < b ? b : a;
-  if (low - h.windowFrom >= static_cast<uint32_t>(adpcm::kBlockFrames)) startWindow(h, low);
+  if (low - w.from >= static_cast<uint32_t>(adpcm::kBlockFrames)) startWindow(w, low);
 
   // Decoded as far as this run will read, if it's going up through the sample's frames;
   // going down, everything below is decoded already.
-  int64_t need = static_cast<int64_t>(high) - h.windowFrom;
-  if ((h.dir > 0) != h.backwards) {
-    const uint64_t ahead = static_cast<uint64_t>(want) * h.step;
-    const uint64_t far = h.backwards ? (h.pos > ahead ? h.pos - ahead : 0) : h.pos + ahead;
+  int64_t need = static_cast<int64_t>(high) - w.from;
+  if ((w.dir > 0) != backwards) {
+    const uint64_t ahead = static_cast<uint64_t>(want) * step;
+    const uint64_t far = backwards ? (pos > ahead ? pos - ahead : 0) : pos + ahead;
     uint64_t farIndex = (far >> 32) + 1;
-    if (farIndex > h.lastIndex) farIndex = h.lastIndex;
-    const int64_t farOffset = static_cast<int64_t>(h.origin) + h.dir * static_cast<int64_t>(farIndex) -
-                              static_cast<int64_t>(h.windowFrom);
+    if (farIndex > w.lastIndex) farIndex = w.lastIndex;
+    const int64_t farOffset = static_cast<int64_t>(w.origin) + w.dir * static_cast<int64_t>(farIndex) -
+                              static_cast<int64_t>(w.from);
     if (farOffset > need) need = farOffset;
     if (need > adpcm::kBlockFrames) need = adpcm::kBlockFrames;
   }
-  decodeWindow(h, static_cast<uint32_t>(need));
+  decodeWindow(w, static_cast<uint32_t>(need));
 
   // The region frames i0 can be at with both its frames inside what's decoded.
-  const int64_t top = static_cast<int64_t>(h.windowFrom) + h.valid;
-  const int64_t lowest = h.dir > 0 ? static_cast<int64_t>(h.windowFrom) - h.origin
-                                   : static_cast<int64_t>(h.origin) - top;
-  const int64_t highest = h.dir > 0 ? top - h.origin
-                                    : static_cast<int64_t>(h.origin) - h.windowFrom;
-  const int64_t last = h.lastIndex;
+  const int64_t top = static_cast<int64_t>(w.from) + w.valid;
+  const int64_t lowest = w.dir > 0 ? static_cast<int64_t>(w.from) - w.origin
+                                   : static_cast<int64_t>(w.origin) - top;
+  const int64_t highest = w.dir > 0 ? top - w.origin : static_cast<int64_t>(w.origin) - w.from;
+  const int64_t last = w.lastIndex;
   const int64_t highestI0 = highest >= last ? last : highest - 1;
   uint64_t count;
-  if (!h.backwards) {
-    count = ((static_cast<uint64_t>(highestI0 + 1) << 32) - h.pos - 1) / h.step + 1;
+  if (!backwards) {
+    count = ((static_cast<uint64_t>(highestI0 + 1) << 32) - pos - 1) / step + 1;
   } else if (lowest <= 0) {
     count = static_cast<uint64_t>(want);
   } else {
-    count = (h.pos - (static_cast<uint64_t>(lowest) << 32)) / h.step + 1;
+    count = (pos - (static_cast<uint64_t>(lowest) << 32)) / step + 1;
   }
   return count < static_cast<uint64_t>(want) ? static_cast<int>(count) : want;
 }
 
 template <FilterType F, bool Adpcm>
-bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float* reverb,
-                      float gain0, float gainStep) {
-  // ADPCM: the frames before this read inside the window.
+bool Voice::renderRun(Hot& h, Window& w, int from, int to, float* dry, float* delay,
+                      float* reverb, float gain0, float gainStep) {
+  // ADPCM: the frames before this read inside the window, which are window[shift + dir * i].
   int safeTo = from;
+  const int16_t* window = nullptr;
+  int32_t shift = 0;
   for (int n = from; n < to; ++n) {
-    if (Adpcm && n >= safeTo) safeTo = n + prepareWindow(h, to - n);
+    if (Adpcm && n >= safeTo) {
+      safeTo = n + prepareWindow(w, h.pos, h.step, h.backwards, to - n);
+      window = w.data;
+      shift = w.shift;
+    }
     // Between frame i0 and the next, whichever way it's moving.
     const uint32_t i0 = static_cast<uint32_t>(h.pos >> 32);
     const uint32_t i1 = i0 < h.lastIndex ? i0 + 1 : h.lastIndex;
@@ -263,20 +275,19 @@ bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float*
     float s0;
     float s1;
     if (Adpcm) {
+      const int32_t at0 = shift + h.dir * static_cast<int32_t>(i0);
+      const int32_t at1 = shift + h.dir * static_cast<int32_t>(i1);
 #ifdef SISTRA_CHECK_WINDOW
       // The host's tests check that the frame loop only reads what prepareWindow() readied.
-      const int32_t at0 = h.shift + h.dir * static_cast<int32_t>(i0);
-      const int32_t at1 = h.shift + h.dir * static_cast<int32_t>(i1);
-      if (at0 < 0 || at0 > h.valid || at1 < 0 || at1 > h.valid) std::abort();
+      if (at0 < 0 || at0 > w.valid || at1 < 0 || at1 > w.valid) std::abort();
 #endif
-      s0 = static_cast<float>(h.window[h.shift + h.dir * static_cast<int32_t>(i0)]);
-      s1 = static_cast<float>(h.window[h.shift + h.dir * static_cast<int32_t>(i1)]);
+      s0 = static_cast<float>(window[at0]);
+      s1 = static_cast<float>(window[at1]);
     } else {
       s0 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i0)]);
       s1 = static_cast<float>(h.base[h.dir * static_cast<int32_t>(i1)]);
     }
     float x = (s0 + (s1 - s0) * frac) * kToFloat;
-
     switch (h.state) {
       case State::Attack:
         h.env += h.attackStep;
@@ -372,43 +383,13 @@ bool Voice::renderRun(Hot& h, int from, int to, float* dry, float* delay, float*
 }
 
 template <bool Adpcm>
-bool Voice::renderRuns(Hot& h, FilterType filter, int from, int to, float* dry, float* delay,
-                       float* reverb, float gain0, float gainStep) {
-  switch (filter) {
-    case FilterType::LowPass:
-      return renderRun<FilterType::LowPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
-    case FilterType::HighPass:
-      return renderRun<FilterType::HighPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
-    case FilterType::BandPass:
-      return renderRun<FilterType::BandPass, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
-    default:
-      return renderRun<FilterType::Off, Adpcm>(h, from, to, dry, delay, reverb, gain0, gainStep);
-  }
-}
-
-void Voice::render(float* dry, float* delay, float* reverb, float gain0, float gain1) {
-  if (state_ == State::Idle) return;
-  int n = 0;
-  // Waiting to start: nothing else counts down until it does.
-  if (startDelay_ > 0) {
-    n = startDelay_ < kBlockFrames ? startDelay_ : kBlockFrames;
-    startDelay_ -= n;
-    if (n >= kBlockFrames) return;
-  }
-
+void Voice::renderBlock(int n, float* dry, float* delay, float* reverb, float gain0,
+                        float gain1) {
   const uint32_t lastIndex = length_ - 1;
+  const uint32_t origin = p_.reverse ? first_ + lastIndex : first_;
   Hot h;
-  const bool coded = p_.sample.data == nullptr;
-  h.origin = p_.reverse ? first_ + lastIndex : first_;
-  h.base = coded ? nullptr : p_.sample.data + h.origin;
+  h.base = Adpcm ? nullptr : p_.sample.data + origin;
   h.dir = p_.reverse ? -1 : 1;
-  h.blocks = p_.sample.blocks;
-  h.window = window_;
-  h.windowFrom = windowFrom_;
-  h.shift = static_cast<int32_t>(h.origin - windowFrom_);
-  h.decoded = decoded_;
-  h.valid = valid_;
-  h.decoder = adpcm::Decoder{predictor_, stepIndex_};
   h.lastIndex = lastIndex;
   h.pos = pos_;
   h.step = step_;
@@ -438,6 +419,20 @@ void Voice::render(float* dry, float* delay, float* reverb, float gain0, float g
   h.delaySend = p_.delaySend;
   h.reverbSend = p_.reverbSend;
 
+  Window w;
+  if (Adpcm) {
+    w.blocks = p_.sample.blocks;
+    w.origin = origin;
+    w.dir = h.dir;
+    w.lastIndex = lastIndex;
+    w.data = window_;
+    w.from = windowFrom_;
+    w.shift = static_cast<int32_t>(origin - windowFrom_);
+    w.decoded = decoded_;
+    w.valid = valid_;
+    w.decoder = adpcm::Decoder{predictor_, stepIndex_};
+  }
+
   const float gainStep = (gain1 - gain0) * (1.0f / static_cast<float>(kBlockFrames));
   bool playing = true;
   while (playing && n < kBlockFrames) {
@@ -457,24 +452,64 @@ void Voice::render(float* dry, float* delay, float* reverb, float gain0, float g
     if (fadeDelay_ > 0 && n + fadeDelay_ < to) to = n + fadeDelay_;
     if (releaseDelay_ > 0) releaseDelay_ -= to - n;
     if (fadeDelay_ > 0) fadeDelay_ -= to - n;
-    playing = coded ? renderRuns<true>(h, p_.filter, n, to, dry, delay, reverb, gain0, gainStep)
-                    : renderRuns<false>(h, p_.filter, n, to, dry, delay, reverb, gain0, gainStep);
+    switch (p_.filter) {
+      case FilterType::LowPass:
+        playing = renderRun<FilterType::LowPass, Adpcm>(h, w, n, to, dry, delay, reverb, gain0,
+                                                        gainStep);
+        break;
+      case FilterType::HighPass:
+        playing = renderRun<FilterType::HighPass, Adpcm>(h, w, n, to, dry, delay, reverb, gain0,
+                                                         gainStep);
+        break;
+      case FilterType::BandPass:
+        playing = renderRun<FilterType::BandPass, Adpcm>(h, w, n, to, dry, delay, reverb, gain0,
+                                                         gainStep);
+        break;
+      default:
+        playing = renderRun<FilterType::Off, Adpcm>(h, w, n, to, dry, delay, reverb, gain0,
+                                                    gainStep);
+        break;
+    }
     n = to;
   }
 
   pos_ = h.pos;
   backwards_ = h.backwards;
-  windowFrom_ = h.windowFrom;
-  decoded_ = h.decoded;
-  valid_ = h.valid;
-  predictor_ = h.decoder.predictor;
-  stepIndex_ = h.decoder.index;
   state_ = playing ? h.state : State::Idle;
   env_ = h.env;
   fading_ = h.fading;
   fadeLeft_ = h.fadeLeft;
   ic1_ = h.ic1;
   ic2_ = h.ic2;
+  if (Adpcm) {
+    windowFrom_ = w.from;
+    decoded_ = w.decoded;
+    valid_ = w.valid;
+    predictor_ = w.decoder.predictor;
+    stepIndex_ = w.decoder.index;
+  }
+}
+
+// Out of line, so the 16-bit loops inlined into render() are compiled as on their own.
+__attribute__((noinline)) void Voice::renderAdpcm(int n, float* dry, float* delay, float* reverb,
+                                                  float gain0, float gain1) {
+  renderBlock<true>(n, dry, delay, reverb, gain0, gain1);
+}
+
+void Voice::render(float* dry, float* delay, float* reverb, float gain0, float gain1) {
+  if (state_ == State::Idle) return;
+  int n = 0;
+  // Waiting to start: nothing else counts down until it does.
+  if (startDelay_ > 0) {
+    n = startDelay_ < kBlockFrames ? startDelay_ : kBlockFrames;
+    startDelay_ -= n;
+    if (n >= kBlockFrames) return;
+  }
+  if (p_.sample.data) {
+    renderBlock<false>(n, dry, delay, reverb, gain0, gain1);
+  } else {
+    renderAdpcm(n, dry, delay, reverb, gain0, gain1);
+  }
 }
 
 }  // namespace sistra
