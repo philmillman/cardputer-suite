@@ -1,11 +1,13 @@
 """Builds the web flasher into web/dist: the page, the three firmwares, a manifest, the
-manuals under manual/, and the SD card page under sd/ with the repo's midi/ beside it.
+manuals under manual/, the SD card page under sd/ with the repo's midi/ beside it, and the
+simulator under sim/ (host/sim/README.md).
 
 Run from anywhere:
 
     python3 -I web/build.py                # builds app, cards and sistra, and the manuals, first
     python3 -I web/build.py --skip-build   # packages what's already in firmware/.pio/build
     python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
+    python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -35,6 +37,8 @@ HOST = os.path.join(ROOT, "host")
 # host/tools/make_manual.py writes both manuals here, as HTML with their PDFs, laid out
 # as on the site: manual/bay-mud/, manual/workshop/, and pixel.ttf.
 MANUALS = os.path.join(HOST, "out", "manual", "site")
+# `make sim-web` in host/ builds Bay Mud and Sistra Cardputer for the browser here.
+SIM = os.path.join(HOST, "out", "sim-web")
 # The LFO device charts and setups, offered ready-made on the SD card page.
 MIDI = os.path.join(ROOT, "midi")
 # The demo projects and the Sistra demo's samples, offered on the SD card page.
@@ -146,6 +150,8 @@ def main():
                         help="package the existing firmware/.pio/build outputs")
     parser.add_argument("--skip-manual", action="store_true",
                         help="package the manuals last made by host/tools/make_manual.py")
+    parser.add_argument("--skip-sim", action="store_true",
+                        help="package the simulator last made by make sim-web in host/")
     args = parser.parse_args()
 
     if not args.skip_build:
@@ -207,6 +213,13 @@ def main():
     # The manuals' folder mirrors the site: manual/ and the pixel font.
     shutil.copytree(MANUALS, DIST, dirs_exist_ok=True)
 
+    # The simulator needs Emscripten (brew install emscripten).
+    if not args.skip_sim:
+        subprocess.run(["make", "sim-web"], cwd=HOST, check=True)
+    if not os.path.isfile(os.path.join(SIM, "index.html")):
+        raise SystemExit("build.py: %s is missing; run without --skip-sim" % SIM)
+    shutil.copytree(SIM, os.path.join(DIST, "sim"))
+
     parts = {}
     for path, (data, offset) in files.items():
         out = os.path.join(DIST, "firmware", path)
@@ -226,8 +239,12 @@ def main():
         json.dump(manifest, fp, indent=2)
 
     # For Cloudflare: always check for a newer page and firmware, so the two never mismatch.
+    # The simulator's tasks are web workers sharing memory, which a browser only allows a
+    # page that is cross-origin isolated; only sim/ is, so the rest can still link out.
     with open(os.path.join(DIST, "_headers"), "w") as fp:
         fp.write("/*\n  Cache-Control: no-cache\n")
+        fp.write("/sim/*\n  Cross-Origin-Opener-Policy: same-origin\n"
+                 "  Cross-Origin-Embedder-Policy: require-corp\n")
 
     print("web/dist is ready (commit %s%s)" % (manifest["commit"],
                                                  ", firmware has local changes" if manifest["dirty"] else ""))

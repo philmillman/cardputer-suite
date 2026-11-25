@@ -660,6 +660,7 @@ def build_html(book, blocks, version):
 <nav class="bar" aria-label="Site">
 <a class="home" href="../../">Flasher</a>
 <a class="tool" href="../../sd/">SD tools</a>
+<a class="tool" href="../../sim/">Simulator</a>
 <span class="books"><span class="label">Manuals</span>{others}</span>
 </nav>
 <main>

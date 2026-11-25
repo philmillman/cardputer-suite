@@ -15,8 +15,10 @@
   const status = document.getElementById("status");
   document.title = `${FIRMWARES[fw]}: Cardputer simulator`;
   for (const a of document.querySelectorAll("[data-fw]")) {
-    a.classList.toggle("current", a.dataset.fw === fw);
+    if (a.dataset.fw === fw) a.setAttribute("aria-current", "page");
   }
+  // Sistra in its own colours, as its manual and its card on the flasher are.
+  document.body.classList.toggle("book-sistra", fw === "sistra");
 
   // A firmware that restarted itself (a mode change) comes back to the same page.
   const restarted = sessionStorage.getItem("sim-restarted") === fw;
@@ -64,6 +66,7 @@
       await loadFiles();
       Module._sim_start(restarted ? 1 : 0, mic ? 1 : 0);
       overlay.hidden = true;
+      startMidi();
       requestAnimationFrame(draw);
       setInterval(save, 2000);
     } catch (e) {
@@ -294,6 +297,67 @@
     setModifier(KEY.fn, false);
     setModifier(KEY.shift, false);
   });
+
+  // ---- USB MIDI, through Web MIDI ----
+
+  // A page can't make a port of its own, so it uses one of the computer's: a synth, a
+  // keyboard, or a virtual bus (the IAC Driver on a Mac) to reach a DAW. The picks are kept
+  // by port name.
+  async function startMidi() {
+    if (!navigator.requestMIDIAccess) return;  // Safari
+    let access;
+    try {
+      access = await navigator.requestMIDIAccess({ sysex: false });
+    } catch (e) {
+      return;  // refused
+    }
+    const box = document.getElementById("midi");
+    const inSelect = document.getElementById("midi-in");
+    const outSelect = document.getElementById("midi-out");
+    const buffer = Module._sim_alloc(256);
+    let input = null;
+    let output = null;
+    box.hidden = false;
+
+    Module.simMidiSend = (bytes) => {
+      if (output) output.send(bytes);
+    };
+
+    const fill = (select, ports, saved) => {
+      const current = select.value || localStorage.getItem(saved) || "";
+      select.length = 1;
+      for (const port of ports.values()) select.add(new Option(port.name, port.name));
+      select.value = [...ports.values()].some((p) => p.name === current) ? current : "";
+    };
+    const find = (ports, name) => [...ports.values()].find((p) => p.name === name) || null;
+
+    const pick = () => {
+      if (input) input.onmidimessage = null;
+      input = find(access.inputs, inSelect.value);
+      output = find(access.outputs, outSelect.value);
+      localStorage.setItem("sim-midi-in", inSelect.value);
+      localStorage.setItem("sim-midi-out", outSelect.value);
+      if (input) {
+        input.onmidimessage = (e) => {
+          const data = e.data;
+          if (data.length > 256) return;  // sysex, which the board skips anyway
+          Module.HEAPU8.set(data, buffer);
+          Module._sim_midi_in(buffer, data.length);
+        };
+      }
+    };
+
+    const refresh = () => {
+      fill(inSelect, access.inputs, "sim-midi-in");
+      fill(outSelect, access.outputs, "sim-midi-out");
+      pick();
+    };
+    inSelect.addEventListener("change", pick);
+    outSelect.addEventListener("change", pick);
+    // Plugging a device in or out changes the lists, as plugging into the board would.
+    access.onstatechange = refresh;
+    refresh();
+  }
 
   // ---- Sistra's samples: WAVs from this computer into /samples/added on the card ----
 
