@@ -60,9 +60,11 @@ Bay Mud and Sistra Cardputer also run in a browser, built with Emscripten (`brew
 
     make sim-web-serve
 
-builds `host/out/sim-web` and serves it at http://localhost:8765/sim/, as the site has it,
+builds `host/out/sim-web` and serves it at http://localhost:8765/sim/, as the site has it
+(with the manuals too, once `make manual` has made them),
 with `?fw=baymud` or `?fw=sistra` picking the firmware. `web/build.py` builds it into the
-site's `sim/` too. It's the same firmware
+site's `sim/` too, and the Bay Mud and Sistra manuals link to it, each on its own
+firmware. It's the same firmware
 code and the same stand-ins, with the page (`sim/web`) in place of the window:
 
 | On the desktop | In a browser |
