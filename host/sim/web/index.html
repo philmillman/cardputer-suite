@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cardputer simulator</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d10; --fg: #d8dde3; --dim: #8a929c; --accent: #f5a623; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+         display: flex; flex-direction: column; align-items: center; padding: 24px 16px; gap: 16px; }
+  nav { display: flex; gap: 8px; }
+  nav a { color: var(--dim); text-decoration: none; padding: 4px 12px; border-radius: 6px; border: 1px solid #222831; }
+  nav a.current { color: var(--fg); border-color: var(--accent); }
+  .device { position: relative; background: #1c1f24; padding: 18px; border-radius: 14px;
+            box-shadow: 0 10px 30px rgba(0,0,0,.5); width: min(100%, 1000px); }
+  canvas { display: block; width: 100%; aspect-ratio: 240 / 135; image-rendering: pixelated;
+           background: #000; border-radius: 4px; }
+  #start { position: absolute; inset: 18px; display: flex; align-items: center; justify-content: center;
+           text-align: center; background: rgba(0,0,0,.75); color: var(--fg); font-size: 20px;
+           cursor: pointer; border-radius: 4px; padding: 16px; }
+  #start[hidden] { display: none; }
+  #status { color: var(--accent); min-height: 1.5em; text-align: center; }
+  .help { color: var(--dim); max-width: 1000px; width: 100%; display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 24px; font-size: 14px; }
+  kbd { font: 12px ui-monospace, monospace; color: var(--fg); background: #222831; border-radius: 4px;
+        padding: 1px 6px; border: 1px solid #333a44; }
+  button { background: none; color: var(--dim); border: 1px solid #333a44; border-radius: 6px;
+           padding: 4px 12px; font: inherit; cursor: pointer; }
+  button:hover { color: var(--fg); }
+</style>
+</head>
+<body>
+<nav>
+  <a data-fw="baymud" href="?fw=baymud">Bay Mud</a>
+  <a data-fw="sistra" href="?fw=sistra">Sistra Cardputer</a>
+</nav>
+<div class="device">
+  <canvas id="screen" width="240" height="135" aria-label="The Cardputer's screen"></canvas>
+  <div id="start">Click or press a key to start</div>
+</div>
+<div id="status" role="status"></div>
+<div class="help">
+  <div>The Cardputer's keys are where they are on yours.</div>
+  <div><kbd>Option</kbd> or <kbd>Ctrl</kbd> is Fn</div>
+  <div><kbd>Esc</kbd> is <kbd>`</kbd>, to go back</div>
+  <div>Arrows are Fn + <kbd>;</kbd> <kbd>.</kbd> <kbd>,</kbd> <kbd>/</kbd></div>
+  <div><kbd>Backspace</kbd> is Del, <kbd>Return</kbd> is Enter</div>
+  <div>Fn + <kbd>`</kbd> opens the modes</div>
+</div>
+<p class="help">The board's flash and SD card are kept in this browser.
+  <button id="reset" type="button">Start over as a new board</button></p>
+<script src="sim.js"></script>
+</body>
+</html>

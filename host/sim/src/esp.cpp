@@ -1,7 +1,6 @@
 // ESP-IDF's system calls, NVS, LittleFS and partitions, on this computer.
 #include <dirent.h>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -71,12 +70,28 @@ size_t folderBytes(const std::string& dir) {
   return total;
 }
 
+void removeTree(const std::string& path) {
+  if (DIR* d = ::opendir(path.c_str())) {
+    while (dirent* e = ::readdir(d)) {
+      if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
+      removeTree(path + "/" + e->d_name);
+    }
+    ::closedir(d);
+    ::rmdir(path.c_str());
+  } else {
+    ::unlink(path.c_str());
+  }
+}
+
 // ---- Partitions ----
 
+// Each partition is held whole in memory, which is what a mapping hands out, and every
+// change goes to its file too.
 struct Partition {
   esp_partition_t info{};
   std::string path;
-  uint8_t* mapped = nullptr;
+  std::vector<uint8_t> image;
+  int fd = -1;
 };
 std::vector<Partition>* gPartitions = nullptr;
 std::mutex gPartitionLock;
@@ -102,7 +117,8 @@ int parseSubtype(const std::string& text) {
 }
 
 std::vector<Partition>& partitions() {
-  std::lock_guard<std::mutex> lock(gPartitionLock);
+  static std::mutex tableLock;
+  std::lock_guard<std::mutex> lock(tableLock);
   if (gPartitions) return *gPartitions;
   gPartitions = new std::vector<Partition>;
   std::ifstream csv(sim::config().partitionsCsv);
@@ -141,19 +157,34 @@ Partition* findPartition(const esp_partition_t* p) {
   return nullptr;
 }
 
-// The partition's file, made and erased the first time.
-int openPartition(Partition& p) {
+// Reads the partition's file into memory, making it erased the first time.
+bool loadPartition(Partition& p) {
+  if (p.fd >= 0) return true;
   makeDirs(sim::config().flashDir + "/partitions");
+  p.image.assign(p.info.size, 0xFF);
   int fd = ::open(p.path.c_str(), O_RDWR);
-  if (fd >= 0) return fd;
-  fd = ::open(p.path.c_str(), O_RDWR | O_CREAT, 0644);
-  if (fd < 0) return fd;
-  std::vector<uint8_t> erased(64 * 1024, 0xFF);
-  for (uint32_t at = 0; at < p.info.size; at += erased.size()) {
-    const size_t n = std::min<size_t>(erased.size(), p.info.size - at);
-    if (::pwrite(fd, erased.data(), n, at) != static_cast<ssize_t>(n)) break;
+  if (fd >= 0) {
+    size_t at = 0;
+    while (at < p.image.size()) {
+      const ssize_t n = ::pread(fd, p.image.data() + at, p.image.size() - at, static_cast<off_t>(at));
+      if (n <= 0) break;
+      at += static_cast<size_t>(n);
+    }
+  } else {
+    fd = ::open(p.path.c_str(), O_RDWR | O_CREAT, 0644);
+    if (fd < 0) return false;
+    if (::pwrite(fd, p.image.data(), p.image.size(), 0) != static_cast<ssize_t>(p.image.size())) {
+      ::close(fd);
+      return false;
+    }
   }
-  return fd;
+  p.fd = fd;
+  return true;
+}
+
+bool store(Partition& p, size_t offset, size_t size) {
+  return ::pwrite(p.fd, p.image.data() + offset, size, static_cast<off_t>(offset)) ==
+         static_cast<ssize_t>(size);
 }
 
 bool inRange(const Partition& p, size_t offset, size_t size) {
@@ -233,8 +264,7 @@ uint32_t esp_cpu_get_cycle_count() {
 }
 
 esp_reset_reason_t esp_reset_reason() {
-  const char* reason = std::getenv("SIM_RESET_REASON");
-  return reason && std::strcmp(reason, "sw") == 0 ? ESP_RST_SW : ESP_RST_POWERON;
+  return sim::config().restarted ? ESP_RST_SW : ESP_RST_POWERON;
 }
 
 void esp_restart() { sim::restart(); }
@@ -258,9 +288,8 @@ esp_err_t nvs_flash_init() {
 }
 
 esp_err_t nvs_flash_erase() {
-  const std::string dir = sim::config().flashDir + "/nvs";
-  std::string command = "rm -rf '" + dir + "'";
-  return std::system(command.c_str()) == 0 ? ESP_OK : ESP_FAIL;
+  removeTree(sim::config().flashDir + "/nvs");
+  return ESP_OK;
 }
 
 esp_err_t nvs_open(const char* name, nvs_open_mode_t mode, nvs_handle_t* out) {
@@ -382,54 +411,45 @@ const esp_partition_t* esp_partition_find_first(esp_partition_type_t type,
 }
 
 esp_err_t esp_partition_read(const esp_partition_t* info, size_t offset, void* out, size_t size) {
+  std::lock_guard<std::mutex> lock(gPartitionLock);
   Partition* p = findPartition(info);
   if (!p || !inRange(*p, offset, size)) return ESP_ERR_INVALID_ARG;
-  const int fd = openPartition(*p);
-  if (fd < 0) return ESP_FAIL;
-  const bool ok = ::pread(fd, out, size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
-  ::close(fd);
-  return ok ? ESP_OK : ESP_FAIL;
+  if (!loadPartition(*p)) return ESP_FAIL;
+  std::memcpy(out, p->image.data() + offset, size);
+  return ESP_OK;
 }
 
 esp_err_t esp_partition_write(const esp_partition_t* info, size_t offset, const void* data,
                               size_t size) {
+  std::lock_guard<std::mutex> lock(gPartitionLock);
   Partition* p = findPartition(info);
   if (!p || !inRange(*p, offset, size)) return ESP_ERR_INVALID_ARG;
-  const int fd = openPartition(*p);
-  if (fd < 0) return ESP_FAIL;
+  if (!loadPartition(*p)) return ESP_FAIL;
   // NOR flash only clears bits, so a write over unerased flash ANDs, as on the board.
-  std::vector<uint8_t> merged(size);
-  bool ok = ::pread(fd, merged.data(), size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
-  for (size_t i = 0; ok && i < size; ++i) merged[i] &= static_cast<const uint8_t*>(data)[i];
-  ok = ok && ::pwrite(fd, merged.data(), size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
-  ::close(fd);
-  return ok ? ESP_OK : ESP_FAIL;
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < size; ++i) p->image[offset + i] &= bytes[i];
+  return store(*p, offset, size) ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t esp_partition_erase_range(const esp_partition_t* info, size_t offset, size_t size) {
+  std::lock_guard<std::mutex> lock(gPartitionLock);
   Partition* p = findPartition(info);
   if (!p || !inRange(*p, offset, size) || offset % 4096 || size % 4096) return ESP_ERR_INVALID_ARG;
-  const int fd = openPartition(*p);
-  if (fd < 0) return ESP_FAIL;
-  std::vector<uint8_t> erased(size, 0xFF);
-  const bool ok = ::pwrite(fd, erased.data(), size, static_cast<off_t>(offset)) == static_cast<ssize_t>(size);
-  ::close(fd);
-  return ok ? ESP_OK : ESP_FAIL;
+  if (!loadPartition(*p)) return ESP_FAIL;
+  std::memset(p->image.data() + offset, 0xFF, size);
+  return store(*p, offset, size) ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t esp_partition_mmap(const esp_partition_t* info, size_t offset, size_t size,
                              esp_partition_mmap_memory_t, const void** out,
                              esp_partition_mmap_handle_t* handle) {
+  std::lock_guard<std::mutex> lock(gPartitionLock);
   Partition* p = findPartition(info);
   if (!p || !inRange(*p, offset, size)) return ESP_ERR_INVALID_ARG;
-  const int fd = openPartition(*p);
-  if (fd < 0) return ESP_FAIL;
-  // Shared, so writes through the file show up in the mapping, as the board's cache flush
-  // makes them.
-  void* mapped = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, static_cast<off_t>(offset));
-  ::close(fd);
-  if (mapped == MAP_FAILED) return ESP_ERR_NO_MEM;
-  *out = mapped;
+  if (!loadPartition(*p)) return ESP_FAIL;
+  // Writes change the image in place, so the mapping sees them, as the board's cache flush
+  // makes it.
+  *out = p->image.data() + offset;
   if (handle) *handle = 1;
   return ESP_OK;
 }

@@ -42,8 +42,9 @@ from `demos/`. Delete it to start the card over, or point at another folder:
 
 `host/out/sim/board` is the board's flash: settings, presets, projects. Delete it to start
 as a newly flashed board. Sistra Cardputer has its own partition table, so it gets a board
-of its own, `host/out/sim/sistra-board`, whose `partitions/samples.bin` is the sample pool,
-memory-mapped as on the board.
+of its own, `host/out/sim/sistra-board`, whose `partitions/samples.bin` is the sample pool.
+It's held in memory whole, which is what the firmware's mapping of it sees, as the board's
+flash cache does.
 
 Bay Mud and Workshop Cardputer share a board, as they do on a real one, so Bay Mud's mode
 menu offers to restart into Workshop Cardputer and Workshop Cardputer's System page offers
@@ -51,6 +52,32 @@ to restart into Bay Mud. Each starts the other's simulator in its place.
 
 Sistra's Record page records from the computer's microphone, so macOS asks once whether the
 terminal may use it. `--no-mic` leaves it closed.
+
+## In a browser
+
+Bay Mud also runs in a browser, built with Emscripten (`brew install emscripten`). From
+`host/`:
+
+    make sim-web-serve
+
+builds `host/out/sim-web` and serves it at http://localhost:8765. It's the same firmware
+code and the same stand-ins, with the page (`sim/web`) in place of the window:
+
+| On the desktop | In a browser |
+|---|---|
+| threads | web workers sharing the module's memory |
+| SDL's audio | an AudioWorklet at 32kHz, reading a ring in that shared memory |
+| folders under `host/out/sim` | IndexedDB, saved every couple of seconds |
+| `make sim-sd` | the same files, packed into the build and copied onto a new card |
+| restarting the program | saving, then reloading the page |
+
+Workers sharing memory need a page served cross-origin isolated, with the
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`
+headers. `sim/web/serve.py` sends them. A browser only plays sound after a click or a key,
+so the page waits for one before starting the firmware, and again after a restart.
+
+Option and Ctrl are both Fn there, as Ctrl+number and Ctrl+W belong to the browser outside
+a Mac. "Start over as a new board" erases the browser's flash and SD card.
 
 ## Workshop Cardputer
 
@@ -98,8 +125,8 @@ Cmd is left to the computer, so Cmd+Q quits. Keys don't repeat, as on the board.
 `--script` plays keys into the firmware, for checking a change without a person at the
 keyboard. Words are as in `host/tools/key_script.h` (`tab`, `enter`, `fn+2`, `binc`, a
 single character for itself), plus `@MS` to wait, `shot=PATH` to save the screen as a
-PNG and `plug` to plug the Computer in or out. A mode change restarts the firmware, and `|` starts the script's part for the next
-start. For example, switching to the Sequencer, entering two steps and playing them:
+PNG and `plug` to plug the Computer in or out. A mode change restarts the firmware, and
+`|` starts the script's part for the next start. For example, switching to the Sequencer, entering two steps and playing them:
 
     ./build/sim_baymud --hidden --mute --record out/seq.wav --script \
       "@3500 space fn+\` down enter y | @4000 space fn+2 enter right right right right enter space @2000 shot=out/steps.png"
