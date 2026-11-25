@@ -347,7 +347,7 @@ void Studio::finishCrop(const JobStatus& job) {
     Edit e(*this);
     Project& p = e.project();
     Sound& s = p.tracks[track].sound;
-    const int slot = p.slotFor(job.label, cropRate_);
+    const int slot = p.slotFor(job.path, cropRate_);
     if (slot < 0) {
       std::snprintf(notice_, sizeof(notice_), "A project holds 32 samples");
       return;
@@ -360,9 +360,9 @@ void Studio::finishCrop(const JobStatus& job) {
     // the space is next needed.
     p.dropUnusedSlots();
   }
-  const char* leaf = std::strrchr(job.label, '/');
+  const char* leaf = std::strrchr(job.path, '/');
   char name[28];
-  displayName(leaf ? leaf + 1 : job.label, name, sizeof(name));
+  displayName(leaf ? leaf + 1 : job.path, name, sizeof(name));
   std::snprintf(notice_, sizeof(notice_), "Cropped: %s", name);
 }
 

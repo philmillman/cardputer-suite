@@ -517,6 +517,29 @@ TEST(sistra_crop_keeps_an_adpcm_sample_as_adpcm) {
   CHECK(wavePixels() > 100);
 }
 
+TEST(sistra_crop_of_a_long_path_finds_its_crop) {
+  // A path longer than a job's label: the crop has to be found by its whole path.
+  auto rig = std::make_unique<sistra_render::Rig>();
+  fillDemo(*rig->fake, rig->studio);
+  const std::string path = "textures/field recordings/harbour at dawn.wav";
+  rig->fake->addFile(path, rig->fake->files["drums/kick deep.wav"]);
+  sistra::Project& p = rig->fake->project();
+  p.tracks[0].sound.sample = static_cast<uint8_t>(p.slotFor(path.c_str(), 32000));
+  p.dropUnusedSlots();
+  rig->fake->clearJob();
+  rig->tick();
+  rig->fake->startLoadSlots(p.samples, sistra::kProjectSamples);
+  rig->tick();
+  CHECK(rig->studio.sampleOf(0).loaded());
+  rig->keys("fn+3 down down down 2 down 6 down enter right enter");  // Start 20%, End 60%, Crop
+  CHECK_EQ(rig->fake->crops, 1);
+  rig->tick();
+  const sistra::Sound& s = p.tracks[0].sound;
+  CHECK(std::strcmp(p.samples[s.sample].path,
+                    "textures/field recordings/harbour at dawn crop.wav") == 0);
+  CHECK(rig->studio.sampleOf(0).loaded());
+}
+
 TEST(sistra_crop_needs_a_trim_first) {
   auto rig = demoRig();
   rig->keys("fn+3 down down down down down enter");  // Crop, with Start and End untouched

@@ -175,6 +175,7 @@ class FakeSistra : public sistra::Backend {
                                &job_.poolIndex);
     pool_.commit();
     std::snprintf(job_.label, sizeof(job_.label), "%s", name);
+    std::snprintf(job_.path, sizeof(job_.path), "%s", name);
     return true;
   }
   sistra::JobStatus job() const override { return job_; }
@@ -273,6 +274,7 @@ class FakeSistra : public sistra::Backend {
     std::memcpy(w.data() + sistra::kWavHeaderBytes, frames.data(), frames.size() * 2);
     addFile(path, w);
     std::snprintf(job_.label, sizeof(job_.label), "%s", path);
+    std::snprintf(job_.path, sizeof(job_.path), "%s", path);
   }
   // Feeds the capture `blocks` blocks of a tone, as the mic would.
   void hum(int blocks, int16_t level = 8000) {
