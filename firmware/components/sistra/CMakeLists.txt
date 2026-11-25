@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "src/capture.cpp" "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pages.cpp"
+  SRCS "src/adpcm.cpp" "src/capture.cpp" "src/effects.cpp" "src/engine.cpp" "src/import.cpp" "src/pages.cpp"
        "src/player.cpp"
        "src/pool.cpp" "src/project.cpp" "src/project_io.cpp" "src/record_screen.cpp"
        "src/samples_screen.cpp"

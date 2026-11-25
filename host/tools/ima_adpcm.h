@@ -1,21 +1,21 @@
 #pragma once
-// IMA ADPCM, 4 bits a frame, in 256-frame blocks, for hearing what it would do to Sistra's
-// pool (issue #6). Each block starts with its first frame as is and a step index, as WAV's
-// IMA ADPCM does, so playback can start at any block. Any IMA decoder plays what either
-// encoder here makes; they differ only in which nibbles they choose.
+// IMA ADPCM round trips, for hearing what the pool's ADPCM does to a sound (issue #6).
 //
-// - Greedy (beam 0): the standard encoder, each nibble the closest for its own frame,
-//   with every step index tried for each block's start and the best kept.
-// - Look-ahead (beam N): a trellis search that keeps the N best ways of coding the block
-//   so far, each frame trying all 16 nibbles from each, so a nibble that's a little worse
-//   now can win by leaving the step size better placed for what follows. It starts from
-//   all 89 step indices too.
+// - Beam 0: the board's own encoder and decoder, sistra/adpcm.h, so a render is what a
+//   board would play.
+// - Beam N: a look-ahead encoder tried on the host only. It's a trellis search that
+//   keeps the N best ways of coding each block so far, each frame trying all 16 nibbles
+//   from each, so a nibble that's a little worse now can win by leaving the step size
+//   better placed for what follows. It starts from all 89 step indices. It gained about a
+//   decibel on the demo for 35 times the work, so the board doesn't use it.
 //
 // roundTrip() encodes and decodes a sample, so the result is what a voice would read.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
+
+#include "sistra/adpcm.h"
 
 namespace ima_adpcm {
 
@@ -50,42 +50,6 @@ inline int16_t decode(State& s, int nibble) {
   if (s.index < 0) s.index = 0;
   if (s.index > 88) s.index = 88;
   return static_cast<int16_t>(s.predictor);
-}
-
-// The standard encoder's choice of nibble for one frame.
-inline int encode(const State& s, int sample) {
-  const int step = kSteps[s.index];
-  int delta = sample - s.predictor;
-  int nibble = 0;
-  if (delta < 0) {
-    nibble = 8;
-    delta = -delta;
-  }
-  if (delta >= step) {
-    nibble |= 4;
-    delta -= step;
-  }
-  if (delta >= step >> 1) {
-    nibble |= 2;
-    delta -= step >> 1;
-  }
-  if (delta >= step >> 2) nibble |= 1;
-  return nibble;
-}
-
-// One block from `start` index, written decoded into `out`. Returns the squared error.
-inline int64_t block(const int16_t* in, int frames, int start, int16_t* out) {
-  State s;
-  s.predictor = in[0];
-  s.index = start;
-  out[0] = in[0];
-  int64_t error = 0;
-  for (int i = 1; i < frames; ++i) {
-    out[i] = decode(s, encode(s, in[i]));
-    const int64_t e = static_cast<int64_t>(out[i]) - in[i];
-    error += e * e;
-  }
-  return error;
 }
 
 // One block by trellis search, `beam` ways kept, written decoded into `out`.
@@ -142,23 +106,18 @@ inline void lookAhead(const int16_t* in, int n, int beam, int16_t* out) {
 
 inline std::vector<int16_t> roundTrip(const int16_t* data, uint32_t frames, int beam = 0) {
   std::vector<int16_t> out(frames);
-  std::vector<int16_t> trial(kBlockFrames);
+  uint8_t block[sistra::adpcm::kBlockBytes];
+  int16_t decoded[sistra::adpcm::kBlockFrames];
+  int index = 0;
   for (uint32_t at = 0; at < frames; at += kBlockFrames) {
     const int n = static_cast<int>(frames - at < kBlockFrames ? frames - at : kBlockFrames);
     if (beam > 0) {
       lookAhead(data + at, n, beam, out.data() + at);
       continue;
     }
-    int best = 0;
-    int64_t bestError = -1;
-    for (int start = 0; start < 89; ++start) {
-      const int64_t e = block(data + at, n, start, trial.data());
-      if (bestError < 0 || e < bestError) {
-        bestError = e;
-        best = start;
-      }
-    }
-    block(data + at, n, best, out.data() + at);
+    sistra::adpcm::encodeBlock(data + at, n, index, block);
+    sistra::adpcm::decodeBlock(block, decoded);
+    for (int i = 0; i < n; ++i) out[at + static_cast<uint32_t>(i)] = decoded[i];
   }
   return out;
 }
