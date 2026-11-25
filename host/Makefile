@@ -13,7 +13,7 @@ LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tool
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting manual clean cards-check demos
+.PHONY: all test render bench ui sting manual clean cards-check demos adpcm
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -44,6 +44,12 @@ $(BUILD)/make_demos: $(LIB_SRC) tools/make_demos.cpp $(LIB_HDR)
 demos: $(BUILD)/make_demos
 	@mkdir -p out $(ROOT)/demos/baymud/projects $(ROOT)/demos/sistra/projects
 	@./$(BUILD)/make_demos $(ROOT)/demos out
+
+# The Sistra demo from 16-bit and from IMA ADPCM samples, in host/out, to hear what ADPCM
+# would cost (issue #6).
+adpcm: $(BUILD)/make_demos
+	@mkdir -p out
+	@./$(BUILD)/make_demos $(ROOT)/demos out adpcm
 
 $(BUILD)/cards_check: $(LIB_SRC) tools/cards_check.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
