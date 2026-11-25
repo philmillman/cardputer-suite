@@ -1,10 +1,18 @@
 #pragma once
 // IMA ADPCM, 4 bits a frame, in 256-frame blocks, for hearing what it would do to Sistra's
 // pool (issue #6). Each block starts with its first frame as is and a step index, as WAV's
-// IMA ADPCM does, so playback can start at any block. The encoder tries every step index
-// for each block's start and keeps the best, which a board's importer could do too.
+// IMA ADPCM does, so playback can start at any block. Any IMA decoder plays what either
+// encoder here makes; they differ only in which nibbles they choose.
+//
+// - Greedy (beam 0): the standard encoder, each nibble the closest for its own frame,
+//   with every step index tried for each block's start and the best kept.
+// - Look-ahead (beam N): a trellis search that keeps the N best ways of coding the block
+//   so far, each frame trying all 16 nibbles from each, so a nibble that's a little worse
+//   now can win by leaving the step size better placed for what follows. It starts from
+//   all 89 step indices too.
 //
 // roundTrip() encodes and decodes a sample, so the result is what a voice would read.
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -80,11 +88,67 @@ inline int64_t block(const int16_t* in, int frames, int start, int16_t* out) {
   return error;
 }
 
-inline std::vector<int16_t> roundTrip(const int16_t* data, uint32_t frames) {
+// One block by trellis search, `beam` ways kept, written decoded into `out`.
+inline void lookAhead(const int16_t* in, int n, int beam, int16_t* out) {
+  struct Path {
+    int predictor;
+    int index;
+    int64_t error;
+    int parent;  // in the previous frame's kept paths, or the start index at frame 0
+    int nibble;
+  };
+  // kept[i]: the paths kept after frame i.
+  std::vector<std::vector<Path>> kept(static_cast<size_t>(n));
+  for (int start = 0; start < 89; ++start) kept[0].push_back({in[0], start, 0, start, 0});
+  std::vector<Path> next;
+  std::vector<uint32_t> seen;
+  for (int i = 1; i < n; ++i) {
+    next.clear();
+    const std::vector<Path>& from = kept[static_cast<size_t>(i - 1)];
+    for (int k = 0; k < static_cast<int>(from.size()); ++k) {
+      for (int nibble = 0; nibble < 16; ++nibble) {
+        State st{from[static_cast<size_t>(k)].predictor, from[static_cast<size_t>(k)].index};
+        const int64_t e = static_cast<int64_t>(decode(st, nibble)) - in[i];
+        next.push_back({st.predictor, st.index, from[static_cast<size_t>(k)].error + e * e, k,
+                        nibble});
+      }
+    }
+    std::sort(next.begin(), next.end(),
+              [](const Path& a, const Path& b) { return a.error < b.error; });
+    // Two paths in the same state code the rest alike, so only the better one is kept.
+    std::vector<Path>& keep = kept[static_cast<size_t>(i)];
+    seen.clear();
+    for (const Path& p : next) {
+      const uint32_t key = static_cast<uint32_t>(p.predictor + 32768) << 7 |
+                           static_cast<uint32_t>(p.index);
+      if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+      seen.push_back(key);
+      keep.push_back(p);
+      if (static_cast<int>(keep.size()) == beam) break;
+    }
+  }
+  // Back from the best path to the start, then decode its nibbles as a player would.
+  std::vector<int> nibbles(static_cast<size_t>(n));
+  int k = 0;
+  for (int i = n - 1; i >= 1; --i) {
+    const Path& p = kept[static_cast<size_t>(i)][static_cast<size_t>(k)];
+    nibbles[static_cast<size_t>(i)] = p.nibble;
+    k = p.parent;
+  }
+  State st{in[0], kept[0][static_cast<size_t>(k)].parent};
+  out[0] = in[0];
+  for (int i = 1; i < n; ++i) out[i] = decode(st, nibbles[static_cast<size_t>(i)]);
+}
+
+inline std::vector<int16_t> roundTrip(const int16_t* data, uint32_t frames, int beam = 0) {
   std::vector<int16_t> out(frames);
   std::vector<int16_t> trial(kBlockFrames);
   for (uint32_t at = 0; at < frames; at += kBlockFrames) {
     const int n = static_cast<int>(frames - at < kBlockFrames ? frames - at : kBlockFrames);
+    if (beam > 0) {
+      lookAhead(data + at, n, beam, out.data() + at);
+      continue;
+    }
     int best = 0;
     int64_t bestError = -1;
     for (int start = 0; start < 89; ++start) {
