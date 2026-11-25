@@ -315,6 +315,25 @@ esp_err_t nvs_set_str(nvs_handle_t handle, const char* key, const char* value) {
   return nvs_set_blob(handle, key, value, std::strlen(value));
 }
 
+// Integers as little-endian blobs of their own size.
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char* key, uint8_t* out) {
+  size_t length = sizeof(*out);
+  return nvs_get_blob(handle, key, out, &length);
+}
+
+esp_err_t nvs_set_u8(nvs_handle_t handle, const char* key, uint8_t value) {
+  return nvs_set_blob(handle, key, &value, sizeof(value));
+}
+
+esp_err_t nvs_get_u32(nvs_handle_t handle, const char* key, uint32_t* out) {
+  size_t length = sizeof(*out);
+  return nvs_get_blob(handle, key, out, &length);
+}
+
+esp_err_t nvs_set_u32(nvs_handle_t handle, const char* key, uint32_t value) {
+  return nvs_set_blob(handle, key, &value, sizeof(value));
+}
+
 esp_err_t nvs_erase_key(nvs_handle_t handle, const char* key) {
   return ::unlink(nvsPath(handle, key).c_str()) == 0 ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
