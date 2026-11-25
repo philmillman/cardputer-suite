@@ -97,16 +97,26 @@ void encodeBlock(const int16_t* in, int n, int& index, uint8_t* out, int search)
   index = end;
 }
 
-void decodeBlock(const uint8_t* block, int16_t* out) {
-  int predictor = firstFrame(block);
-  int index = block[2] > 88 ? 88 : block[2];
-  out[0] = static_cast<int16_t>(predictor);
+Decoder startBlock(const uint8_t* block) {
+  return Decoder{firstFrame(block), block[2] > 88 ? 88 : block[2]};
+}
+
+void decodeRange(const uint8_t* block, int from, int to, Decoder& d, int16_t* out) {
   const uint8_t* nibbles = block + kHeaderBytes;
-  for (int i = 1; i < kBlockFrames; i += 2) {
+  int predictor = d.predictor;
+  int index = d.index;
+  for (int i = from; i < to; ++i) {
     const uint8_t b = nibbles[(i - 1) / 2];
-    out[i] = static_cast<int16_t>(decodeNibble(predictor, index, b & 15));
-    if (i + 1 < kBlockFrames) out[i + 1] = static_cast<int16_t>(decodeNibble(predictor, index, b >> 4));
+    out[i] = static_cast<int16_t>(decodeNibble(predictor, index, (i - 1) % 2 ? b >> 4 : b & 15));
   }
+  d.predictor = predictor;
+  d.index = index;
+}
+
+void decodeBlock(const uint8_t* block, int16_t* out) {
+  Decoder d = startBlock(block);
+  out[0] = static_cast<int16_t>(d.predictor);
+  decodeRange(block, 1, kBlockFrames, d, out);
 }
 
 }  // namespace sistra::adpcm
