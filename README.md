@@ -150,8 +150,9 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 
-To build it, which builds all three firmwares and the manuals and puts everything in
-`web/dist/` (`--skip-build` and `--skip-manual` package the last ones as they are):
+To build it, which builds all three firmwares, the manuals and the simulator and puts
+everything in `web/dist/` (`--skip-build`, `--skip-manual` and `--skip-sim` package the
+last ones as they are):
 
 ```bash
 python3 -I web/build.py
@@ -169,10 +170,22 @@ The SD card page's rules (`web/src/sd/sd-lib.js`) have tests, run with Node 22:
 node --test "web/tests/*.test.mjs"
 ```
 
-To put it on Cloudflare at the domain in `web/wrangler.jsonc`, from `web/`:
+It goes on Cloudflare with [`cf`](https://developers.cloudflare.com/cf/), as the Worker
+and domain in `web/cloudflare.config.ts`, serving `web/dist/` (`web/wrangler.config.ts`
+names it). From `web/`, once to install `cf` and once to sign in:
 
 ```bash
-npx wrangler deploy
+npm install
+```
+
+```bash
+npx cf auth login
+```
+
+Then each time:
+
+```bash
+npm run deploy
 ```
 
 ## On a desktop

@@ -13,3 +13,5 @@ firmware/sdkconfig.*
 backups/
 web/dist/
 web/.wrangler/
+web/.cloudflare/
+web/node_modules/

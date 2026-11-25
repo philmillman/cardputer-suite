@@ -1,0 +1,14 @@
+{
+  "name": "cardputer-site",
+  "private": true,
+  "description": "The web flasher, SD card page and simulator at cardputer.philmill.dev. python3 -I build.py builds dist/, and npm run deploy puts it up.",
+  "type": "module",
+  "scripts": {
+    "deploy": "cf deploy",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "devDependencies": {
+    "cf": "^1.0.0-rc.6",
+    "wrangler": "^4.168.0"
+  }
+}
