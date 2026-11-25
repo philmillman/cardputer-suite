@@ -1,0 +1,71 @@
+# The desktop simulator: each firmware's own app_main and firmware/main sources, with the
+# board's drivers swapped for a window, the sound card, CoreMIDI and folders. Included from
+# host/Makefile; sim/README.md says how to use it.
+#
+#   make sim-baymud     builds build/sim_baymud and runs it
+#   make sim            builds all of them
+SIM := sim
+SIM_BUILD := $(BUILD)/sim
+SIM_OUT := $(abspath out/sim)
+FW := $(ROOT)/firmware
+SDL_CFLAGS := $(shell sdl2-config --cflags 2>/dev/null)
+SDL_LIBS := $(shell sdl2-config --libs 2>/dev/null)
+
+# The simulator's headers come first, so its display, keyboard and audio stand in for the
+# board's, and its ESP-IDF and FreeRTOS headers for the real ones.
+SIM_INCLUDES := -I$(SIM)/include $(INCLUDES) -Itools -I$(COMP)/platform/include -I$(FW)/main
+SIM_CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -MMD -MP $(SIM_INCLUDES) $(SDL_CFLAGS)
+SIM_LIBS := $(SDL_LIBS) -framework CoreMIDI -framework CoreFoundation
+
+SIM_DRIVER_SRC := $(wildcard $(SIM)/src/*.cpp)
+SIM_DRIVER_OBJ := $(patsubst $(SIM)/src/%.cpp,$(SIM_BUILD)/sim/%.o,$(filter-out $(SIM)/src/main.cpp,$(SIM_DRIVER_SRC)))
+# The firmware's sources, each built with sim/fs.h first so its /sd and /data paths land in
+# the simulator's folders.
+sim_fw_obj = $(patsubst $(ROOT)/%.cpp,$(SIM_BUILD)/fw/%.o,$(1))
+SIM_LIB_OBJ := $(call sim_fw_obj,$(LIB_SRC))
+
+SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engine.cpp storage.cpp)
+
+$(SIM_BUILD)/fw/%.o: $(ROOT)/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(SIM_CXXFLAGS) -include $(SIM)/include/sim/fs.h -c $< -o $@
+
+$(SIM_BUILD)/sim/%.o: $(SIM)/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(SIM_CXXFLAGS) -c $< -o $@
+
+# main.cpp once per firmware: which one, its partition table and its default folders. Bay
+# Mud and Workshop Cardputer share a board, so they share its flash, as on the real one.
+$(SIM_BUILD)/main_%.o: $(SIM)/src/main.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(SIM_CXXFLAGS) -DSIM_FIRMWARE='"$*"' -DSIM_TITLE='"$(SIM_TITLE_$*)"' \
+	  -DSIM_PARTITIONS='"$(abspath $(SIM_PARTITIONS_$*))"' \
+	  -DSIM_DEFAULT_FLASH='"$(SIM_OUT)/$(SIM_BOARD_$*)"' -DSIM_DEFAULT_SD='"$(SIM_OUT)/sd"' \
+	  -c $< -o $@
+
+SIM_TITLE_baymud := Bay Mud
+SIM_PARTITIONS_baymud := $(FW)/partitions.csv
+SIM_BOARD_baymud := board
+
+$(BUILD)/sim_baymud: $(SIM_BUILD)/main_baymud.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_BAYMUD_SRC))
+	$(CXX) $^ $(SIM_LIBS) -o $@
+
+.PHONY: sim sim-baymud sim-sd
+sim: $(BUILD)/sim_baymud
+
+sim-baymud: $(BUILD)/sim_baymud sim-sd
+	./$(BUILD)/sim_baymud $(ARGS)
+
+# The simulated SD card, made once with what a card for these firmwares has on it: the
+# device charts, the synth profiles and the demo projects and samples.
+sim-sd: $(SIM_OUT)/sd/.made
+$(SIM_OUT)/sd/.made:
+	@mkdir -p $(SIM_OUT)/sd
+	@cp -R $(ROOT)/midi $(ROOT)/profiles $(SIM_OUT)/sd/
+	@cp -R $(filter-out %.md,$(wildcard $(ROOT)/demos/*)) $(SIM_OUT)/sd/
+	@touch $@
+	@echo "Made the simulator's SD card in $(SIM_OUT)/sd"
+
+# Header dependencies, which make mustn't try to build.
+$(SIM_BUILD)/%.d: ;
+-include $(shell find $(SIM_BUILD) -name '*.d' 2>/dev/null)
