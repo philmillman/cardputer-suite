@@ -27,7 +27,8 @@ Only macOS for now, as the MIDI ports use CoreMIDI. It needs SDL2: `brew install
 
 From `host/`:
 
-    make sim-baymud
+    make sim-baymud     # Bay Mud
+    make sim-sistra     # Sistra Cardputer
 
 The first run makes the SD card in `host/out/sim/sd`, with what a card for these firmwares
 has: `midi/` (device charts and setups), `profiles/`, and the demo projects and samples
@@ -36,7 +37,12 @@ from `demos/`. Delete it to start the card over, or point at another folder:
     make sim-baymud ARGS="--sd /Volumes/CARDPUTER"
 
 `host/out/sim/board` is the board's flash: settings, presets, projects. Delete it to start
-as a newly flashed board.
+as a newly flashed board. Sistra Cardputer has its own partition table, so it gets a board
+of its own, `host/out/sim/sistra-board`, whose `partitions/samples.bin` is the sample pool,
+memory-mapped as on the board.
+
+Sistra's Record page records from the computer's microphone, so macOS asks once whether the
+terminal may use it. `--no-mic` leaves it closed.
 
 ## Keys
 

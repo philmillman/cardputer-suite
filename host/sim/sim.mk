@@ -25,6 +25,8 @@ sim_fw_obj = $(patsubst $(ROOT)/%.cpp,$(SIM_BUILD)/fw/%.o,$(1))
 SIM_LIB_OBJ := $(call sim_fw_obj,$(LIB_SRC))
 
 SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engine.cpp storage.cpp)
+SIM_SISTRA_SRC := $(addprefix $(FW)/main/sistra/,sistra_main.cpp sistra_engine.cpp sistra_files.cpp \
+                    sistra_store.cpp sistra_system.cpp sistra_bench.cpp)
 
 $(SIM_BUILD)/fw/%.o: $(ROOT)/%.cpp
 	@mkdir -p $(dir $@)
@@ -50,11 +52,22 @@ SIM_BOARD_baymud := board
 $(BUILD)/sim_baymud: $(SIM_BUILD)/main_baymud.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_BAYMUD_SRC))
 	$(CXX) $^ $(SIM_LIBS) -o $@
 
-.PHONY: sim sim-baymud sim-sd
-sim: $(BUILD)/sim_baymud
+# Sistra Cardputer has a board of its own: its partition table gives the flash to samples.
+SIM_TITLE_sistra := Sistra Cardputer
+SIM_PARTITIONS_sistra := $(FW)/partitions_sistra.csv
+SIM_BOARD_sistra := sistra-board
+
+$(BUILD)/sim_sistra: $(SIM_BUILD)/main_sistra.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_SISTRA_SRC))
+	$(CXX) $^ $(SIM_LIBS) -o $@
+
+.PHONY: sim sim-baymud sim-sistra sim-sd
+sim: $(BUILD)/sim_baymud $(BUILD)/sim_sistra
 
 sim-baymud: $(BUILD)/sim_baymud sim-sd
 	./$(BUILD)/sim_baymud $(ARGS)
+
+sim-sistra: $(BUILD)/sim_sistra sim-sd
+	./$(BUILD)/sim_sistra $(ARGS)
 
 # The simulated SD card, made once with what a card for these firmwares has on it: the
 # device charts, the synth profiles and the demo projects and samples.
