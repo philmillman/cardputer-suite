@@ -1,5 +1,6 @@
 """Serves the browser simulator as the site has it: the simulator at /sim/ from
-host/out/sim-web, and the rest of the site (web/src) around it, so its links work.
+host/out/sim-web, the manuals from host/out/manual/site when `make manual` has made them,
+and the rest of the site (web/src) around it, so its links work.
 
 Threads in WebAssembly need SharedArrayBuffer, which browsers only give a page that is
 cross-origin isolated, so /sim/ goes out with the headers for that, as web/build.py
@@ -12,6 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.normpath(os.path.join(HERE, "..", "..", "out", "sim-web"))
 SITE = os.path.normpath(os.path.join(HERE, "..", "..", "..", "web", "src"))
+MANUALS = os.path.normpath(os.path.join(HERE, "..", "..", "out", "manual", "site"))
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -19,6 +21,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         clean = path.split("?", 1)[0].split("#", 1)[0]
         if clean == "/sim" or clean.startswith("/sim/"):
             return os.path.join(SIM, clean[len("/sim/"):]) if clean != "/sim" else SIM
+        if clean.startswith("/manual/") or clean == "/pixel.ttf":
+            return os.path.join(MANUALS, clean.lstrip("/"))
         return os.path.join(SITE, clean.lstrip("/"))
 
     def end_headers(self):
