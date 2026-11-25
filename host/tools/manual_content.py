@@ -1073,7 +1073,9 @@ def sistra():
             "keeps 32kHz in a quarter of the room, for about 420 seconds, but adds a hiss you "
             "can hear on hi-hats and quiet tails: good for long pads, textures and loops. A "
             "sample can be up to a minute long. The bar along the bottom shows how full it is, "
-            "counted in seconds at 32kHz.")]
+            "and the seconds left at the rate <k>q</k> has picked: turn to ADP and they're "
+            "four times as many. When it's full, a new sample pushes out the oldest ones the "
+            "project isn't using.")]
     s += [P("Loading takes about a second per second of sound, and <b>the board goes quiet while "
             "it loads</b>: writing flash stops everything else for a moment. The pattern waits "
             "and carries on where it was.")]

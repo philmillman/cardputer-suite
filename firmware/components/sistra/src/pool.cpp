@@ -152,6 +152,8 @@ uint32_t Pool::usedBytes() const {
   return used;
 }
 
+uint32_t Pool::bytesPerSecond(uint16_t rate) { return sampleBytes(poolHz(rate), rate); }
+
 PoolSummary Pool::summary() const {
   PoolSummary s;
   s.mounted = mounted_;

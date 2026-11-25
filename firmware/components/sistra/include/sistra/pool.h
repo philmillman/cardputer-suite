@@ -73,6 +73,8 @@ class Pool {
 
   uint32_t capacityBytes() const;
   uint32_t usedBytes() const;
+  // What a second of sound takes, kept as `rate` says (one of kPoolRates).
+  static uint32_t bytesPerSecond(uint16_t rate);
   PoolSummary summary() const;
 
   // Writing one sample: begin with its size, add its frames in order, then end. Fails
