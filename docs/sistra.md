@@ -66,10 +66,27 @@ start-up, so a voice reads a sample as if it were in RAM. 16-bit mono at 32kHz f
 about 64KB a second, so the pool holds about 109 seconds of sound. A sample loaded at
 24kHz takes three quarters of the room, for 145 seconds, at the cost of everything over
 12kHz; at 16kHz, half, for 218 seconds, at the cost of everything over 8kHz. The Samples
-page's `q` picks the rate for new loads, 32kHz, then 24kHz, then 16kHz. A voice plays any
-of them at the codec's 32kHz, stepping through the sample at its rate over 32000
-(`components/sistra/src/voice.cpp`). `kPoolRates` in `sistra/audio.h` lists the three,
-and the pool's directory and project files accept only those.
+page's `q` picks how new loads are kept: 32kHz, then 24kHz, then 16kHz, then ADPCM. A
+voice plays any of them at the codec's 32kHz, stepping through the sample at its rate over
+32000 (`components/sistra/src/voice.cpp`). `kPoolRates` in `sistra/audio.h` lists the
+four, and the pool's directory and project files accept only those.
+
+ADPCM keeps a sample at 32kHz in IMA ADPCM, 4 bits a frame, for about 420 seconds of
+pool. The price is hiss: on the demo's samples the noise is 50dB under a bell, 38dB under
+a slow texture, and about 23dB under hi-hats and a plucked kantele (`make adpcm` in `host`
+renders the demo both ways to listen to). So it's for long, tonal sounds that would fill
+the pool, not the default. The pool and projects keep it as a rate with `kAdpcmBit` set
+(32000 | 0x8000), so everything that matches a file to its copy treats it as one more
+rate, and older pools and projects load as they were; `poolHz()` gives the rate in Hz.
+`components/sistra/src/adpcm.cpp` codes a sample in 256-frame blocks of 132 bytes: the
+first frame as is, the step index to start from, then 255 nibbles, so playback can
+start in any block. The pool codes a block at a time as the importer adds frames, trying
+the 17 step indices nearest the last block's end for each block's start (within 0.1dB of
+trying all 89; a look-ahead encoder tried in `host/tools/ima_adpcm.h` gained only about
+1dB for 35 times the work). A voice reads an ADPCM sample through a window of one decoded
+block, 514 bytes of its own, plus the next block's first frame from its header, so the
+two frames it reads between are always there; leaving the window, either way, decodes
+the block it enters. The waveform and Crop read through `FrameReader` and `readFrames()`.
 
 `components/sistra/src/pool.cpp` lays it out:
 
@@ -184,6 +201,8 @@ since they show different parts of the sound.
 
 Crop writes the trimmed part from the pool to a new WAV beside the original, at the
 pool's rate, named `name crop.wav` (then `crop 2` and on), and loads it like any sample.
+An ADPCM sample is written out decoded and goes back in as ADPCM, so it's coded a second
+time, with a little more hiss.
 The worker reads the pool through a RAM buffer, since the SD card's DMA can't read mapped
 flash. The original file is never changed.
 
@@ -336,6 +355,8 @@ The `sistra` component has no hardware code, so `host/` runs all of it:
   frame in `sistra_splash_anim/`.
 - `make render`: `out/sistra_demo.wav`, a made-up kit through the player.
 - `make bench`: the engine's cost against Bay Mud's synth.
+- `make adpcm`: the demo from 16-bit samples and from ADPCM ones, with and without the
+  look-ahead encoder, and the difference 24dB up, in `out/`, with each sample's SNR.
 
 ## Still to check on a board
 
