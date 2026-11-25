@@ -18,7 +18,7 @@ all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) $(LIB_SRC) $(TEST_SRC) -o $@
+	$(CXX) $(CXXFLAGS) -DSISTRA_CHECK_WINDOW $(LIB_SRC) $(TEST_SRC) -o $@
 
 $(BUILD)/render_wav: $(LIB_SRC) tools/render_wav.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
