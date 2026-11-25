@@ -493,12 +493,28 @@ TEST(sistra_crop_keeps_an_adpcm_sample_as_adpcm) {
     noise += static_cast<double>(a[i] - b[i]) * (a[i] - b[i]);
   }
   CHECK(noise < signal / 30.0);
-  // And it draws, whole and zoomed.
+  // And its waveform draws, whole and zoomed.
   static ui::Canvas canvas;
+  auto wavePixels = [&] {
+    int lit = 0;
+    for (int y = 0; y < ui::Canvas::kHeight; ++y) {
+      for (int x = 0; x < ui::Canvas::kWidth; ++x) {
+        const uint8_t c = canvas.at(x, y);
+        lit += c == ui::kInfo || c == ui::kInfoDim;
+      }
+    }
+    return lit;
+  };
+  rig->tick();
+  rig->app.draw(canvas);
+  std::printf("  wave pixels after crop: %d\n", wavePixels());
+  CHECK(wavePixels() > 200);
   rig->keys("up up up");  // back to Start
   rig->app.draw(canvas);
   rig->keys("z z z");
   rig->app.draw(canvas);
+  std::printf("  wave pixels zoomed: %d\n", wavePixels());
+  CHECK(wavePixels() > 100);
 }
 
 TEST(sistra_crop_needs_a_trim_first) {
