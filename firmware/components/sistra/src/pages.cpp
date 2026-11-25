@@ -574,7 +574,7 @@ void SoundScreen::build(ui::ListRow* rows) {
                 s.end * 1000 / 65536 % 10);
   rows[kEnd].bar = static_cast<float>(s.end) / 65535.0f;
   row(kCrop, "Crop to Start-End").opens = true;
-  if (!studio_.sampleOf(studio_.track()).data) {
+  if (!studio_.sampleOf(studio_.track()).loaded()) {
     std::snprintf(rows[kCrop].value, sizeof(rows[0].value), "no sample");
     rows[kCrop].valueColor = ui::kLine;
   } else if (studio_.cropping()) {
@@ -629,7 +629,7 @@ int SoundScreen::markerStep(const ui::KeyAction& key) const {
   if (key.shift) return 65536 / 64;
   // 5ms of the sample, however long it is.
   const SampleRef sample = studio_.sampleOf(studio_.track());
-  if (!sample.data || sample.frames == 0) return 256;
+  if (!sample.loaded() || sample.frames == 0) return 256;
   const uint64_t frames = static_cast<uint64_t>(sample.rate) * 5 / 1000;
   return std::max(1, static_cast<int>(frames * 65536 / sample.frames));
 }
@@ -713,7 +713,7 @@ bool SoundScreen::onKey(const ui::KeyAction& key, ui::App& app) {
       change(selected_, 1, ui::KeyAction{});
     } else if (selected_ == kCrop) {
       const Sound& s = studio_.project().tracks[studio_.track()].sound;
-      if (!studio_.sampleOf(studio_.track()).data) {
+      if (!studio_.sampleOf(studio_.track()).loaded()) {
         app.toast("No sample to crop");
       } else if (s.start == 0 && s.end == 65535) {
         app.toast("Move Start or End first");
@@ -807,7 +807,7 @@ int waveColumns(const SampleRef& sample, int64_t from, int64_t to, uint8_t* out,
 void SoundScreen::drawWave(Canvas& canvas, const ui::Rect& r) {
   canvas.fillRect(r, ui::kBlack);
   const SampleRef sample = studio_.sampleOf(studio_.track());
-  if (!sample.data || sample.frames < 2) {
+  if (!sample.loaded() || sample.frames < 2) {
     canvas.text(r, studio_.project().tracks[studio_.track()].sound.sample == kNoSample
                        ? "No sample: Enter picks one"
                        : "Not loaded yet",
@@ -902,7 +902,7 @@ void SoundScreen::draw(Canvas& canvas, const ui::Rect& body, ui::App& app) {
   canvas.text(ui::kMargin, body.y + 2, text, ui::kAccent);
   canvas.text(ui::kMargin + 20, body.y + 2, name, ui::kText, Font::Small, 150);
   const SampleRef sample = studio_.sampleOf(studio_.track());
-  if (sample.data) {
+  if (sample.loaded()) {
     char len[16];
     const uint32_t ms = static_cast<uint32_t>(static_cast<uint64_t>(sample.frames) * 1000 / sample.rate);
     std::snprintf(len, sizeof(len), "%lu.%02lus %dk", static_cast<unsigned long>(ms / 1000),

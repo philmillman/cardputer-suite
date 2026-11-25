@@ -64,9 +64,13 @@ SampleRef sampleRef(const Pool& pool, int index) {
   SampleRef r;
   if (index < 0 || index >= pool.count()) return r;
   const PoolEntry& e = pool.entry(index);
-  r.data = pool.frames(e);
+  if (poolAdpcm(e.rate)) {
+    r.blocks = pool.bytes(e);
+  } else {
+    r.data = pool.frames(e);
+  }
   r.frames = e.frames;
-  r.rate = e.rate;
+  r.rate = poolHz(e.rate);
   return r;
 }
 
@@ -330,7 +334,7 @@ void SamplesScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App&) {
     if (f.folder) {
       std::snprintf(right, sizeof(right), ">");
     } else if (index >= 0) {
-      formatSeconds(pool.entry(index).frames, pool.entry(index).rate, right, sizeof(right));
+      formatSeconds(pool.entry(index).frames, poolHz(pool.entry(index).rate), right, sizeof(right));
       rightColor = ui::kText;
     } else {
       formatSize(f.size, right, sizeof(right));

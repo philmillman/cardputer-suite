@@ -31,10 +31,10 @@ ImportResult Importer::run(ByteSource& file, Pool& pool, const PoolEntry& entry,
   }
   WavInfo info;
   if (parseWav(file, info) != WavError::None) return ImportResult::BadFile;
-  converter_.begin(info, rate);
+  converter_.begin(info, poolHz(rate));
   const uint32_t frames = converter_.outputFrames();
   if (frames == 0) return ImportResult::BadFile;
-  if (frames > kMaxSampleSeconds * rate) return ImportResult::TooLong;
+  if (frames > kMaxSampleSeconds * poolHz(rate)) return ImportResult::TooLong;
 
   PoolEntry e = entry;
   e.frames = frames;

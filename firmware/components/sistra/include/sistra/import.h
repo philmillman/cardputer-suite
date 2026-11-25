@@ -12,7 +12,8 @@ const char* importResultText(ImportResult result);
 // The longest one sample can be, so one file can't fill the whole pool by accident.
 constexpr uint32_t kMaxSampleSeconds = 60;
 
-// Copies one WAV file into the pool, converted to 16-bit mono at `rate`, one of kPoolRates.
+// Copies one WAV file into the pool, converted to mono and kept as `rate` says, one of
+// kPoolRates.
 // Its buffers are members, so it can live in a task's static memory.
 class Importer {
  public:

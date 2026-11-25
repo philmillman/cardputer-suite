@@ -8,10 +8,17 @@ constexpr int kSampleRate = 32000;
 constexpr int kBlockFrames = 64;
 constexpr int kTracks = 16;
 
-// The rates a sample can be kept at in the pool: 32kHz, the codec's own and the best sound,
-// then 24kHz and 16kHz, which fit a third more and twice as much, keeping nothing over
-// 12kHz and 8kHz. Voices play any of them at the codec's rate.
-constexpr uint16_t kPoolRates[] = {32000, 24000, 16000};
+// How a sample can be kept in the pool: 16-bit at 32kHz, the codec's own and the best
+// sound, then 24kHz and 16kHz, which fit a third more and twice as much, keeping nothing
+// over 12kHz and 8kHz; or IMA ADPCM at 32kHz, which fits four times as much with some hiss
+// (sistra/adpcm.h). Voices play any of them at the codec's rate.
+//
+// Projects and the pool keep which as one number, the "rate": the rate in Hz, with
+// kAdpcmBit set for ADPCM. The rates are all under it.
+constexpr uint16_t kAdpcmBit = 0x8000;
+constexpr uint16_t kPoolRates[] = {32000, 24000, 16000, 32000 | kAdpcmBit};
+constexpr uint16_t poolHz(uint32_t rate) { return static_cast<uint16_t>(rate & ~kAdpcmBit); }
+constexpr bool poolAdpcm(uint32_t rate) { return (rate & kAdpcmBit) != 0; }
 inline bool isPoolRate(uint32_t rate) {
   for (uint16_t r : kPoolRates) {
     if (r == rate) return true;
