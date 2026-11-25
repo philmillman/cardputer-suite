@@ -11,6 +11,8 @@ for the computer's:
 | TCA8418 keyboard | the computer's keyboard |
 | ES8311 codec, speaker and mic | the sound card and microphone, at 32kHz |
 | USB MIDI device | CoreMIDI ports named as the board names itself |
+| USB host, for writing cards | a pretend Workshop Computer in its boot ROM, plugged in with F1 |
+| WiFi | one open network, "This computer", over the computer's own connection |
 | SD card at `/sd` | `host/out/sim/sd` |
 | NVS, LittleFS and the other partitions | files in `host/out/sim/board` |
 | FreeRTOS tasks, queues and semaphores | threads, queues and mutexes |
@@ -18,8 +20,9 @@ for the computer's:
 
 So the screens, the audio engine, the sequencer, saving and loading, and the start-up all
 run the same code as on the board. What it can't check is the board's drivers themselves,
-timing on the ESP32-S3 (the CPU figures are the computer's), USB host mode, DIN MIDI, WiFi
-and the battery.
+timing on the ESP32-S3 (the CPU figures are the computer's), USB MIDI host mode, DIN MIDI,
+the radio and the battery. The heap figures on the Diagnostics pages are made up, like the
+board's, since the computer's heap says nothing about the board's.
 
 Only macOS for now, as the MIDI ports use CoreMIDI. It needs SDL2: `brew install sdl2`.
 
@@ -29,6 +32,7 @@ From `host/`:
 
     make sim-baymud     # Bay Mud
     make sim-sistra     # Sistra Cardputer
+    make sim-cards      # Workshop Cardputer
 
 The first run makes the SD card in `host/out/sim/sd`, with what a card for these firmwares
 has: `midi/` (device charts and setups), `profiles/`, and the demo projects and samples
@@ -41,8 +45,24 @@ as a newly flashed board. Sistra Cardputer has its own partition table, so it ge
 of its own, `host/out/sim/sistra-board`, whose `partitions/samples.bin` is the sample pool,
 memory-mapped as on the board.
 
+Bay Mud and Workshop Cardputer share a board, as they do on a real one, so Bay Mud's mode
+menu offers to restart into Workshop Cardputer and Workshop Cardputer's System page offers
+to restart into Bay Mud. Each starts the other's simulator in its place.
+
 Sistra's Record page records from the computer's microphone, so macOS asks once whether the
 terminal may use it. `--no-mic` leaves it closed.
+
+## Workshop Cardputer
+
+Joining "This computer" on the Network page puts the board online through the computer's
+connection, and from there it works as on the board: updating the catalogue and fetching
+firmware go to the real servers, and land in `wscards/` on the simulated SD card.
+
+F1 plugs a Workshop Computer into the USB port, in its boot ROM as when its boot button is
+held, and F1 again unplugs it. It's the pretend Computer from the desktop tests
+(`host/tests/fake_picoboot.h`), as strict as the real boot ROM. Its card holds 2MB and
+keeps what's written to it in `host/out/sim/board/computer-card.bin`. After a write, the
+Computer restarts into the new firmware and so leaves the bus, as a real one does.
 
 ## Keys
 
@@ -56,6 +76,7 @@ The Cardputer's keys are where they are on the computer's keyboard. Also:
 | arrows | Fn + `;` `.` `,` `/` |
 | Backspace | Del |
 | Return | Enter |
+| F1 | plugs a Workshop Computer in or out |
 
 Cmd is left to the computer, so Cmd+Q quits. Keys don't repeat, as on the board.
 
@@ -66,6 +87,7 @@ Cmd is left to the computer, so Cmd+Q quits. Keys don't repeat, as on the board.
     --flash DIR   the board's flash
     --scale N     the window, N times 240x135 (default 4)
     --no-mic      don't open the microphone
+    --computer    start with a Workshop Computer plugged in
     --mute        no sound
     --record WAV  saves everything the firmware plays, before the volume setting
     --hidden      no window
@@ -75,8 +97,8 @@ Cmd is left to the computer, so Cmd+Q quits. Keys don't repeat, as on the board.
 
 `--script` plays keys into the firmware, for checking a change without a person at the
 keyboard. Words are as in `host/tools/key_script.h` (`tab`, `enter`, `fn+2`, `binc`, a
-single character for itself), plus `@MS` to wait and `shot=PATH` to save the screen as a
-PNG. A mode change restarts the firmware, and `|` starts the script's part for the next
+single character for itself), plus `@MS` to wait, `shot=PATH` to save the screen as a
+PNG and `plug` to plug the Computer in or out. A mode change restarts the firmware, and `|` starts the script's part for the next
 start. For example, switching to the Sequencer, entering two steps and playing them:
 
     ./build/sim_baymud --hidden --mute --record out/seq.wav --script \

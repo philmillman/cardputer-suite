@@ -15,7 +15,7 @@ SDL_LIBS := $(shell sdl2-config --libs 2>/dev/null)
 # board's, and its ESP-IDF and FreeRTOS headers for the real ones.
 SIM_INCLUDES := -I$(SIM)/include $(INCLUDES) -Itools -I$(COMP)/platform/include -I$(FW)/main
 SIM_CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -MMD -MP $(SIM_INCLUDES) $(SDL_CFLAGS)
-SIM_LIBS := $(SDL_LIBS) -framework CoreMIDI -framework CoreFoundation
+SIM_LIBS := $(SDL_LIBS) -lcurl -framework CoreMIDI -framework CoreFoundation
 
 SIM_DRIVER_SRC := $(wildcard $(SIM)/src/*.cpp)
 SIM_DRIVER_OBJ := $(patsubst $(SIM)/src/%.cpp,$(SIM_BUILD)/sim/%.o,$(filter-out $(SIM)/src/main.cpp,$(SIM_DRIVER_SRC)))
@@ -27,6 +27,8 @@ SIM_LIB_OBJ := $(call sim_fw_obj,$(LIB_SRC))
 SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engine.cpp storage.cpp)
 SIM_SISTRA_SRC := $(addprefix $(FW)/main/sistra/,sistra_main.cpp sistra_engine.cpp sistra_files.cpp \
                     sistra_store.cpp sistra_system.cpp sistra_bench.cpp)
+SIM_CARDS_SRC := $(addprefix $(FW)/main/cards/,cards_main.cpp cards_net.cpp cards_store.cpp \
+                   cards_system.cpp cards_worker.cpp)
 
 $(SIM_BUILD)/fw/%.o: $(ROOT)/%.cpp
 	@mkdir -p $(dir $@)
@@ -60,14 +62,26 @@ SIM_BOARD_sistra := sistra-board
 $(BUILD)/sim_sistra: $(SIM_BUILD)/main_sistra.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_SISTRA_SRC))
 	$(CXX) $^ $(SIM_LIBS) -o $@
 
-.PHONY: sim sim-baymud sim-sistra sim-sd
-sim: $(BUILD)/sim_baymud $(BUILD)/sim_sistra
+# Workshop Cardputer is in the other app slot of Bay Mud's board.
+SIM_TITLE_cards := Workshop Cardputer
+SIM_PARTITIONS_cards := $(FW)/partitions.csv
+SIM_BOARD_cards := board
 
-sim-baymud: $(BUILD)/sim_baymud sim-sd
+$(BUILD)/sim_cards: $(SIM_BUILD)/main_cards.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_CARDS_SRC))
+	$(CXX) $^ $(SIM_LIBS) -o $@
+
+.PHONY: sim sim-baymud sim-sistra sim-cards sim-sd
+sim: $(BUILD)/sim_baymud $(BUILD)/sim_sistra $(BUILD)/sim_cards
+
+sim-baymud: $(BUILD)/sim_baymud $(BUILD)/sim_cards sim-sd
 	./$(BUILD)/sim_baymud $(ARGS)
 
 sim-sistra: $(BUILD)/sim_sistra sim-sd
 	./$(BUILD)/sim_sistra $(ARGS)
+
+# Bay Mud's mode menu restarts into it, as on the board, so it's built alongside.
+sim-cards: $(BUILD)/sim_cards $(BUILD)/sim_baymud sim-sd
+	./$(BUILD)/sim_cards $(ARGS)
 
 # The simulated SD card, made once with what a card for these firmwares has on it: the
 # device charts, the synth profiles and the demo projects and samples.

@@ -43,6 +43,9 @@ void startFirmware();
 [[noreturn]] void restart(const char* nextExe = nullptr);
 bool restartRequested(std::string& exe);
 
+// Plugs a Workshop Computer in its boot ROM into the USB port, or unplugs it (F1).
+void togglePicoboot();
+
 // Everything the speaker plays, for --record.
 void recordAudio(const int16_t* mono, int frames);
 
