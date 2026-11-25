@@ -60,8 +60,9 @@ Bay Mud and Sistra Cardputer also run in a browser, built with Emscripten (`brew
 
     make sim-web-serve
 
-builds `host/out/sim-web` and serves it at http://localhost:8765, with `?fw=baymud` or
-`?fw=sistra` picking the firmware. It's the same firmware
+builds `host/out/sim-web` and serves it at http://localhost:8765/sim/, as the site has it,
+with `?fw=baymud` or `?fw=sistra` picking the firmware. `web/build.py` builds it into the
+site's `sim/` too. It's the same firmware
 code and the same stand-ins, with the page (`sim/web`) in place of the window:
 
 | On the desktop | In a browser |
@@ -71,14 +72,21 @@ code and the same stand-ins, with the page (`sim/web`) in place of the window:
 | folders under `host/out/sim` | IndexedDB, saved every couple of seconds |
 | `make sim-sd` | the same files, packed into the build and copied onto a new card |
 | restarting the program | saving, then reloading the page |
+| CoreMIDI ports of its own | one of the computer's ports for each way, picked on the page |
 
 Workers sharing memory need a page served cross-origin isolated, with the
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`
-headers. `sim/web/serve.py` sends them. A browser only plays sound after a click or a key,
+headers. `sim/web/serve.py` sends them for `/sim/`, and `web/build.py` asks Cloudflare to
+for `/sim/*` only, so the rest of the site can still link out. A browser only plays sound after a click or a key,
 so the page waits for one before starting the firmware, and again after a restart.
 
 Option and Ctrl are both Fn there, as Ctrl+number and Ctrl+W belong to the browser outside
 a Mac. "Start over as a new board" erases the browser's flash and SD card.
+
+A page can't make MIDI ports of its own the way CoreMIDI can, so the page offers the
+computer's: pick a MIDI in and a MIDI out, a synth, a keyboard, or a virtual bus (the IAC
+Driver on a Mac) to reach a DAW. Picks are kept by port name. Web MIDI works in Chrome and
+Edge; Firefox asks to add a site permission first, and Safari doesn't have it.
 
 Sistra's page has "Add samples to the SD card", which puts WAVs from the computer in
 `samples/added`. Its Record page records from the microphone, through the same worklet,

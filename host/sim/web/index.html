@@ -1,58 +1,86 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cardputer simulator</title>
-<style>
-  :root { color-scheme: dark; --bg: #0b0d10; --fg: #d8dde3; --dim: #8a929c; --accent: #f5a623; }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
-         font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
-         display: flex; flex-direction: column; align-items: center; padding: 24px 16px; gap: 16px; }
-  nav { display: flex; gap: 8px; }
-  nav a { color: var(--dim); text-decoration: none; padding: 4px 12px; border-radius: 6px; border: 1px solid #222831; }
-  nav a.current { color: var(--fg); border-color: var(--accent); }
-  .device { position: relative; background: #1c1f24; padding: 18px; border-radius: 14px;
-            box-shadow: 0 10px 30px rgba(0,0,0,.5); width: min(100%, 1000px); }
-  canvas { display: block; width: 100%; aspect-ratio: 240 / 135; image-rendering: pixelated;
-           background: #000; border-radius: 4px; }
-  #start { position: absolute; inset: 18px; display: flex; align-items: center; justify-content: center;
-           text-align: center; background: rgba(0,0,0,.75); color: var(--fg); font-size: 20px;
-           cursor: pointer; border-radius: 4px; padding: 16px; }
-  #start[hidden] { display: none; }
-  #status { color: var(--accent); min-height: 1.5em; text-align: center; }
-  .help { color: var(--dim); max-width: 1000px; width: 100%; display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 24px; font-size: 14px; }
-  kbd { font: 12px ui-monospace, monospace; color: var(--fg); background: #222831; border-radius: 4px;
-        padding: 1px 6px; border: 1px solid #333a44; }
-  button { background: none; color: var(--dim); border: 1px solid #333a44; border-radius: 6px;
-           padding: 4px 12px; font: inherit; cursor: pointer; }
-  button:hover { color: var(--fg); }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardputer Simulator</title>
+  <meta name="description" content="Bay Mud and Sistra Cardputer running in the browser: the firmwares' own code, with the computer's keyboard and speakers.">
+  <link rel="stylesheet" href="../site.css">
+  <style>
+    /* The simulator's own: a wider page, the screen in a bezel, the keys in a grid. */
+    main.sim { max-width: 1040px; }
+    .fw-tabs { display: flex; justify-content: center; gap: 8px; margin: 0 0 16px; }
+    .fw-tabs a { font-family: var(--pixel); color: var(--text); text-decoration: none;
+                 padding: 4px 12px; background: var(--bg); border: 1px solid var(--line); }
+    .fw-tabs a:hover { border-color: var(--dim); }
+    .fw-tabs a[aria-current="page"] { border-color: var(--mint); color: var(--mint); }
+    .device { position: relative; background: var(--panel); border: 1px solid var(--line);
+              padding: 16px; border-radius: 12px; }
+    #screen { display: block; width: 100%; aspect-ratio: 240 / 135; image-rendering: pixelated;
+              background: var(--black); border-radius: 4px; }
+    #start { position: absolute; inset: 16px; display: flex; align-items: center; justify-content: center;
+             text-align: center; background: rgba(0, 0, 0, 0.8); color: var(--text); font-family: var(--pixel);
+             font-size: 24px; cursor: pointer; border-radius: 4px; padding: 16px; }
+    #status:empty { display: none; }
+    .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 24px;
+            color: var(--dim); font-size: 15px; margin: 16px 0 0; }
+    .keys kbd { font-size: 16px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin-top: 16px; }
+    .controls label { color: var(--dim); }
+    .controls select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                       padding: 4px 8px; margin-left: 8px; max-width: 220px; }
+    .controls button { margin: 0; }
+  </style>
 </head>
 <body>
-<nav>
-  <a data-fw="baymud" href="?fw=baymud">Bay Mud</a>
-  <a data-fw="sistra" href="?fw=sistra">Sistra Cardputer</a>
-</nav>
-<div class="device">
-  <canvas id="screen" width="240" height="135" aria-label="The Cardputer's screen"></canvas>
-  <div id="start">Click or press a key to start</div>
-</div>
-<div id="status" role="status"></div>
-<div class="help">
-  <div>The Cardputer's keys are where they are on yours.</div>
-  <div><kbd>Option</kbd> or <kbd>Ctrl</kbd> is Fn</div>
-  <div><kbd>Esc</kbd> is <kbd>`</kbd>, to go back</div>
-  <div>Arrows are Fn + <kbd>;</kbd> <kbd>.</kbd> <kbd>,</kbd> <kbd>/</kbd></div>
-  <div><kbd>Backspace</kbd> is Del, <kbd>Return</kbd> is Enter</div>
-  <div>Fn + <kbd>`</kbd> opens the modes</div>
-</div>
-<p class="help">The board's flash and SD card are kept in this browser.
-  <button id="samples" type="button" hidden>Add samples to the SD card</button>
-  <input id="sample-files" type="file" accept=".wav,audio/wav" multiple hidden>
-  <button id="reset" type="button">Start over as a new board</button></p>
-<script src="sim.js"></script>
+  <nav class="bar" aria-label="Site">
+    <a class="home" href="../">Flasher</a>
+    <a class="tool" href="../sd/">SD tools</a>
+    <a class="tool" href="./" aria-current="page">Simulator</a>
+    <span class="books"><span class="label">Manuals</span><a href="../manual/bay-mud/">Bay Mud</a><a href="../manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="../manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
+  </nav>
+
+  <main class="sim">
+    <header class="cover">
+      <h1><span class="name">Cardputer</span> Simulator</h1>
+      <p class="tagline">The firmwares' own code, on your keyboard and speakers</p>
+    </header>
+
+    <nav class="fw-tabs" aria-label="Firmware">
+      <a data-fw="baymud" href="?fw=baymud">Bay Mud</a>
+      <a data-fw="sistra" href="?fw=sistra">Sistra Cardputer</a>
+    </nav>
+
+    <div class="device">
+      <canvas id="screen" width="240" height="135" aria-label="The Cardputer's screen"></canvas>
+      <div id="start">Click or press a key to start</div>
+    </div>
+    <p id="status" class="notice" role="status"></p>
+
+    <div class="keys">
+      <div>The Cardputer's keys are where they are on yours</div>
+      <div><kbd>Option</kbd> or <kbd>Ctrl</kbd> is Fn</div>
+      <div><kbd>Esc</kbd> is <kbd>`</kbd>, to go back</div>
+      <div>Arrows are Fn + <kbd>;</kbd> <kbd>.</kbd> <kbd>,</kbd> <kbd>/</kbd></div>
+      <div><kbd>Backspace</kbd> is Del, <kbd>Return</kbd> is Enter</div>
+      <div>Fn + <kbd>`</kbd> opens the modes</div>
+    </div>
+
+    <div class="controls">
+      <span id="midi" hidden>
+        <label>MIDI in <select id="midi-in"><option value="">none</option></select></label>
+        <label>MIDI out <select id="midi-out"><option value="">none</option></select></label>
+      </span>
+      <button id="samples" class="quiet" type="button" hidden>Add samples to the SD card</button>
+      <input id="sample-files" type="file" accept=".wav,audio/wav" multiple hidden>
+      <button id="reset" class="quiet" type="button">Start over as a new board</button>
+    </div>
+
+    <p class="tagline">Not an emulator: it builds the firmware's own code for the browser, with
+      the board's screen, keys, codec, flash and SD card swapped for this computer's. The board's
+      flash and SD card are kept in this browser. USB host mode, DIN MIDI and the TriplePlay
+      need a real board.</p>
+  </main>
+  <script src="sim.js"></script>
 </body>
 </html>
