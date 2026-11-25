@@ -17,8 +17,10 @@ SIM_INCLUDES := -I$(SIM)/include $(INCLUDES) -Itools -I$(COMP)/platform/include 
 SIM_CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -MMD -MP $(SIM_INCLUDES) $(SDL_CFLAGS)
 SIM_LIBS := $(SDL_LIBS) -lcurl -framework CoreMIDI -framework CoreFoundation
 
-SIM_DRIVER_SRC := $(wildcard $(SIM)/src/*.cpp)
-SIM_DRIVER_OBJ := $(patsubst $(SIM)/src/%.cpp,$(SIM_BUILD)/sim/%.o,$(filter-out $(SIM)/src/main.cpp,$(SIM_DRIVER_SRC)))
+# Shared by every front end, then the desktop's own: SDL, CoreMIDI, curl, the fake Computer.
+SIM_CORE_SRC := $(wildcard $(SIM)/src/*.cpp)
+SIM_DESKTOP_SRC := $(filter-out $(SIM)/src/desktop/main.cpp,$(wildcard $(SIM)/src/desktop/*.cpp))
+SIM_DRIVER_OBJ := $(patsubst $(SIM)/src/%.cpp,$(SIM_BUILD)/sim/%.o,$(SIM_CORE_SRC) $(SIM_DESKTOP_SRC))
 # The firmware's sources, each built with sim/fs.h first so its /sd and /data paths land in
 # the simulator's folders.
 sim_fw_obj = $(patsubst $(ROOT)/%.cpp,$(SIM_BUILD)/fw/%.o,$(1))
@@ -38,9 +40,9 @@ $(SIM_BUILD)/sim/%.o: $(SIM)/src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(SIM_CXXFLAGS) -c $< -o $@
 
-# main.cpp once per firmware: which one, its partition table and its default folders. Bay
+# desktop/main.cpp once per firmware: which one, its partition table and its default folders. Bay
 # Mud and Workshop Cardputer share a board, so they share its flash, as on the real one.
-$(SIM_BUILD)/main_%.o: $(SIM)/src/main.cpp
+$(SIM_BUILD)/main_%.o: $(SIM)/src/desktop/main.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(SIM_CXXFLAGS) -DSIM_FIRMWARE='"$*"' -DSIM_TITLE='"$(SIM_TITLE_$*)"' \
 	  -DSIM_PARTITIONS='"$(abspath $(SIM_PARTITIONS_$*))"' \

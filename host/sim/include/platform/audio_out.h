@@ -31,7 +31,7 @@ class AudioOut {
   uint32_t out_ = 0;  // SDL audio device ids
   uint32_t mic_ = 0;
   std::atomic<float> gain_{1.0f};
-  std::atomic<float> micGain_{1.0f};
+  [[maybe_unused]] std::atomic<float> micGain_{1.0f};
   std::atomic<uint32_t> underruns_{0};
   bool started_ = false;
   int64_t nextUs_ = 0;  // with no sound card, when the next block is due

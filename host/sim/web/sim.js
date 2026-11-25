@@ -1,0 +1,298 @@
+// The Cardputer simulator's page: loads a firmware built with Emscripten, keeps its flash
+// and SD card in IndexedDB, draws its screen, sends it keys and plays its audio.
+// host/sim/README.md says how it fits together.
+(() => {
+  const params = new URLSearchParams(location.search);
+  const FIRMWARES = { baymud: "Bay Mud", sistra: "Sistra Cardputer" };
+  const fw = FIRMWARES[params.get("fw")] ? params.get("fw") : "baymud";
+  const W = 240;
+  const H = 135;
+
+  const canvas = document.getElementById("screen");
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(W, H);
+  const overlay = document.getElementById("start");
+  const status = document.getElementById("status");
+  document.title = `${FIRMWARES[fw]}: Cardputer simulator`;
+  for (const a of document.querySelectorAll("[data-fw]")) {
+    a.classList.toggle("current", a.dataset.fw === fw);
+  }
+
+  // A firmware that restarted itself (a mode change) comes back to the same page.
+  const restarted = sessionStorage.getItem("sim-restarted") === fw;
+  sessionStorage.removeItem("sim-restarted");
+  if (restarted) overlay.textContent = "Restarted. Click or press a key to carry on";
+
+  let runtimeReady = false;
+  let gestured = false;
+  let started = false;
+
+  const say = (text) => {
+    status.textContent = text;
+  };
+
+  window.Module = {
+    onRuntimeInitialized() {
+      runtimeReady = true;
+      maybeStart();
+    },
+    print: (text) => console.log(text),
+    printErr: (text) => console.log(text),
+  };
+  if (!window.crossOriginIsolated) {
+    say("This page needs to be served cross-origin isolated (COOP and COEP headers).");
+  }
+  const script = document.createElement("script");
+  script.src = `sim_${fw}.js`;
+  document.body.appendChild(script);
+
+  // ---- Starting: a click or key first, since browsers only play sound after one ----
+
+  const begin = () => {
+    if (gestured) return;
+    gestured = true;
+    overlay.textContent = "Starting…";
+    maybeStart();
+  };
+  overlay.addEventListener("click", begin);
+
+  async function maybeStart() {
+    if (!runtimeReady || !gestured || started) return;
+    started = true;
+    try {
+      const mic = await startAudio();
+      await loadFiles();
+      Module._sim_start(restarted ? 1 : 0, mic ? 1 : 0);
+      overlay.hidden = true;
+      requestAnimationFrame(draw);
+      setInterval(save, 2000);
+    } catch (e) {
+      console.error(e);
+      say(`Couldn't start: ${e.message || e}`);
+    }
+  }
+
+  // ---- Audio ----
+
+  async function startAudio() {
+    let context;
+    try {
+      context = new AudioContext({ sampleRate: 32000, latencyHint: "interactive" });
+    } catch (e) {
+      context = new AudioContext({ latencyHint: "interactive" });
+    }
+    await context.audioWorklet.addModule("audio-worklet.js");
+    const node = new AudioWorkletNode(context, "sim-audio", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+    node.port.postMessage({
+      memory: Module.HEAPU8.buffer,
+      speaker: Module._sim_speaker_ring(),
+      mic: Module._sim_mic_ring(),
+    });
+    node.connect(context.destination);
+    await context.resume();
+
+    // Only Sistra records.
+    let mic = false;
+    if (fw === "sistra" && params.get("mic") !== "0" && navigator.mediaDevices) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        });
+        context.createMediaStreamSource(stream).connect(node);
+        mic = true;
+      } catch (e) {
+        say("No microphone, so the Record page has nothing to record.");
+      }
+    }
+    Module._sim_audio_ready(1, mic ? 1 : 0);
+    if (context.sampleRate !== 32000) {
+      say(`The browser plays at ${context.sampleRate}Hz rather than the board's 32kHz, so the sound is rougher.`);
+    }
+    return mic;
+  }
+
+  // ---- The flash and the SD card, kept in IndexedDB ----
+
+  const FS = () => Module.FS;
+  let saving = false;
+
+  function sync(populate) {
+    return new Promise((resolve, reject) =>
+      FS().syncfs(populate, (err) => (err ? reject(err) : resolve())),
+    );
+  }
+
+  function exists(path) {
+    try {
+      FS().stat(path);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyTree(from, to) {
+    if (!exists(to)) FS().mkdir(to);
+    for (const name of FS().readdir(from)) {
+      if (name === "." || name === "..") continue;
+      const a = `${from}/${name}`;
+      const b = `${to}/${name}`;
+      if (FS().isDir(FS().stat(a).mode)) {
+        copyTree(a, b);
+      } else {
+        FS().writeFile(b, FS().readFile(a));
+      }
+    }
+  }
+
+  async function loadFiles() {
+    FS().mkdir("/sim");
+    FS().mount(Module.IDBFS || FS().filesystems.IDBFS, {}, "/sim");
+    await sync(true);
+    // A new SD card has the demos, device charts and profiles on it, as the desktop's.
+    if (!exists("/sim/sd/.made")) {
+      copyTree("/seed", "/sim/sd");
+      FS().writeFile("/sim/sd/.made", "");
+      await sync(false);
+    }
+  }
+
+  async function save() {
+    if (saving) return;
+    saving = true;
+    try {
+      await sync(false);
+    } catch (e) {
+      console.warn("saving to IndexedDB failed", e);
+    }
+    saving = false;
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && started) save();
+  });
+
+  // ---- The screen ----
+
+  let framePtr = 0;
+  let shown = -1;
+
+  async function draw() {
+    if (Module._sim_restart_requested()) {
+      // Saved first, so the restart finds what the firmware wrote on its way out.
+      overlay.hidden = false;
+      overlay.textContent = "Restarting…";
+      while (saving) await new Promise((r) => setTimeout(r, 50));
+      await save();
+      sessionStorage.setItem("sim-restarted", fw);
+      location.reload();
+      return;
+    }
+    if (!framePtr) framePtr = Module._sim_alloc(W * H * 4);
+    const frame = Module._sim_frame();
+    if (frame !== shown) {
+      shown = frame;
+      const backlight = Module._sim_copy_frame(framePtr);
+      const pixels = Module.HEAPU32.subarray(framePtr >> 2, (framePtr >> 2) + W * H);
+      const data = image.data;
+      for (let i = 0, j = 0; i < pixels.length; i++, j += 4) {
+        const p = pixels[i];
+        data[j] = (p >> 16) & 0xff;
+        data[j + 1] = (p >> 8) & 0xff;
+        data[j + 2] = p & 0xff;
+        data[j + 3] = 0xff;
+      }
+      ctx.putImageData(image, 0, 0);
+      canvas.style.filter = backlight < 255 ? `brightness(${backlight / 255})` : "";
+    }
+    requestAnimationFrame(draw);
+  }
+
+  // ---- Keys: by where they are on the keyboard, not what they type ----
+
+  const KEY = { fn: 1, shift: 2, tab: 9, enter: 10, del: 8 };
+  const CODES = {
+    Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+    Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+    Space: " ", Escape: "`",
+    Backspace: KEY.del, Delete: KEY.del, Tab: KEY.tab, Enter: KEY.enter, NumpadEnter: KEY.enter,
+    ShiftLeft: KEY.shift, ShiftRight: KEY.shift,
+    // Ctrl+number and Ctrl+W belong to the browser outside a Mac, so Option/Alt is Fn too.
+    AltLeft: KEY.fn, AltRight: KEY.fn, ControlLeft: KEY.fn, ControlRight: KEY.fn,
+  };
+  const ARROWS = { ArrowUp: ";", ArrowDown: ".", ArrowLeft: ",", ArrowRight: "/" };
+  const held = new Map();  // code -> [key, arrow], to let go of on blur
+
+  function cardputerKey(code) {
+    if (ARROWS[code]) return [ARROWS[code].charCodeAt(0), true];
+    let k = CODES[code];
+    if (k === undefined && /^Key[A-Z]$/.test(code)) k = code.slice(3).toLowerCase();
+    if (k === undefined && /^Digit[0-9]$/.test(code)) k = code.slice(5);
+    if (k === undefined) return null;
+    return [typeof k === "number" ? k : k.charCodeAt(0), false];
+  }
+
+  // Fn and Shift as the firmware last heard them. They follow each event's modifier flags
+  // too, since a modifier pressed before the page had focus never sends its own keydown.
+  const mods = { [KEY.fn]: false, [KEY.shift]: false };
+
+  function setModifier(key, down) {
+    if (mods[key] === down) return;
+    mods[key] = down;
+    Module._sim_key(key, down ? 1 : 0, 0);
+  }
+
+  // When a key comes with no code, as some synthesized ones do, what it types will do.
+  const LAYOUT = "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./ ";
+  function fromKey(k) {
+    if (k && k.length === 1 && LAYOUT.includes(k.toLowerCase())) return [k.toLowerCase().charCodeAt(0), false];
+    return cardputerKey(k);  // Escape, Enter, Tab, the arrows and the like share names
+  }
+
+  function onKey(e, pressed) {
+    if (!started) {
+      if (pressed) begin();
+      e.preventDefault();
+      return;
+    }
+    if (e.metaKey) return;  // Cmd is the computer's
+    const key = held.get(e.code || e.key) || cardputerKey(e.code) || fromKey(e.key);
+    if (!key) return;
+    e.preventDefault();
+    if (e.repeat) return;  // the board's keys don't repeat
+    if (key[0] === KEY.fn || key[0] === KEY.shift) {
+      setModifier(key[0], pressed);
+      return;
+    }
+    if (pressed) {
+      setModifier(KEY.fn, e.altKey || e.ctrlKey);
+      setModifier(KEY.shift, e.shiftKey);
+      held.set(e.code || e.key, key);
+    } else {
+      held.delete(e.code || e.key);
+    }
+    Module._sim_key(key[0], pressed ? 1 : 0, key[1] ? 1 : 0);
+  }
+
+  window.addEventListener("keydown", (e) => onKey(e, true));
+  window.addEventListener("keyup", (e) => onKey(e, false));
+  // A key let go of while the page wasn't looking would stay down for ever.
+  window.addEventListener("blur", () => {
+    for (const [, key] of held) Module._sim_key(key[0], 0, key[1] ? 1 : 0);
+    held.clear();
+    setModifier(KEY.fn, false);
+    setModifier(KEY.shift, false);
+  });
+
+  // ---- Starting over ----
+
+  document.getElementById("reset").addEventListener("click", async () => {
+    if (!confirm("Erase this browser's board and SD card, and start over as a new board?")) return;
+    indexedDB.deleteDatabase("/sim");
+    location.reload();
+  });
+})();
