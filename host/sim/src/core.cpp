@@ -2,6 +2,7 @@
 // recordings and scripts.
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -139,6 +140,11 @@ void copyPixels(uint32_t* out, uint8_t& backlight) {
 }
 
 uint32_t frameCount() { return gFrame.load(); }
+
+float perceivedBacklight(uint8_t level) {
+  const float y = static_cast<float>(level) / 255.0f;
+  return y > 0.008856f ? 1.16f * std::cbrt(y) - 0.16f : 9.033f * y;
+}
 
 // ---- Keys ----
 

@@ -34,6 +34,10 @@ void putPixels(const uint32_t* rgb);  // kWidth * kHeight
 void setBacklight(uint8_t level);     // 0-255
 void copyPixels(uint32_t* out, uint8_t& backlight);
 uint32_t frameCount();  // goes up with every change
+// How bright the screen looks at a backlight level, 0-1. The backlight is an LED driven
+// by PWM, and eyes see its light by lightness, not by how long it's on: half the light
+// looks about three-quarters as bright (CIE 1976 L*).
+float perceivedBacklight(uint8_t level);
 
 // Keys from the front end to the firmware. An arrow is the Cardputer's arrow key with Fn
 // held for it. The row and column are filled in from the key.
