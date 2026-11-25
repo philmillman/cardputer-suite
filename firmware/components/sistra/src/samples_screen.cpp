@@ -214,11 +214,16 @@ bool SamplesScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     case ui::Action::Char:
       if (!key.pressed) return false;
       if (key.ch == 'q') {
-        // 32kHz, then 24kHz, then 16kHz, and round again.
-        rate_ = rate_ == 32000 ? 24000 : rate_ == 24000 ? 16000 : 32000;
+        // 32kHz, then 24kHz, then 16kHz, then 32kHz ADPCM, and round again.
+        constexpr uint16_t kAdpcm = 32000 | kAdpcmBit;
+        rate_ = rate_ == 32000   ? 24000
+                : rate_ == 24000 ? 16000
+                : rate_ == 16000 ? kAdpcm
+                                 : 32000;
         app.toast(rate_ == 32000   ? "New loads: 32kHz, best sound"
                   : rate_ == 24000 ? "New loads: 24kHz, 1/3 longer"
-                                   : "New loads: 16kHz, twice as long");
+                  : rate_ == 16000 ? "New loads: 16kHz, twice as long"
+                                   : "New loads: ADPCM, 4x long, some hiss");
         return true;
       }
       if (key.ch == ' ') {
@@ -275,7 +280,10 @@ void SamplesScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App&) {
   char where[kPathLength + 12];
   std::snprintf(where, sizeof(where), "%s%s%s", kSamplesFolder + 1, folder_[0] ? "/" : "",
                 folder_);
-  const char* rateText = rate_ == 32000 ? "32k" : rate_ == 24000 ? "24k" : "16k";
+  const char* rateText = poolAdpcm(rate_)  ? "ADP"
+                         : rate_ == 32000 ? "32k"
+                         : rate_ == 24000 ? "24k"
+                                          : "16k";
   const int pillW = ui::Canvas::textWidth(rateText, ui::Font::Small) + 6;
   canvas.fillRect(x + w - pillW, body.y + 1, pillW, 9, rate_ == kSampleRate ? ui::kPanelHi : ui::kInfoDim);
   canvas.text({x + w - pillW, body.y + 1, pillW, 9}, rateText,

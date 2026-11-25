@@ -893,7 +893,8 @@ def sistra():
             "the card in a card reader. It takes WAV, AIFF, FLAC, MP3, OGG and M4A, and writes "
             "16-bit mono at 32kHz, 24kHz or 16kHz, what the pool holds, resampled better than "
             "the board can. Set the Samples page to the same rate with <k>q</k>, and they load "
-            "as they are. It can trim silence, normalise, and cut anything over 60 seconds.")]
+            "as they are (or, at 32kHz, coded as ADPCM). It can trim silence, normalise, and "
+            "cut anything over 60 seconds.")]
     s += [P("The same page has a demo project: a beat made from public domain recordings, with "
             "kantele phrases and NASA's recording of Saturn under it. It puts the samples in "
             "<m>samples/demo</m> and the project in <m>sistra/projects</m>; on Project, "
@@ -1059,7 +1060,7 @@ def sistra():
         ["<k>Enter</k>", "Open a folder, or load and play a sample"],
         ["<k>Shift+Enter</k>", "Put the sample on the selected track"],
         ["<k>`</k>", "Up a folder"],
-        ["<k>q</k>", "New loads at 32kHz, 24kHz or 16kHz, for more sound in the pool"],
+        ["<k>q</k>", "New loads at 32kHz, 24kHz, 16kHz or ADPCM, for more sound in the pool"],
         ["<k>r</k>", "Read the folder again"],
     ], [80, W - 80])
     s += h2("The pool")
@@ -1068,8 +1069,11 @@ def sistra():
     s += [P("Samples play from the board's own flash, not the SD card, so all sixteen tracks "
             "can play at once without a hiccup. The pool holds about 109 seconds at 32kHz, the "
             "best sound; 145 at 24kHz, which keeps everything up to 12kHz; or 218 at 16kHz, up "
-            "to 8kHz, which dulls cymbals and hi-hats. A sample can be up to a minute "
-            "long. The bar along the bottom shows how full it is.")]
+            "to 8kHz, which dulls cymbals and hi-hats. <b>ADPCM</b> (<m>ADP</m> on the page) "
+            "keeps 32kHz in a quarter of the room, for about 420 seconds, but adds a hiss you "
+            "can hear on hi-hats and quiet tails: good for long pads, textures and loops. A "
+            "sample can be up to a minute long. The bar along the bottom shows how full it is, "
+            "counted in seconds at 32kHz.")]
     s += [P("Loading takes about a second per second of sound, and <b>the board goes quiet while "
             "it loads</b>: writing flash stops everything else for a moment. The pattern waits "
             "and carries on where it was.")]
@@ -1222,6 +1226,6 @@ def sistra():
         ["Samples and Record", ""],
         ["<k>Enter</k>", "Load and play, or record and stop"],
         ["<k>Shift+Enter</k>", "Onto the selected track"],
-        ["<k>q</k>", "32kHz, 24kHz or 16kHz"],
+        ["<k>q</k>", "32kHz, 24kHz, 16kHz or ADPCM"],
     ], [80, W - 80])
     return s

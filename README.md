@@ -187,6 +187,7 @@ the sequencers, the card writer and the sampler. Needs clang++ and Python 3. Run
 | `make ui` | Every screen of all three, as PNGs in `host/out/ui/`, drawn by the same code as the board, with each splash a frame every 50ms |
 | `make render` | WAVs of Bay Mud's synth and sequencer and Sistra playing a made-up kit, in `host/out/`; `tools/analyze_wav.py` scans them for clicks and dropouts |
 | `make bench` | What the synth and the sampler cost, compared |
+| `make adpcm` | Sistra's demo from 16-bit and from ADPCM samples, in `host/out/`, to hear what ADPCM costs |
 | `make sting` | Bay Mud's start-up sound, to `host/out/sting.wav` |
 | `make manual` | All three manuals, as PDFs in `docs/` and as web pages for the flasher |
 

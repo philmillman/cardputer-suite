@@ -87,14 +87,31 @@ TEST(sistra_samples_half_rate_is_a_separate_load) {
   CHECK_EQ(rig->fake.pool().count(), 2);
 }
 
-TEST(sistra_samples_q_goes_from_32k_to_24k_to_16k_and_round) {
+TEST(sistra_samples_q_goes_from_32k_to_24k_to_16k_to_adpcm_and_round) {
   auto rig = std::make_unique<SamplesRig>();
   rig->keys("enter enter q enter");
   CHECK_EQ(rig->fake.lastPreview.rate, 24000);
-  rig->keys("q q enter");
+  rig->keys("q q q enter");
   CHECK_EQ(rig->fake.lastPreview.rate, 32000);
   // 32kHz was already loaded, so only 24kHz was a new copy.
   CHECK_EQ(rig->fake.imports, 2);
+}
+
+TEST(sistra_samples_adpcm_is_a_separate_load_that_plays) {
+  auto rig = std::make_unique<SamplesRig>();
+  rig->keys("enter enter q q q");
+  CHECK_EQ(rig->samples.rate(), 32000 | sistra::kAdpcmBit);
+  static ui::Canvas canvas;
+  rig->app.draw(canvas);  // the toast and the ADP pill fit
+  rig->keys("enter");
+  CHECK_EQ(rig->fake.imports, 2);
+  CHECK_EQ(rig->fake.pool().count(), 2);
+  // It plays from its blocks, at 32kHz.
+  CHECK(rig->fake.lastPreview.blocks != nullptr);
+  CHECK(rig->fake.lastPreview.data == nullptr);
+  CHECK_EQ(rig->fake.lastPreview.rate, 32000);
+  CHECK(ui::Canvas::textWidth("New loads: ADPCM, 4x long, some hiss", ui::Font::Small) + 16 <=
+        240);
 }
 
 TEST(sistra_samples_shift_enter_assigns_to_the_track) {
