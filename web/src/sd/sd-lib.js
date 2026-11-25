@@ -140,20 +140,31 @@ export const SAMPLES = {
   recordings: "rec",       // kRecordingsFolder: the board's own, never written here
   pathLength: 63,          // kPathLength (64) with its terminator
   maxSeconds: 60,          // kMaxSampleSeconds
-  rates: [32000, 24000, 16000],  // kPoolRates: what the Samples page loads at
+  rates: [32000, 24000, 16000],  // kPoolRates' rates in Hz: what the Samples page loads at
+  // The Samples page's ADP keeps a 32kHz sample as IMA ADPCM, in 256-frame blocks of 132
+  // bytes (sistra/adpcm.h). The card's file is the same 16-bit WAV; the board codes it.
+  adpcmBlockFrames: 256,
+  adpcmBlockBytes: 132,
   poolBytes: 0x6b0000,     // the samples partition, partitions_sistra.csv
   poolReserved: 32 * 1024, // the two directories at its start
   sector: 4096,            // each sample starts on a sector
 };
 
-// About how many seconds of sound the pool holds at `rate`.
-export function poolSeconds(rate) {
-  return (SAMPLES.poolBytes - SAMPLES.poolReserved) / (rate * 2);
+// The bytes `frames` frames take in the pool, 16-bit or, with `adpcm`, as ADPCM blocks.
+function sampleBytes(frames, adpcm = false) {
+  return adpcm
+    ? Math.ceil(frames / SAMPLES.adpcmBlockFrames) * SAMPLES.adpcmBlockBytes
+    : frames * 2;
+}
+
+// About how many seconds of sound the pool holds at `rate`, kept as ADPCM with `adpcm`.
+export function poolSeconds(rate, adpcm = false) {
+  return (SAMPLES.poolBytes - SAMPLES.poolReserved) / sampleBytes(rate, adpcm);
 }
 
 // How much of the pool a sample of `frames` frames takes: whole 4KB sectors.
-export function poolBytesFor(frames) {
-  return Math.ceil((frames * 2) / SAMPLES.sector) * SAMPLES.sector;
+export function poolBytesFor(frames, adpcm = false) {
+  return Math.ceil(sampleBytes(frames, adpcm) / SAMPLES.sector) * SAMPLES.sector;
 }
 
 // A folder under /samples from what someone typed: each part ASCII-safe, no "." or "..",

@@ -180,6 +180,9 @@ test("the pool holds about 109 seconds at 32kHz, 145 at 24kHz and 218 at 16kHz",
   assert.equal(poolBytesFor(1), 4096);
   assert.equal(poolBytesFor(2048), 4096);
   assert.equal(poolBytesFor(2049), 8192);
+  // ADPCM: 132 bytes per 256 frames, so about four times as long.
+  assert.equal(Math.round(poolSeconds(32000, true)), 423);
+  assert.equal(poolBytesFor(32000, true), 20480);  // 16500 bytes, in whole 4KB sectors
 });
 
 // ---- Workshop

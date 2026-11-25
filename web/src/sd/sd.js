@@ -476,8 +476,14 @@ const kMaxFiles = 2000;  // in one drop, so a dropped home folder doesn't hang t
 const kMaxDepth = 8;
 const samplesBar = progress("samples-progress");
 
+// The rate to write at, in Hz. "adpcm" writes 32kHz, for the board to keep as ADPCM.
 function sampleRate() {
-  return Number(document.querySelector('input[name="rate"]:checked').value);
+  const value = document.querySelector('input[name="rate"]:checked').value;
+  return value === "adpcm" ? 32000 : Number(value);
+}
+
+function keptAsAdpcm() {
+  return document.querySelector('input[name="rate"]:checked').value === "adpcm";
 }
 
 async function countWavs(dir, depth = 0) {
@@ -564,16 +570,20 @@ function samplesNames() {
 
 function samplesTotal() {
   const rate = sampleRate();
+  const adpcm = keptAsAdpcm();
   const done = samples.queue.filter((q) => q.state === "copied" && q.rate === rate);
   if (!done.length) { $("samples-total").hidden = true; return; }
-  const bytes = done.reduce((sum, q) => sum + poolBytesFor(q.frames), 0);
+  const bytes = done.reduce((sum, q) => sum + poolBytesFor(q.frames, adpcm), 0);
   const secs = done.reduce((sum, q) => sum + q.frames / rate, 0);
-  const share = Math.round((100 * bytes) / (poolSeconds(rate) * rate * 2));
+  const capacity = SAMPLES.poolBytes - SAMPLES.poolReserved;
+  const share = Math.round((100 * bytes) / capacity);
+  const kept = adpcm ? "ADPCM" : `${rate / 1000}kHz`;
+  const key = adpcm ? "ADP" : `${rate / 1000}k`;
   $("samples-total").hidden = false;
   $("samples-total").textContent =
-    `${done.length === 1 ? "This one comes" : `These ${done.length} come`} to ${seconds(secs)}, ${share}% of the pool at ${rate / 1000}kHz ` +
-    `(about ${Math.round(poolSeconds(rate))}s). The pool only holds the samples a project uses, ` +
-    `so the card can have far more. Load them with the Samples page at ${rate / 1000}k (q).`;
+    `${done.length === 1 ? "This one comes" : `These ${done.length} come`} to ${seconds(secs)}, ${share}% of the pool as ${kept} ` +
+    `(about ${Math.round(poolSeconds(rate, adpcm))}s). The pool only holds the samples a project uses, ` +
+    `so the card can have far more. Load them with the Samples page at ${key} (q).`;
 }
 
 // Decodes one file, resampled by the browser to `rate`, and mixed to mono by averaging
