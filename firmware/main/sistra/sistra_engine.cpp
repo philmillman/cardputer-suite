@@ -282,6 +282,7 @@ void runRecord(const Job& job) {
   status.result = ok ? sistra::ImportResult::Ok : sistra::ImportResult::FlashError;
   status.done = ok ? static_cast<int>(written) : 0;
   std::snprintf(status.label, sizeof(status.label), "%s", job.path);
+  std::snprintf(status.path, sizeof(status.path), "%s", job.path);
   setJob(status);
   ESP_LOGI(kTag, "recorded %s: %lu frames%s", job.path, static_cast<unsigned long>(written),
            gCapture.overflowed() ? ", some lost" : "");
@@ -371,6 +372,7 @@ void runCrop(const Job& job) {
   status.poolIndex = added;
   status.progress = 1.0f;
   std::snprintf(status.label, sizeof(status.label), "%s", path);
+  std::snprintf(status.path, sizeof(status.path), "%s", path);
   setJob(status);
   ESP_LOGI(kTag, "cropped %s to %s: %s", job.path, path, sistra::importResultText(result));
 }

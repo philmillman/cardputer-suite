@@ -154,7 +154,7 @@ void RecordScreen::tick(uint32_t nowMs, ui::App& app) {
     recordingJob_ = false;
     b.clearJob();
     if (job.result == ImportResult::Ok && job.done > 0) {
-      std::snprintf(last_, sizeof(last_), "%s", job.label);
+      std::snprintf(last_, sizeof(last_), "%s", job.path);
       lastFrames_ = static_cast<uint32_t>(job.done);
       char text[48];
       formatTime(lastFrames_, text, sizeof(text));

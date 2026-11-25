@@ -34,7 +34,10 @@ struct JobStatus {
   int poolIndex = -1;  // for a single import, where it went
   int done = 0;        // samples finished, for a batch
   int total = 0;
-  char label[40] = "";  // what it's working on
+  char label[40] = "";  // what it's working on, for the screens
+  // The new file a crop or recording made, under kSamplesFolder. Not the label, which can
+  // be too short for it.
+  char path[kPathLength] = "";
 };
 
 // What the Sistra screens need from the board. The firmware implements it; the desktop
@@ -59,7 +62,7 @@ class Backend {
   virtual bool startLoadSlots(const SampleSlot* slots, int count) = 0;
   // Writes frames `from` to `to` of `path`'s copy in the pool, at `rate`, to a new WAV
   // beside it (see cropPath), and loads that into the pool, leaving `keep` alone. When
-  // it's done, job().label is the new file's path.
+  // it's done, job().path is the new file's path.
   virtual bool startCrop(const char* path, uint16_t rate, uint32_t from, uint32_t to,
                          const uint32_t* keep, int keepCount) = 0;
   virtual JobStatus job() const = 0;
@@ -86,7 +89,7 @@ class Backend {
 
   // Recording, to the next free kRecordingsFolder/rec-NNN.wav. It's a job on the worker:
   // while it runs, job().progress is how full the 60 seconds are, and when it's done,
-  // job().label is the new file's path under kSamplesFolder.
+  // job().path is the new file's path under kSamplesFolder.
   virtual bool hasMic() const = 0;
   virtual bool startRecording(RecordSource source, float threshold) = 0;
   virtual void stopRecording() = 0;
