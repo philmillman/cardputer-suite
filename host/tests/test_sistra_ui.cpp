@@ -25,7 +25,7 @@ struct Target : sistra::SampleTarget {
 };
 
 struct SamplesRig {
-  SamplesRig() : samples(fake), app(system, {sistra::kBadge, false, true}) {
+  SamplesRig() : samples(fake), app(system, {sistra::kBadge, false, true, ui::Manual::Sistra}) {
     fillCard(fake);
     samples.setTarget(&target);
     app.addPage(&samples);

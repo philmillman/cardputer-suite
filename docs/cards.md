@@ -153,7 +153,8 @@ Keys are the Bay Mud app's: `;` and `.` move up and down, Enter opens, `` ` `` o
 back, Tab changes page. Fn+b, or Flash mode on the System page, restarts the Cardputer
 into its own flasher. With Bay Mud on the board too, Fn+`` ` ``, or Back to Bay Mud on the
 System page, restarts into it after a confirm
-([Two firmwares on one board](#two-firmwares-on-one-board)).
+([Two firmwares on one board](#two-firmwares-on-one-board)). Fn+h shows a QR code that
+opens this firmware's manual.
 
 ## Start-up screen
 

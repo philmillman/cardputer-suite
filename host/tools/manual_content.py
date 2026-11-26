@@ -145,6 +145,7 @@ def bay_mud():
         ["<k>Fn+`</k>", "Mode menu, with Workshop Cardputer when it's on the board"],
         ["<k>Fn+x</k>", "Panic: all notes off, on any screen"],
         ["<k>Fn+b</k>", "Restart into the flasher, after a confirm"],
+        ["<k>Fn+h</k>", "A QR code that opens this manual on your phone"],
     ], [70, W - 70])
     s += [P("Questions start on <b>No</b>, so a stray <k>Enter</k> does nothing. Left and right "
             "switch to Yes, or press <k>y</k>. Short messages, like the panic note, pop up at the "
@@ -516,6 +517,7 @@ port = midi        # midi: USB and DIN; synth: the Cardputer's own
         ["<k>Fn+`</k>", "Mode menu"],
         ["<k>Fn+x</k>", "Panic"],
         ["<k>Fn+b</k>", "Restart into the flasher"],
+        ["<k>Fn+h</k>", "This manual's QR code"],
         ["<k>`</k> at power-on", "Start as a USB device, with the mode menu open"],
     ], [80, W - 80])
     s += table([
@@ -598,6 +600,7 @@ def workshop():
         ["<k>Tab</k>, <k>Shift+Tab</k>", "Next or previous page"],
         ["<k>Fn+`</k>", "Restart into Bay Mud, when it's on the board"],
         ["<k>Fn+b</k>", "Restart into the flasher, after a confirm"],
+        ["<k>Fn+h</k>", "A QR code that opens this manual on your phone"],
     ], [70, W - 70])
     s += [P("Questions start on <b>No</b>, so a stray <k>Enter</k> does nothing. Left and right "
             "switch to Yes.")]
@@ -818,6 +821,7 @@ def workshop():
         ["<k>`</k> or <k>Del</k>", "Back"],
         ["<k>Fn+`</k>", "Bay Mud, when it's on the board"],
         ["<k>Fn+b</k>", "Restart into the flasher"],
+        ["<k>Fn+h</k>", "This manual's QR code"],
         ["<k>`</k> at power-on", "Straight to Bay Mud"],
     ], [80, W - 80])
     s += table([
@@ -883,6 +887,7 @@ def sistra():
         ["<k>[  ]</k>", "Previous or next track, on Steps and Sound"],
         ["<k>Fn+x</k>", "Stop every sound"],
         ["<k>Fn+b</k>", "Restart into the flasher, after a confirm"],
+        ["<k>Fn+h</k>", "A QR code that opens this manual on your phone"],
     ], [80, W - 80])
     s += h2("Getting sounds in")
     s += [P("Copy WAV files into a folder called <m>samples</m> on the SD card, in folders as you "
@@ -1208,6 +1213,7 @@ def sistra():
         ["<k>`</k>", "Back"],
         ["<k>Fn+x</k>", "Stop every sound"],
         ["<k>Fn+b</k>", "Flasher"],
+        ["<k>Fn+h</k>", "This manual's QR code"],
     ], [80, W - 80])
     s += table([
         ["Patterns", ""],

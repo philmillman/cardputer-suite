@@ -37,6 +37,7 @@ last. On a board with only Bay Mud, the row isn't there.
 | Fn+`` ` `` | Mode menu, including Workshop Cardputer when it's on the board |
 | Fn+x | Panic: silence everything, on any screen |
 | Fn+b | Restart into the flasher, after a confirm |
+| Fn+h | A QR code that opens this firmware's manual; Enter or Back closes it |
 
 Dialogs start on **No**, so a stray Enter does nothing. Left and right switch to Yes, or
 press `y`.

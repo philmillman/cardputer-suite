@@ -108,6 +108,22 @@ class TextEntryDialog : public Screen {
   int id_ = 0;
 };
 
+// Which firmware's manual Fn+h points to.
+enum class Manual : uint8_t { BayMud, Workshop, Sistra };
+
+// A QR code that opens the firmware's manual on the site, with its address beside it for
+// typing in. Enter or Back closes it.
+class ManualScreen : public Screen {
+ public:
+  explicit ManualScreen(Manual manual) : manual_(manual) {}
+  const char* title() const override { return "Manual"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+
+ private:
+  Manual manual_;
+};
+
 // Restarts into the other firmware on the board, or says why it can't.
 void switchFirmware(App& app);
 

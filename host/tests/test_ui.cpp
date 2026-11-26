@@ -4,6 +4,7 @@
 
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
+#include "../../firmware/components/ui/src/manual_qr.h"
 #include "synth/sting.h"
 #include "test.h"
 #include "ui/app.h"
@@ -74,6 +75,8 @@ TEST(ui_keys_pages_and_globals) {
   CHECK(press('x', true).action == Action::Panic);
   CHECK(press('`', true).action == Action::ModeMenu);
   CHECK(press('b', true).action == Action::Flasher);
+  CHECK(press('h', true).action == Action::Manual);
+  CHECK(press('h', true, false, true).action == Action::Manual);
   CHECK(press('`').action == Action::Back);
   CHECK(press(kKeyDelete).action == Action::Back);
   CHECK(press(kKeyEnter).action == Action::Enter);
@@ -534,6 +537,64 @@ TEST(ui_app_back_pops_pushed_screen) {
   r.keys("back");
   CHECK_EQ(r.app.stackDepth(), 0);
   CHECK_EQ(r.app.page(), 1);
+}
+
+TEST(ui_app_fn_h_shows_manual) {
+  Rig r;
+  r.keys("fn+h");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(std::strcmp(r.app.top()->title(), "Manual") == 0);
+  r.keys("fn+h");  // once is enough
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 0);
+  r.keys("fn+h back");
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(ui_manual_draws_its_qr_code) {
+  // Each firmware's code, module for module, with light around it.
+  const struct {
+    Manual manual;
+    const uint8_t* qr;
+  } cases[] = {{Manual::BayMud, manual_qr::kBayMud},
+               {Manual::Workshop, manual_qr::kWorkshop},
+               {Manual::Sistra, manual_qr::kSistra}};
+  for (const auto& c : cases) {
+    FakeSystem system;
+    AppOptions options;
+    options.manual = c.manual;
+    App app{system, options};
+    PlaceholderScreen page{"Page", "Page", ""};
+    app.addPage(&page);
+    app.tick(1000);
+    for (const RawKey& k : parseKeys("fn+h")) app.handleKey(k);
+    Canvas canvas;
+    app.draw(canvas);
+    // Find the code's top-left module: the first dark pixel inside the white box.
+    int x0 = -1, y0 = -1;
+    for (int y = kBodyTop; y < Canvas::kHeight && x0 < 0; ++y) {
+      for (int x = 1; x < Canvas::kWidth / 2; ++x) {
+        if (canvas.at(x, y) == kBlack && canvas.at(x - 1, y) == kWhite) {
+          x0 = x;
+          y0 = y;
+          break;
+        }
+      }
+    }
+    CHECK(x0 > 0);
+    const int scale = 3;
+    CHECK(canvas.at(x0 - 2 * scale, y0 - 2 * scale) == kWhite);
+    int wrong = 0;
+    for (int r = 0; r < manual_qr::kSize; ++r) {
+      for (int col = 0; col < manual_qr::kSize; ++col) {
+        const bool dark = c.qr[r * manual_qr::kRowBytes + col / 8] & (0x80 >> (col % 8));
+        const uint8_t px = canvas.at(x0 + col * scale + 1, y0 + r * scale + 1);
+        if (px != (dark ? kBlack : kWhite)) ++wrong;
+      }
+    }
+    CHECK_EQ(wrong, 0);
+  }
 }
 
 // ---- System page ----

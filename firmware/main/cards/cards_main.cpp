@@ -40,7 +40,7 @@ ui::Canvas gCanvas;
 uint16_t gPalette[256];
 wscards::Settings gSettings;
 wscards::CardsSystem gSystem(gSettings, gDisplay);
-ui::App gApp(gSystem, {cards::kBadge, false, false});
+ui::App gApp(gSystem, {cards::kBadge, false, false, ui::Manual::Workshop});
 cards::WorkshopSplash gSplash;
 
 wscards::Worker gWorker;

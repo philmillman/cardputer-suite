@@ -25,7 +25,7 @@ namespace {
 struct Rig {
   FakeCards cards;
   FakeSystem system;
-  ui::App app{system, {kBadge, false, false}};
+  ui::App app{system, {kBadge, false, false, ui::Manual::Workshop}};
   WriteScreen write{cards};
   CardScreen card{cards, write};
   CardsScreen catalogue{cards, card};
@@ -1877,7 +1877,7 @@ struct TextOwner : ui::Screen {
 
 struct TextRig {
   FakeSystem system;
-  ui::App app{system, {kBadge, false, false}};
+  ui::App app{system, {kBadge, false, false, ui::Manual::Workshop}};
   TextOwner owner;
   ui::Canvas canvas;
   uint32_t now = 1000;
@@ -1909,7 +1909,7 @@ struct NetRig {
   FakeCards cards;
   FakeNet net;
   FakeSystem system;
-  ui::App app{system, {kBadge, false, false}};
+  ui::App app{system, {kBadge, false, false, ui::Manual::Workshop}};
   WriteScreen write{cards};
   CardScreen card{cards, write};
   CardsScreen catalogue{cards, card};

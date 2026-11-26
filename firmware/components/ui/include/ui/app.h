@@ -18,10 +18,13 @@ struct AppOptions {
   bool modes = true;
   // Fn+x sends all notes off.
   bool panic = true;
+  // Fn+h shows a QR code for this manual.
+  Manual manual = Manual::BayMud;
 };
 
 // Holds a mode's pages and the screens pushed on top of them, routes keys, and draws
-// the header. Tab and Fn+1-9 move between pages; Back leaves a pushed screen.
+// the header. Tab and Fn+1-9 move between pages; Back leaves a pushed screen. Fn+h shows
+// the manual's QR code.
 class App {
  public:
   static constexpr int kMaxPages = 9;
@@ -94,6 +97,7 @@ class App {
   TextEntryDialog textEntry_;
   Screen* shown_ = nullptr;
   ModeMenuScreen modeMenu_;
+  ManualScreen manual_;
   Self self_;
 
   char toast_[40] = "";

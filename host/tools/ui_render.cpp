@@ -409,6 +409,7 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_scope_off", "down down down down fn+3", rig);
   addLfo("lfo_clock", "fn+4", rig);
   add("system", Mode::GuitarSynth, "fn+7");
+  add("manual", Mode::GuitarSynth, "fn+h");
   add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
   // Scrolled down to the Battery row, charging and low.
   add("system_battery_charging", Mode::GuitarSynth,
@@ -628,6 +629,7 @@ std::vector<CardsScenario> cardsScenarios() {
   };
   const char* kLong = "w w enter";  // Wobbling Moon, the long one
   add("cards_list", "", catalogue);
+  add("cards_manual", "fn+h", catalogue);
   add("cards_list_scrolled", "down down down down down down down down down down down down "
                               "down down",
       catalogue);
@@ -857,7 +859,7 @@ int renderCards(const std::string& outDir, int scale) {
     }
     if (scenario.netSetUp) scenario.netSetUp(pages.net);
     syncCardsSystem(pages.model, system);
-    ui::App app(system, {cards::kBadge, false, false});
+    ui::App app(system, {cards::kBadge, false, false, ui::Manual::Workshop});
     app.addPage(&pages.catalogue);
     app.addPage(&pages.files);
     app.addPage(&pages.computer);

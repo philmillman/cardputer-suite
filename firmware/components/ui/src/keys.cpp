@@ -44,6 +44,10 @@ KeyAction mapKey(const RawKey& key, bool playView) {
       out.action = Action::Flasher;
       return out;
     }
+    if (key.key == 'h') {
+      out.action = Action::Manual;
+      return out;
+    }
     if (key.key >= '1' && key.key <= '9') {
       out.action = Action::Page;
       out.page = key.key - '1';

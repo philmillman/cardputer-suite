@@ -14,7 +14,7 @@ constexpr uint32_t kStatusIntervalMs = 100;
 }  // namespace
 
 App::App(SystemModel& system, const AppOptions& options)
-    : system_(system), options_(options) {}
+    : system_(system), options_(options), manual_(options.manual) {}
 
 void App::addPage(Screen* page) {
   if (pageCount_ < kMaxPages) pages_[pageCount_++] = page;
@@ -122,6 +122,9 @@ void App::handleKeyInner(const RawKey& raw) {
       return;
     case Action::Flasher:
       confirm("Restart into the flasher?", &self_, kConfirmFlasher);
+      return;
+    case Action::Manual:
+      if (top() != &manual_) push(&manual_);
       return;
     case Action::Page:
       setPage(key.page);

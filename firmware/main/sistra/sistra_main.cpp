@@ -43,7 +43,7 @@ ui::Canvas gCanvas;
 uint16_t gPalette[256];
 sistra_fw::Settings gSettings;
 sistra_fw::SistraSystem gSystem(gSettings, gDisplay);
-ui::App gApp(gSystem, {sistra::kBadge, false, true});
+ui::App gApp(gSystem, {sistra::kBadge, false, true, ui::Manual::Sistra});
 sistra::SistraSplash gSplash;
 
 sistra::Studio gStudio(sistra_fw::backend());

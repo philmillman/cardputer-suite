@@ -50,7 +50,7 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
   int failures = 0;
   for (const SplashShot& shot : kShots) {
     FakeSystem system;
-    ui::App app(system, {sistra::kBadge, false, true});
+    ui::App app(system, {sistra::kBadge, false, true, ui::Manual::Sistra});
     sistra::SistraSplash splash;
     splash.setStatus("Portative Sampler");
     splash.setStart(1000);
@@ -65,7 +65,7 @@ inline int renderSplashes(const std::string& outDir, const Save& save) {
   mkdir((outDir + "/sistra_splash_anim").c_str(), 0755);
   for (uint32_t ms = 0; ms <= 1600; ms += 50) {
     FakeSystem system;
-    ui::App app(system, {sistra::kBadge, false, true});
+    ui::App app(system, {sistra::kBadge, false, true, ui::Manual::Sistra});
     sistra::SistraSplash splash;
     splash.setStatus("Portative Sampler");
     splash.setStart(1000);
@@ -95,7 +95,7 @@ struct Rig {
         mixer(studio),
         project(studio),
         systemPage(&pool),
-        app(system, {sistra::kBadge, false, true}) {
+        app(system, {sistra::kBadge, false, true, ui::Manual::Sistra}) {
     system.s.freeHeap = 118 * 1024;
     system.s.minFreeHeap = 96 * 1024;
     system.s.cpuPeak = 38;
@@ -157,6 +157,7 @@ struct PageShot {
 inline int renderPages(const std::string& outDir, const Save& save) {
   const std::vector<PageShot> shots = {
       {"sistra_system", "fn+8", nullptr, false},
+      {"sistra_manual", "fn+h", nullptr, false},
       {"sistra_system_pool", "fn+8 down down down down", nullptr, false},
       {"sistra_samples_root", "fn+4", nullptr, false},
       {"sistra_samples_drums", "fn+4 enter enter down down down enter down", nullptr, false},

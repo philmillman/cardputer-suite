@@ -38,6 +38,7 @@ enum class Action : uint8_t {
   Panic,
   ModeMenu,
   Flasher,
+  Manual,    // a QR code that opens the firmware's manual
 };
 
 struct KeyAction {
