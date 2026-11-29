@@ -511,6 +511,21 @@ function wireAudio() {
 
   // The computer's keyboard, when it isn't typing into something.
   const typing = (e) => e.target.closest("input[type=text], select, textarea") || e.metaKey || e.ctrlKey || e.altKey;
+  // A menu keeps the keyboard after it's used, and keys typed into a menu pick from it, so
+  // after choosing a preset with the mouse the keys played nothing. A menu picked with the
+  // mouse lets go once it's changed; one worked from the keyboard keeps it.
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target instanceof HTMLSelectElement) e.target.dataset.byPointer = "1";
+  });
+  document.addEventListener("change", (e) => {
+    const menu = e.target;
+    if (!(menu instanceof HTMLSelectElement) || !menu.dataset.byPointer) return;
+    delete menu.dataset.byPointer;
+    menu.blur();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLSelectElement) delete e.target.dataset.byPointer;
+  }, true);
   window.addEventListener("keydown", (e) => {
     if (e.repeat || typing(e)) return;
     if (e.key === "z") return setOctave(audio.octave - 1);
