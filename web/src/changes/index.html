@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardputer Changes</title>
+  <meta name="description" content="What's new in Bay Mud, Workshop Cardputer and Sistra Cardputer, build by build.">
+  <link rel="stylesheet" href="../site.css">
+</head>
+<body>
+  <nav class="bar" aria-label="Site">
+    <a class="home" href="../">Flasher</a>
+    <a class="tool" href="../sd/">SD tools</a>
+    <a class="tool" href="../presets/">Presets</a>
+    <a class="tool" href="../sim/">Simulator</a>
+    <a class="tool" href="./" aria-current="page">Changes</a>
+    <span class="books"><span class="label">Manuals</span><a href="../manual/bay-mud/">Bay Mud</a><a href="../manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="../manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
+  </nav>
+
+  <main>
+    <header class="cover">
+      <h1><span class="name">Cardputer</span> Changes</h1>
+      <p class="tagline">Firmware for the M5Stack Cardputer-ADV</p>
+      <p class="lede">What each build added, newest first. The <a href="../">flasher</a>
+        always puts the newest on the board.</p>
+    </header>
+
+    <section class="step" id="modulation">
+      <div class="chapter-head"><span class="pill">3</span><h2>Modulation</h2></div>
+      <p class="dim">29 November 2026 &middot; Bay Mud and Sistra Cardputer</p>
+      <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it, to
+        move a sound. And both synths get LFOs of their own.</p>
+
+      <h3>Motion</h3>
+      <ul class="steps">
+        <li>Tilt left and right, tilt towards and away from you, and shakes are read 100 times a
+          second. Tilt goes all the way at 40 degrees from level.</li>
+        <li>The System page shows the tilt. <kbd>Enter</kbd> on its Motion row takes the way
+          you're holding the board as level, and it's remembered.</li>
+        <li>In the <a href="../sim/">simulator</a>, drag on the screen to tilt, or tilt your
+          phone. There's a Shake button too.</li>
+      </ul>
+
+      <h3>Bay Mud</h3>
+      <ul class="steps">
+        <li><strong>Two LFOs and four routes in every preset.</strong> A route takes an LFO,
+          tilt, a shake, velocity, the key, the mod wheel or channel pressure, and moves pitch,
+          the filter, resonance, level, FM index, detune, the sub octave, vibrato, LFO 1's speed,
+          or the delay and reverb mixes.</li>
+        <li>An LFO can run free, so every note moves together, start again with each note, or
+          start again when you shake the board.</li>
+        <li>A new <strong>Mod</strong> page in Guitar Synth edits it all, with the tilt and shake
+          shown live. System is now <kbd>Fn+8</kbd>.</li>
+        <li>The <a href="../presets/">preset editor</a> has a Modulation section, with a tilt pad
+          and a Shake button to try it in the browser.</li>
+        <li><strong>LFO mode:</strong> a slot can follow tilt or shakes and send them as a CC to
+          your gear, playing or stopped. Envelopes can fire on each shake.</li>
+        <li><strong>Sequencer:</strong> the Track page's new Modulators row edits each track's
+          four CC modulators on the board. A track playing a user preset takes its modulation
+          along.</li>
+        <li>Presets and projects from before still load and sound the same.</li>
+      </ul>
+
+      <h3>Sistra Cardputer</h3>
+      <ul class="steps">
+        <li><strong>An LFO on every sound,</strong> to pitch, cutoff, level or where each hit
+          starts, at 1/16 to 8 bars with the tempo, or 0.1 to 16Hz.</li>
+        <li>A <strong>filter envelope</strong> for plucks and kicks, and <strong>velocity to
+          cutoff</strong>.</li>
+        <li><strong>Tilt</strong> moves any of the same things, on each axis.</li>
+        <li>Steps can lock the LFO's depth and the filter envelope.</li>
+        <li><strong>Shake to stutter:</strong> on the Project page, pick a track for a shake to
+          play, 1 to 8 times a sixteenth apart.</li>
+        <li>Projects from before still load and play the same.</li>
+      </ul>
+      <p class="hint">Not yet tried on a board: which way the sensor's axes point, and the
+        memory and CPU it all takes there.</p>
+    </section>
+
+    <section class="step" id="presets">
+      <div class="chapter-head"><span class="pill">2</span><h2>Presets</h2></div>
+      <p class="dim">29 November 2026 &middot; Bay Mud</p>
+      <p>Bay Mud's sounds become whole presets you can design, share and back up.</p>
+      <ul class="steps">
+        <li><strong>A <a href="../presets/">preset editor</a> on this site</strong> changes every
+          setting of a sound, one for all six strings or one per string, and plays it with the
+          board's own synth in the browser, from the mouse, the keyboard or MIDI.</li>
+        <li><strong>Presets on the SD card,</strong> in <span class="m">/baymud/presets</span>
+          as text files. The Sound page imports them as user presets and exports the sound as
+          you hear it, macros and all. Chrome and Edge can open the card from the editor.</li>
+        <li><strong>User presets keep the whole sound,</strong> not only a factory preset and
+          its macros, so one can come from anywhere.</li>
+        <li><strong>Sequencer tracks can play user presets,</strong> and Synth FX can use a
+          user preset's effects. The project keeps a copy, so it sounds the same on another
+          board.</li>
+        <li>Saved user presets and projects from before still load.</li>
+      </ul>
+    </section>
+
+    <section class="step" id="first">
+      <div class="chapter-head"><span class="pill">1</span><h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026 &middot; all three firmwares</p>
+      <p>Everything before presets, as the three firmwares first came together.</p>
+
+      <h3>Bay Mud</h3>
+      <ul class="steps">
+        <li><strong>Guitar Synth:</strong> a six-voice synth for a Fishman TriplePlay, one
+          voice per string, with 16 factory presets, 16 user slots, macro knobs, ensemble,
+          delay and reverb, MIDI learn and program change.</li>
+        <li><strong>Sequencer:</strong> eight polyphonic tracks with arps, MIDI effects, step
+          entry and live recording, playing the internal synth or external gear. Projects save
+          to the board and the SD card.</li>
+        <li><strong>LFO:</strong> 16 LFOs and envelopes sent as CCs to external gear, with a
+          scope, and ready-made setups for 17 devices.</li>
+        <li>USB MIDI as a device and as a host, DIN MIDI, and a manual on <kbd>Fn+h</kbd> as a
+          QR code.</li>
+      </ul>
+
+      <h3>Workshop Cardputer</h3>
+      <ul class="steps">
+        <li>Writes Workshop Computer program cards, from the card catalogue over WiFi or from
+          files on the SD card. It shares the board with Bay Mud.</li>
+      </ul>
+
+      <h3>Sistra Cardputer</h3>
+      <ul class="steps">
+        <li>A sixteen-track sampler and step sequencer, with samples from the SD card or the
+          mic in a 6.7MB pool in flash, kept as 16-bit or ADPCM.</li>
+        <li>Trimming and cropping, loops, an envelope, a filter, choke groups, sends to a delay
+          and a reverb, and locks on every step.</li>
+        <li>Recording from the mic or its own output, and MIDI clock and notes in.</li>
+      </ul>
+
+      <h3>This site</h3>
+      <ul class="steps">
+        <li>The flasher, the <a href="../sd/">SD tools</a>, the <a href="../sim/">simulator</a>
+          for Bay Mud and Sistra Cardputer, and all three manuals.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <a href="../">Flasher</a> &middot;
+    <a href="../manual/bay-mud/">Bay Mud manual</a> &middot;
+    <a href="../manual/workshop/">Workshop Cardputer manual</a> &middot;
+    <a href="../manual/sistra/">Sistra Cardputer manual</a>
+  </footer>
+</body>
+</html>

@@ -150,9 +150,10 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 
 ## The web flasher
 
-`web/` is the flasher's page, the SD card page in `web/src/sd/`, and Bay Mud's preset
+`web/` is the flasher's page, the SD card page in `web/src/sd/`, Bay Mud's preset
 editor in `web/src/presets/`, which plays presets with the board's synth built for the
-browser (`make -C host synth-web`). The flasher writes the same images to the same places as the uploads
+browser (`make -C host synth-web`), and the changelog in `web/src/changes/`. A new build
+gets a section at the top of the changelog, and the flasher's "New:" line points to it. The flasher writes the same images to the same places as the uploads
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 

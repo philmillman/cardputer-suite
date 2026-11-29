@@ -668,6 +668,7 @@ def build_html(book, blocks, version):
 <a class="tool" href="../../sd/">SD tools</a>
 <a class="tool" href="../../presets/">Presets</a>
 <a class="tool" href="../../sim/">Simulator</a>
+<a class="tool" href="../../changes/">Changes</a>
 <span class="books"><span class="label">Manuals</span>{others}</span>
 </nav>
 <main>
