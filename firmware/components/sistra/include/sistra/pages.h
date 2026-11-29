@@ -93,7 +93,11 @@ class SoundScreen : public ui::Screen {
   enum Row {
     kSample, kPitch, kFine, kStart, kEnd, kCrop, kLoop, kLoopStart, kReverse, kGate, kAttack, kDecay,
     kSustain, kRelease, kFilter, kCutoff, kResonance, kLevel, kDelay, kReverb, kChoke, kVoices,
-    kNote, kRowCount,
+    kNote,
+    // Modulation (sistra/mod.h).
+    kLfoTarget, kLfoShape, kLfoRate, kLfoTrigger, kLfoDepth, kFenvAmount, kFenvDecay, kVelCutoff,
+    kTiltXTarget, kTiltXDepth, kTiltYTarget, kTiltYDepth,
+    kRowCount,
   };
 
  private:
@@ -168,7 +172,7 @@ class ProjectScreen : public ui::Screen {
   void onText(int id, const char* text, ui::App& app) override;
 
   enum Row { kName, kTempo, kSwing, kClock, kChannel, kPattern, kChain, kCopy, kClear, kSave,
-             kSaveAs, kOpen, kNew, kRowCount };
+             kSaveAs, kOpen, kNew, kShakeTrack, kShakeRepeats, kRowCount };
 
  private:
   void build(ui::ListRow* rows);

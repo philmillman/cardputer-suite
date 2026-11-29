@@ -86,6 +86,10 @@ void formatLock(Param p, int value, const Studio& studio, char* out, size_t size
     case Param::Reverse:
       std::snprintf(out, size, "%s", value ? "back" : "fwd");
       break;
+    case Param::LfoDepth:
+    case Param::FenvAmount:
+      std::snprintf(out, size, value == 100 ? "0%%" : "%+d%%", value - 100);
+      break;
     default:
       std::snprintf(out, size, "%d", value);
       break;
@@ -107,6 +111,29 @@ const char* filterName(FilterType f) {
     case FilterType::BandPass: return "Band-pass";
     default: return "Off";
   }
+}
+
+const char* targetName(ModTarget t) {
+  static const char* const kNames[] = {"Off", "Pitch", "Cutoff", "Level", "Start"};
+  const int i = static_cast<int>(t);
+  return i >= 0 && i < static_cast<int>(ModTarget::kCount) ? kNames[i] : "?";
+}
+
+const char* shapeName(LfoShape s) {
+  static const char* const kNames[] = {"Sine", "Triangle", "Ramp", "Square", "S&H", "Smooth"};
+  const int i = static_cast<int>(s);
+  return i >= 0 && i < static_cast<int>(LfoShape::kCount) ? kNames[i] : "?";
+}
+
+const char* triggerName(LfoTrigger t) {
+  static const char* const kNames[] = {"Free", "Each hit", "Each shake"};
+  const int i = static_cast<int>(t);
+  return i >= 0 && i < static_cast<int>(LfoTrigger::kCount) ? kNames[i] : "?";
+}
+
+// A depth, -100..100, with its sign.
+void depthText(char* out, size_t size, int value) {
+  std::snprintf(out, size, value == 0 ? "0%%" : "%+d%%", value);
 }
 
 void percent(char* out, size_t size, int value127) {
@@ -395,6 +422,7 @@ bool StepsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
           int step = key.big ? 8 : 1;
           if (lock_ == Param::Start) step = key.big ? 32 : 4;
           if (lock_ == Param::Pitch) step = key.big ? 12 : 1;
+          if (lock_ == Param::LfoDepth || lock_ == Param::FenvAmount) step = key.big ? 10 : 1;
           studio_.changeLock(cursor_, lock_, d * step);
           break;
         }
@@ -622,6 +650,36 @@ void SoundScreen::build(ui::ListRow* rows) {
   std::snprintf(row(kVoices, "Notes at once").value, sizeof(rows[0].value), "%d", s.poly);
   std::snprintf(row(kNote, "MIDI note").value, sizeof(rows[0].value), "%d",
                 p.trackNote(studio_.track()));
+
+  // Modulation: what does nothing as it's set is dimmed.
+  std::snprintf(row(kLfoTarget, "LFO to").value, sizeof(rows[0].value), "%s",
+                targetName(s.lfoTarget));
+  std::snprintf(row(kLfoShape, "  Shape").value, sizeof(rows[0].value), "%s",
+                shapeName(s.lfoShape));
+  std::snprintf(row(kLfoRate, "  Rate").value, sizeof(rows[0].value), "%s",
+                lfoRateName(s.lfoRate));
+  std::snprintf(row(kLfoTrigger, "  Restart").value, sizeof(rows[0].value), "%s",
+                triggerName(s.lfoTrigger));
+  depthText(row(kLfoDepth, "  Depth").value, sizeof(rows[0].value), s.lfoDepth);
+  if (s.lfoTarget == ModTarget::Off) {
+    for (int r : {kLfoShape, kLfoRate, kLfoTrigger, kLfoDepth}) rows[r].valueColor = ui::kLine;
+  }
+  depthText(row(kFenvAmount, "Filter env").value, sizeof(rows[0].value), s.fenvAmount);
+  formatMs(envelopeMs(s.fenvDecay), row(kFenvDecay, "  Env decay").value, sizeof(rows[0].value));
+  depthText(row(kVelCutoff, "Velocity to cutoff").value, sizeof(rows[0].value), s.velCutoff);
+  if (s.filter == FilterType::Off) {
+    for (int r : {kFenvAmount, kFenvDecay, kVelCutoff}) rows[r].valueColor = ui::kLine;
+  } else if (s.fenvAmount == 0) {
+    rows[kFenvDecay].valueColor = ui::kLine;
+  }
+  std::snprintf(row(kTiltXTarget, "Tilt X to").value, sizeof(rows[0].value), "%s",
+                targetName(s.tiltXTarget));
+  depthText(row(kTiltXDepth, "  Depth").value, sizeof(rows[0].value), s.tiltXDepth);
+  if (s.tiltXTarget == ModTarget::Off) rows[kTiltXDepth].valueColor = ui::kLine;
+  std::snprintf(row(kTiltYTarget, "Tilt Y to").value, sizeof(rows[0].value), "%s",
+                targetName(s.tiltYTarget));
+  depthText(row(kTiltYDepth, "  Depth").value, sizeof(rows[0].value), s.tiltYDepth);
+  if (s.tiltYTarget == ModTarget::Off) rows[kTiltYDepth].valueColor = ui::kLine;
 }
 
 int SoundScreen::markerStep(const ui::KeyAction& key) const {
@@ -660,6 +718,15 @@ void SoundScreen::change(int row, int d, const ui::KeyAction& key) {
   auto step16 = [&](uint16_t v) {
     return static_cast<uint16_t>(clampInt(v + d * marker, 0, 65535));
   };
+  auto stepDepth = [&](int8_t v) {
+    return static_cast<int8_t>(clampInt(v + d * (big ? 10 : 1), -100, 100));
+  };
+  // Round an enum's values, either way.
+  auto cycle = [&](auto v) {
+    using E = decltype(v);
+    const int count = static_cast<int>(E::kCount);
+    return static_cast<E>(((static_cast<int>(v) + d) % count + count) % count);
+  };
   switch (row) {
     case kPitch: s.pitch = static_cast<int8_t>(clampInt(s.pitch + d * (big ? 12 : 1), -24, 24)); break;
     case kFine: s.fine = static_cast<int8_t>(clampInt(s.fine + d * (big ? 10 : 1), -50, 50)); break;
@@ -692,6 +759,18 @@ void SoundScreen::change(int row, int d, const ui::KeyAction& key) {
       t.note = static_cast<uint8_t>(clampInt(note + d * (big ? 12 : 1), 1, 127));
       break;
     }
+    case kLfoTarget: s.lfoTarget = cycle(s.lfoTarget); break;
+    case kLfoShape: s.lfoShape = cycle(s.lfoShape); break;
+    case kLfoRate: s.lfoRate = step8(s.lfoRate, 0, kLfoRates - 1, 1, 4); break;
+    case kLfoTrigger: s.lfoTrigger = cycle(s.lfoTrigger); break;
+    case kLfoDepth: s.lfoDepth = stepDepth(s.lfoDepth); break;
+    case kFenvAmount: s.fenvAmount = stepDepth(s.fenvAmount); break;
+    case kFenvDecay: s.fenvDecay = step8(s.fenvDecay, 1, 127, 2, 16); break;
+    case kVelCutoff: s.velCutoff = stepDepth(s.velCutoff); break;
+    case kTiltXTarget: s.tiltXTarget = cycle(s.tiltXTarget); break;
+    case kTiltXDepth: s.tiltXDepth = stepDepth(s.tiltXDepth); break;
+    case kTiltYTarget: s.tiltYTarget = cycle(s.tiltYTarget); break;
+    case kTiltYDepth: s.tiltYDepth = stepDepth(s.tiltYDepth); break;
     default:
       break;
   }
@@ -1137,6 +1216,17 @@ void ProjectScreen::build(ui::ListRow* rows) {
   rows[kOpen].opens = true;
   rows[kNew].label = "New project";
   rows[kNew].opens = true;
+  rows[kShakeTrack].label = "Shake plays";
+  if (p.mix.shakeTrack == 0) {
+    std::snprintf(rows[kShakeTrack].value, sizeof(rows[0].value), "nothing");
+    rows[kShakeTrack].valueColor = ui::kTextDim;
+  } else {
+    std::snprintf(rows[kShakeTrack].value, sizeof(rows[0].value), "track %d", p.mix.shakeTrack);
+  }
+  rows[kShakeRepeats].label = "  Times";
+  std::snprintf(rows[kShakeRepeats].value, sizeof(rows[0].value), "%d, 1/16 apart",
+                p.mix.shakeRepeats);
+  if (p.mix.shakeTrack == 0) rows[kShakeRepeats].valueColor = ui::kLine;
 }
 
 bool ProjectScreen::onKey(const ui::KeyAction& key, ui::App& app) {
@@ -1164,6 +1254,12 @@ bool ProjectScreen::onKey(const ui::KeyAction& key, ui::App& app) {
         break;
       case kChannel:
         p.midiChannel = static_cast<uint8_t>((p.midiChannel + d + 16) % 16);
+        break;
+      case kShakeTrack:
+        p.mix.shakeTrack = static_cast<uint8_t>((p.mix.shakeTrack + d + kTracks + 1) % (kTracks + 1));
+        break;
+      case kShakeRepeats:
+        p.mix.shakeRepeats = static_cast<uint8_t>(clampInt(p.mix.shakeRepeats + d, 1, kMaxShakeRepeats));
         break;
       default:
         break;

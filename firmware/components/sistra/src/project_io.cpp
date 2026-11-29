@@ -12,7 +12,8 @@ using seq::Reader;
 using seq::Writer;
 
 constexpr uint8_t kMagic[4] = {'S', 'I', 'S', 'T'};
-constexpr uint8_t kFormat = 1;
+// Version 2 added each sound's modulation, the shake's track, and two lockable settings.
+constexpr uint8_t kFormat = 2;
 
 }  // namespace
 
@@ -64,9 +65,31 @@ void writeSound(const Sound& s, Writer& w) {
   w.u8(s.reverbSend);
   w.u8(s.choke);
   w.u8(s.poly);
+  w.u8(static_cast<uint8_t>(s.lfoShape));
+  w.u8(s.lfoRate);
+  w.u8(static_cast<uint8_t>(s.lfoTarget));
+  w.u8(static_cast<uint8_t>(s.lfoTrigger));
+  w.u8(static_cast<uint8_t>(s.lfoDepth));
+  w.u8(static_cast<uint8_t>(s.fenvAmount));
+  w.u8(s.fenvDecay);
+  w.u8(static_cast<uint8_t>(s.velCutoff));
+  w.u8(static_cast<uint8_t>(s.tiltXTarget));
+  w.u8(static_cast<uint8_t>(s.tiltYTarget));
+  w.u8(static_cast<uint8_t>(s.tiltXDepth));
+  w.u8(static_cast<uint8_t>(s.tiltYDepth));
 }
 
-void readSound(Sound& s, Reader& r) {
+int8_t percent(Reader& r) {
+  const auto v = static_cast<int8_t>(r.u8());
+  if (v < -100 || v > 100) r.ok = false;
+  return v;
+}
+
+ModTarget target(Reader& r) {
+  return static_cast<ModTarget>(r.below(static_cast<uint8_t>(ModTarget::kCount)));
+}
+
+void readSound(Sound& s, Reader& r, int format) {
   s.sample = r.u8();
   if (s.sample != kNoSample && s.sample >= kProjectSamples) r.ok = false;
   s.pitch = static_cast<int8_t>(r.u8());
@@ -92,6 +115,35 @@ void readSound(Sound& s, Reader& r) {
   s.choke = r.below(5);
   s.poly = r.u8();
   if (s.poly < 1 || s.poly > 4) r.ok = false;
+  if (format < 2) {
+    // Before modulation: none.
+    const Sound plain;
+    s.lfoShape = plain.lfoShape;
+    s.lfoRate = plain.lfoRate;
+    s.lfoTarget = plain.lfoTarget;
+    s.lfoTrigger = plain.lfoTrigger;
+    s.lfoDepth = plain.lfoDepth;
+    s.fenvAmount = plain.fenvAmount;
+    s.fenvDecay = plain.fenvDecay;
+    s.velCutoff = plain.velCutoff;
+    s.tiltXTarget = plain.tiltXTarget;
+    s.tiltYTarget = plain.tiltYTarget;
+    s.tiltXDepth = plain.tiltXDepth;
+    s.tiltYDepth = plain.tiltYDepth;
+    return;
+  }
+  s.lfoShape = static_cast<LfoShape>(r.below(static_cast<uint8_t>(LfoShape::kCount)));
+  s.lfoRate = r.below(kLfoRates);
+  s.lfoTarget = target(r);
+  s.lfoTrigger = static_cast<LfoTrigger>(r.below(static_cast<uint8_t>(LfoTrigger::kCount)));
+  s.lfoDepth = percent(r);
+  s.fenvAmount = percent(r);
+  s.fenvDecay = r.below(128);
+  s.velCutoff = percent(r);
+  s.tiltXTarget = target(r);
+  s.tiltYTarget = target(r);
+  s.tiltXDepth = percent(r);
+  s.tiltYDepth = percent(r);
 }
 
 void writeAll(const Project& p, Writer& w) {
@@ -106,7 +158,8 @@ void writeAll(const Project& p, Writer& w) {
   w.u8(p.midiChannel);
   const Mix& m = p.mix;
   for (uint8_t v : {m.delaySync, m.delayFeedback, m.delayTone, m.delayReturn, m.reverbSize,
-                    m.reverbDecay, m.reverbDamp, m.reverbReturn, m.master}) {
+                    m.reverbDecay, m.reverbDamp, m.reverbReturn, m.master, m.shakeTrack,
+                    m.shakeRepeats}) {
     w.u8(v);
   }
   w.u8(p.chainLength);
@@ -161,7 +214,8 @@ bool readAll(Project& p, Reader& r) {
   for (uint8_t b : kMagic) {
     if (r.u8() != b) return false;
   }
-  if (r.u8() != kFormat) return false;
+  const int format = r.u8();
+  if (format < 1 || format > kFormat) return false;
   const int nameLen = r.u8();
   if (nameLen >= static_cast<int>(sizeof(p.name))) return false;
   for (int c = 0; c < nameLen; ++c) {
@@ -181,6 +235,14 @@ bool readAll(Project& p, Reader& r) {
   for (uint8_t* v : {&m.delayFeedback, &m.delayTone, &m.delayReturn, &m.reverbSize,
                      &m.reverbDecay, &m.reverbDamp, &m.reverbReturn, &m.master}) {
     *v = r.below(128);
+  }
+  if (format >= 2) {
+    m.shakeTrack = r.below(kTracks + 1);
+    m.shakeRepeats = r.u8();
+    if (m.shakeRepeats < 1 || m.shakeRepeats > kMaxShakeRepeats) return false;
+  } else {
+    m.shakeTrack = Mix{}.shakeTrack;
+    m.shakeRepeats = Mix{}.shakeRepeats;
   }
   p.chainLength = r.u8();
   if (p.chainLength > kChainLength) return false;
@@ -214,7 +276,7 @@ bool readAll(Project& p, Reader& r) {
     }
   }
   for (Track& t : p.tracks) {
-    readSound(t.sound, r);
+    readSound(t.sound, r, format);
     t.stepTicks = r.u8();
     if (!validStepTicks(t.stepTicks)) return false;
     t.muted = r.below(2) != 0;
@@ -252,7 +314,9 @@ bool readAll(Project& p, Reader& r) {
   uint32_t lastOrder = 0;
   for (int i = 0; i < locks && r.ok; ++i) {
     const uint16_t key = r.u16();
-    const uint8_t param = r.below(static_cast<uint8_t>(Param::kCount));
+    // Version 1 had no LFO depth or filter envelope locks.
+    const uint8_t param = r.below(format >= 2 ? static_cast<uint8_t>(Param::kCount)
+                                              : static_cast<uint8_t>(Param::LfoDepth));
     const uint8_t value = r.u8();
     const uint32_t order = (static_cast<uint32_t>(key) << 8) | param;
     if (key >> 14 || (i > 0 && order <= lastOrder)) return false;

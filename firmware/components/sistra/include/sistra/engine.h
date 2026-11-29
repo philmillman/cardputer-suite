@@ -46,6 +46,18 @@ class Engine {
 
   // The track's level after mute and solo; it glides there over a few blocks.
   void setTrackGain(int track, float gain);
+
+  // The track's shared LFO, which its Free and Shake hits follow. A rate of 0 stops it.
+  void setTrackLfo(int track, LfoShape shape, LfoTrigger trigger, float hz);
+  // The board's tilt, -1..1, for the next block.
+  void setMotion(float tiltX, float tiltY) {
+    tiltX_ = tiltX;
+    tiltY_ = tiltY;
+  }
+  // Starts the Shake LFOs' cycles again.
+  void shake();
+  // Starts every Free LFO's cycle again, so they line up with the pattern.
+  void restartLfos();
   void setFx(const FxParams& fx);
 
   // One block, mixed and clipped softly.
@@ -62,7 +74,22 @@ class Engine {
  private:
   Voice* allocate();
 
+  // What a track's shared LFO reads now, for a hit starting.
+  float startOffset(int track, const VoiceMod& mod) const;
+
+  struct TrackLfo {
+    LfoShape shape = LfoShape::Sine;
+    LfoTrigger trigger = LfoTrigger::Free;
+    float hz = 0.0f;
+    Lfo lfo;
+    float value = 0.0f;
+  };
+
   Voice voices_[kVoices];
+  TrackLfo lfos_[kTracks];
+  float tiltX_ = 0.0f;
+  float tiltY_ = 0.0f;
+  uint32_t rng_ = 0x2545F491u;
   uint32_t order_ = 0;
   int8_t chokeGroup_[kChannels] = {};
   float gain_[kChannels] = {};

@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "motion/motion.h"
 #include "sistra/engine.h"
 #include "sistra/capture.h"
 #include "sistra/import.h"
@@ -423,6 +424,8 @@ void audioTask(void*) {
     }
     gPaused.store(false, std::memory_order_relaxed);
 
+    const motion::Snapshot motion = motion::current();
+    gPlayer.setMotion(motion.tiltX, motion.tiltY, motion.shakes);
     const uint32_t start = esp_cpu_get_cycle_count();
     if (xSemaphoreTakeRecursive(gProjectLock, 0) == pdTRUE) {
       sistra::PlayerCommand c;

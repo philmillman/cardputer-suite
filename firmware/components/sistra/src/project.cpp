@@ -7,8 +7,9 @@
 namespace sistra {
 namespace {
 
-constexpr const char* kParamNames[] = {"Pitch", "Start", "Cutoff", "Reso", "Level",
-                                       "Delay", "Reverb", "Sample", "Reverse"};
+constexpr const char* kParamNames[] = {"Pitch",  "Start",   "Cutoff",    "Reso",
+                                       "Level",  "Delay",   "Reverb",    "Sample",
+                                       "Reverse", "LFO depth", "Filt env"};
 static_assert(sizeof(kParamNames) / sizeof(kParamNames[0]) == static_cast<int>(Param::kCount),
               "a name per parameter");
 
@@ -134,6 +135,8 @@ uint8_t lockMax(Param p) {
     case Param::Start: return 255;
     case Param::Sample: return kProjectSamples - 1;
     case Param::Reverse: return 1;
+    case Param::LfoDepth:
+    case Param::FenvAmount: return 200;  // +100
     default: return 127;
   }
 }
@@ -150,6 +153,8 @@ uint8_t lockDefault(const Track& track, Param p) {
     case Param::ReverbSend: return s.reverbSend;
     case Param::Sample: return s.sample == kNoSample ? 0 : s.sample;
     case Param::Reverse: return s.reverse ? 1 : 0;
+    case Param::LfoDepth: return static_cast<uint8_t>(100 + s.lfoDepth);
+    case Param::FenvAmount: return static_cast<uint8_t>(100 + s.fenvAmount);
     default: return 0;
   }
 }
@@ -335,6 +340,47 @@ float cutoffHz(uint8_t value) {
   return 20.0f * std::pow(800.0f, static_cast<float>(value) / 127.0f);
 }
 
+namespace {
+
+// The synced rates' cycle, in ticks at 96 a beat; then the free ones, in Hz.
+constexpr uint16_t kSyncedTicks[kSyncedLfoRates] = {24, 48, 96, 192, 384, 768, 1536, 3072};
+constexpr float kFreeHz[kLfoRates - kSyncedLfoRates] = {0.1f, 0.25f, 0.5f, 1.0f,
+                                                        2.0f, 4.0f,  8.0f, 16.0f};
+constexpr const char* kLfoRateNames[kLfoRates] = {
+    "1/16",   "1/8",     "1/4",    "1/2",   "1 bar",  "2 bars", "4 bars", "8 bars",
+    "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz",  "2 Hz",   "4 Hz",   "8 Hz",   "16 Hz"};
+
+}  // namespace
+
+const char* lfoRateName(int index) {
+  return index >= 0 && index < kLfoRates ? kLfoRateNames[index] : "?";
+}
+
+float lfoRateHz(int index, float bpm) {
+  if (index < 0 || index >= kLfoRates) return 0.0f;
+  if (index >= kSyncedLfoRates) return kFreeHz[index - kSyncedLfoRates];
+  // Ticks a second over ticks a cycle.
+  return bpm / 60.0f * static_cast<float>(kPpqn) / static_cast<float>(kSyncedTicks[index]);
+}
+
+VoiceMod modFor(const Sound& s, int lfoDepth, int fenvAmount, float bpm) {
+  VoiceMod m;
+  m.shape = s.lfoShape;
+  m.trigger = s.lfoTrigger;
+  m.lfoTarget = s.lfoTarget;
+  m.lfoDepth = static_cast<int8_t>(lfoDepth < -100 ? -100 : (lfoDepth > 100 ? 100 : lfoDepth));
+  const float centiHz = lfoRateHz(s.lfoRate, bpm) * 100.0f + 0.5f;
+  m.lfoCentiHz = static_cast<uint16_t>(centiHz > 65535.0f ? 65535.0f : centiHz);
+  m.tiltXTarget = s.tiltXTarget;
+  m.tiltYTarget = s.tiltYTarget;
+  m.tiltXDepth = s.tiltXDepth;
+  m.tiltYDepth = s.tiltYDepth;
+  m.fenvAmount =
+      static_cast<int8_t>(fenvAmount < -100 ? -100 : (fenvAmount > 100 ? 100 : fenvAmount));
+  m.fenvDecayMs = static_cast<uint16_t>(envelopeMs(s.fenvDecay) + 0.5f);
+  return m;
+}
+
 VoiceParams voiceFor(const Project& project, int track, const int16_t* locks,
                      const SampleRef* samples, uint8_t velocity, int extraSemitones) {
   const Sound& s = project.tracks[track].sound;
@@ -363,12 +409,21 @@ VoiceParams voiceFor(const Project& project, int track, const int16_t* locks,
   p.releaseMs = envelopeMs(s.release);
   p.filter = s.filter;
   p.cutoffHz = cutoffHz(static_cast<uint8_t>(lock(Param::Cutoff, s.cutoff)));
+  if (s.velCutoff != 0) {
+    // Harder hits open the filter (or, below 0, close it), from where the cutoff is set.
+    const float octaves = static_cast<float>(s.velCutoff) * 0.01f * kModCutoffOctaves *
+                          static_cast<float>(velocity) / 127.0f;
+    p.cutoffHz *= std::exp2(octaves);
+  }
   p.resonance = static_cast<float>(lock(Param::Resonance, s.resonance)) / 127.0f;
   const float level = static_cast<float>(lock(Param::Level, s.level)) / 127.0f;
   const float vel = static_cast<float>(velocity) / 127.0f;
   p.gain = level * level * vel;
   p.delaySend = static_cast<float>(lock(Param::DelaySend, s.delaySend)) / 127.0f;
   p.reverbSend = static_cast<float>(lock(Param::ReverbSend, s.reverbSend)) / 127.0f;
+  p.mod = modFor(s, lock(Param::LfoDepth, 100 + s.lfoDepth) - 100,
+                 lock(Param::FenvAmount, 100 + s.fenvAmount) - 100,
+                 static_cast<float>(project.bpmHundredths) / 100.0f);
   return p;
 }
 

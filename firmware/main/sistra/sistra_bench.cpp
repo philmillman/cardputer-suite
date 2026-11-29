@@ -21,12 +21,15 @@ constexpr const char* kTag = "bench";
 constexpr uint32_t kCyclesPerBlock = 240000000 / sistra::kSampleRate * sistra::kBlockFrames;
 constexpr int kBlocks = 1000;  // 2s of sound per load
 
-// For a board whose pool has nothing a load needs, a sample in RAM: a quarter second of a
-// 160Hz sawtooth, or about a second of ADPCM coded from the pool's first sample (or the
+// For a board whose pool has nothing a load needs, a sample in RAM: a fifth of a second of a
+// 160Hz sawtooth, or about 0.8s of ADPCM coded from the pool's first sample (or the
 // sawtooth). RAM costs less than the pool's flash would, so these read a little low.
+// Smaller than it was before modulation, which left the bench build's static RAM 3KB
+// short.
+constexpr int kScratchFrames = 6400;
 union Scratch {
-  int16_t pcm[8000];
-  uint8_t coded[121 * sistra::adpcm::kBlockBytes];  // 30976 frames
+  int16_t pcm[kScratchFrames];
+  uint8_t coded[96 * sistra::adpcm::kBlockBytes];  // 24576 frames
 };
 Scratch gScratch;
 uint32_t gCodedFrames = 0;
@@ -39,6 +42,7 @@ struct Load {
   bool reverse;               // half of them
   bool sends;
   bool adpcm;
+  bool modulated = false;  // an LFO on the cutoff and tilt on the pitch, on every voice
 };
 
 constexpr Load kLoads[] = {
@@ -53,10 +57,12 @@ constexpr Load kLoads[] = {
     {"ADPCM 24, low-pass", 24, sistra::FilterType::LowPass, 1.0f, false, true, true},
     {"ADPCM 24, mixed", 24, sistra::FilterType::kCount, 0.0f, true, true, true},
     {"ADPCM 24, 2 octaves up", 24, sistra::FilterType::Off, 4.0f, false, true, true},
+    {"24 voices, mixed, mod", 24, sistra::FilterType::kCount, 0.0f, true, true, false, true},
+    {"ADPCM 24, mixed, mod", 24, sistra::FilterType::kCount, 0.0f, true, true, true, true},
 };
 
 void fillSaw() {
-  for (int i = 0; i < 8000; ++i) {
+  for (int i = 0; i < kScratchFrames; ++i) {
     gScratch.pcm[i] = static_cast<int16_t>((i * 1200) % 24000 - 12000);
   }
 }
@@ -102,7 +108,7 @@ sistra::SampleRef sampleFor(const sistra::Pool& pool, int voice, bool adpcm) {
     r.frames = gCodedFrames;
   } else {
     r.data = gScratch.pcm;
-    r.frames = 8000;
+    r.frames = kScratchFrames;
   }
   return r;
 }
@@ -117,6 +123,10 @@ void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
     }
   }
   engine.prepare();
+  for (int t = 0; t < sistra::kTracks; ++t) {
+    engine.setTrackLfo(t, sistra::LfoShape::Sine, sistra::LfoTrigger::Free, 0.0f);
+  }
+  engine.setMotion(load.modulated ? 0.3f : 0.0f, 0.0f);
   sistra::FxParams fx;
   if (!load.sends) {
     fx.delayReturn = 0.0f;
@@ -140,6 +150,19 @@ void run(sistra::Engine& engine, const sistra::Pool& pool, const Load& load) {
     p.resonance = 0.4f;
     p.delaySend = load.sends ? 0.3f : 0.0f;
     p.reverbSend = load.sends ? 0.3f : 0.0f;
+    if (load.modulated) {
+      // Half on the track's shared LFO, half each with its own, so both paths are timed;
+      // the cutoff moves every block, which is the worst case for its tan().
+      p.mod.lfoTarget = sistra::ModTarget::Cutoff;
+      p.mod.lfoDepth = 50;
+      p.mod.shape = sistra::LfoShape::Sine;
+      p.mod.trigger = v % 2 ? sistra::LfoTrigger::Hit : sistra::LfoTrigger::Free;
+      p.mod.lfoCentiHz = 300;
+      p.mod.tiltXTarget = sistra::ModTarget::Pitch;
+      p.mod.tiltXDepth = 10;
+      engine.setTrackLfo(v % sistra::kTracks, sistra::LfoShape::Sine, sistra::LfoTrigger::Free,
+                         3.0f);
+    }
     engine.noteOn(v % sistra::kTracks, p, static_cast<uint8_t>(40 + v), 0, 0, 2);
   }
   float out[sistra::kBlockFrames];

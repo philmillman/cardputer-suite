@@ -874,3 +874,145 @@ TEST(sistra_engine_fits_in_ram) {
   // docs/sistra.md.
   CHECK(sizeof(Engine) <= 96 * 1024);
 }
+
+// ---- Modulation
+
+namespace {
+
+struct ModRig {
+  std::unique_ptr<Engine> engine = std::make_unique<Engine>();
+  ModRig() {
+    engine->prepare();
+    FxParams fx;
+    fx.delayReturn = 0.0f;
+    fx.reverbReturn = 0.0f;
+    fx.master = 1.0f;
+    engine->setFx(fx);
+    for (int t = 0; t < kTracks; ++t) engine->setTrackGain(t, 1.0f);
+    float block[kBlockFrames];
+    for (int b = 0; b < 10; ++b) engine->render(block);  // the gains settle
+  }
+  std::vector<float> render(int blocks) {
+    std::vector<float> out;
+    float block[kBlockFrames];
+    for (int b = 0; b < blocks; ++b) {
+      engine->render(block);
+      out.insert(out.end(), block, block + kBlockFrames);
+    }
+    return out;
+  }
+};
+
+}  // namespace
+
+TEST(sistra_mod_hit_lfo_on_level_makes_a_tremolo) {
+  ModRig r;
+  Clip clip = constantClip(32000, 8000);
+  VoiceParams p;
+  p.sample = clip.ref();
+  p.oneShot = false;
+  p.mod.lfoTarget = ModTarget::Level;
+  p.mod.lfoDepth = -100;
+  p.mod.shape = LfoShape::Square;
+  p.mod.trigger = LfoTrigger::Hit;
+  p.mod.lfoCentiHz = 1000;
+  r.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> out = r.render(150);
+  // Square: 50ms silent (gain 0), 50ms at double, and so on.
+  float lo = 1e9f;
+  float hi = 0.0f;
+  for (size_t at = 640; at + 320 <= out.size(); at += 320) {
+    const float level = rms(&out[at], 320);
+    lo = std::min(lo, level);
+    hi = std::max(hi, level);
+  }
+  CHECK(lo < hi * 0.05f);
+}
+
+TEST(sistra_mod_tilt_moves_pitch_and_start) {
+  ModRig r;
+  Clip clip = constantClip(64000, 8000);
+  VoiceParams p;
+  p.sample = clip.ref();
+  p.mod.tiltXTarget = ModTarget::Pitch;
+  p.mod.tiltXDepth = 100;  // an octave up at full tilt
+  r.engine->noteOn(0, p, 60, 0, 0, 1);
+  r.render(50);
+  const float level = r.engine->playhead(0);
+  r.engine->fadeAll();
+  r.render(4);
+  r.engine->setMotion(1.0f, 0.0f);
+  r.engine->noteOn(0, p, 60, 0, 0, 1);
+  r.render(50);
+  const float tilted = r.engine->playhead(0);
+  // Twice the speed, give or take the block the pitch took to arrive.
+  CHECK(tilted > level * 1.9f && tilted < level * 2.05f);
+
+  // Start moves at the hit: tilt Y fully forward is half the sample on.
+  r.engine->fadeAll();
+  r.render(4);
+  VoiceParams q;
+  q.sample = clip.ref();
+  q.mod.tiltYTarget = ModTarget::Start;
+  q.mod.tiltYDepth = 100;
+  r.engine->setMotion(0.0f, 1.0f);
+  r.engine->noteOn(1, q, 60, 0, 0, 1);
+  r.render(1);
+  CHECK(r.engine->playhead(1) >= 0.5f);
+}
+
+TEST(sistra_mod_tilt_and_filter_envelope_move_the_cutoff) {
+  Clip high = sineClip(32000, 6000.0f);
+  VoiceParams p;
+  p.sample = high.ref();
+  p.filter = FilterType::LowPass;
+  p.cutoffHz = 8000.0f;
+  p.mod.tiltXTarget = ModTarget::Cutoff;
+  p.mod.tiltXDepth = 100;
+  ModRig a;
+  a.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> open = a.render(60);
+  ModRig b;
+  b.engine->setMotion(-1.0f, 0.0f);  // four octaves down, to 500Hz
+  b.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> closed = b.render(60);
+  CHECK(rms(&closed[1600], 1000) < rms(&open[1600], 1000) * 0.1f);
+
+  // A filter envelope: open at the hit, closed by its end.
+  VoiceParams e;
+  e.sample = high.ref();
+  e.oneShot = false;
+  e.filter = FilterType::LowPass;
+  e.cutoffHz = 400.0f;
+  e.mod.fenvAmount = 100;  // four octaves
+  e.mod.fenvDecayMs = 100.0f;
+  ModRig c;
+  c.engine->noteOn(0, e, 60, 0, 0, 1);
+  const std::vector<float> swept = c.render(200);
+  CHECK(rms(&swept[64], 320) > rms(&swept[6400], 320) * 4.0f);
+}
+
+TEST(sistra_mod_shared_lfo_moves_every_hit_together) {
+  // Two hits on a track with a free LFO on pitch, started apart, play at the same speed
+  // at any moment: the track's LFO, not their own.
+  ModRig r;
+  Clip clip = constantClip(64000, 8000);
+  VoiceParams p;
+  p.sample = clip.ref();
+  p.mod.lfoTarget = ModTarget::Pitch;
+  p.mod.lfoDepth = 50;
+  p.mod.trigger = LfoTrigger::Free;
+  r.engine->setTrackLfo(0, LfoShape::Ramp, LfoTrigger::Free, 2.0f);
+  r.engine->noteOn(0, p, 60, 0, 0, 2);
+  r.render(30);
+  r.engine->noteOn(0, p, 61, 0, 0, 2);
+  const float a0 = r.engine->voice(0).position();
+  const float b0 = r.engine->voice(1).position();
+  r.render(10);
+  const float da = r.engine->voice(0).position() - a0;
+  const float db = r.engine->voice(1).position() - b0;
+  CHECK(std::fabs(da - db) < da * 0.02f);
+  // Without a rate the track's LFO stands still at its last value.
+  r.engine->setTrackLfo(0, LfoShape::Ramp, LfoTrigger::Free, 0.0f);
+  CHECK(r.engine->activeVoices() == 2);
+}

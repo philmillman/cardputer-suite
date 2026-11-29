@@ -99,6 +99,49 @@ void Voice::start(const VoiceParams& params, int track, uint8_t note, uint32_t o
   fadeLeft_ = 0;
   ic1_ = ic2_ = 0.0f;
   updateFilter();
+
+  baseStep_ = step_;
+  modGainFrom_ = modGainTo_ = 1.0f;
+  if (p_.mod.active()) {
+    rng_ = rng_ * 1664525u + 1013904223u + order;
+    if (rng_ == 0) rng_ = 1;
+    lfo_.restart(rng_);
+    fenv_ = 1.0f;
+    // The filter envelope falls by 60dB over its decay, a block at a time.
+    const float blocks = static_cast<float>(p_.mod.fenvDecayMs) /
+                         (kFrameMs * static_cast<float>(kBlockFrames));
+    fenvCoef_ = blocks < 1.0f ? 0.0f : std::exp(-kLn1000 / blocks);
+  }
+}
+
+void Voice::modulate(float trackLfo, float tiltX, float tiltY) {
+  if (state_ == State::Idle) return;
+  const VoiceMod& m = p_.mod;
+  float lfo = trackLfo;
+  if (m.trigger == LfoTrigger::Hit) {
+    lfo = lfo_.value(m.shape);
+    lfo_.advance(m.lfoHz() * (static_cast<float>(kBlockFrames) / static_cast<float>(kSampleRate)),
+                 rng_);
+  }
+  ModOffsets o;
+  o.add(m.lfoTarget, lfo * VoiceMod::depth(m.lfoDepth));
+  o.add(m.tiltXTarget, tiltX * VoiceMod::depth(m.tiltXDepth));
+  o.add(m.tiltYTarget, tiltY * VoiceMod::depth(m.tiltYDepth));
+  o.octaves += m.fenvOctaves() * fenv_;
+  fenv_ *= fenvCoef_;
+
+  step_ = o.semis != 0.0f
+              ? static_cast<uint64_t>(static_cast<float>(baseStep_) * std::exp2(o.semis / 12.0f))
+              : baseStep_;
+  if (step_ == 0) step_ = 1;
+  if (p_.filter != FilterType::Off) {
+    const float hz = p_.cutoffHz * std::exp2(o.octaves);
+    // tan() is the filter's cost, so it's only worked out again when the cutoff moved.
+    if (std::fabs(hz - filterHz_) > filterHz_ * 0.002f) updateFilterAt(hz);
+  }
+  modGainFrom_ = modGainTo_;
+  const float g = 1.0f + o.level;
+  modGainTo_ = g < 0.0f ? 0.0f : (g > 2.0f ? 2.0f : g);
 }
 
 void Voice::release(int offset) {
@@ -130,9 +173,10 @@ void Voice::setCutoff(float hz, float resonance) {
   updateFilter();
 }
 
-void Voice::updateFilter() {
+void Voice::updateFilterAt(float hz) {
+  filterHz_ = hz;
   if (p_.filter == FilterType::Off) return;
-  float fc = p_.cutoffHz;
+  float fc = hz;
   const float top = 0.45f * static_cast<float>(kSampleRate);
   if (fc < 20.0f) fc = 20.0f;
   if (fc > top) fc = top;
@@ -504,6 +548,11 @@ void Voice::render(float* dry, float* delay, float* reverb, float gain0, float g
     n = startDelay_ < kBlockFrames ? startDelay_ : kBlockFrames;
     startDelay_ -= n;
     if (n >= kBlockFrames) return;
+  }
+  // A modulated level rides on the track's, so a voice without modulation plays as it did.
+  if (modGainFrom_ != 1.0f || modGainTo_ != 1.0f) {
+    gain0 *= modGainFrom_;
+    gain1 *= modGainTo_;
   }
   if (p_.sample.data) {
     renderBlock<false>(n, dry, delay, reverb, gain0, gain1);

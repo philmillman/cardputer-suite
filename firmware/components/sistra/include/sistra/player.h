@@ -52,6 +52,9 @@ class Player {
   // The next block with the audio paused, while the pool is written: everything moves
   // later by a block, so the music picks up where it was.
   void hold();
+  // The board's motion, before each block: tilt -1..1, and a count that goes up with every
+  // shake. A shake restarts Shake LFOs and plays the Mix's shake track.
+  void setMotion(float tiltX, float tiltY, uint32_t shakes);
 
   // For the screens, read from the UI task without a lock.
   bool playing() const { return playing_.load(std::memory_order_relaxed); }
@@ -91,6 +94,8 @@ class Player {
   void endOfPattern();
   float framesPerTick() const;
   void pad(int track, uint8_t velocity, int extraSemitones, uint8_t note);
+  // The Mix's shake track, its repeats 1/16 apart from the next frame.
+  void stutter();
   uint32_t nextRandom();
 
   Project& project_;
@@ -106,6 +111,9 @@ class Player {
   int chainRepeat_ = 0;
   uint32_t random_ = 0x9E3779B9u;
   uint8_t nextNote_ = 0;
+  uint32_t shakesSeen_ = 0;
+  bool shakesKnown_ = false;
+  bool shakePending_ = false;
 
   // Following MIDI clock: each clock is four ticks; the three after it are spread over
   // the time the last clock took.

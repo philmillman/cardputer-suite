@@ -55,7 +55,7 @@ double benchPreset(int index, bool modulated = false) {
 }
 
 // Sistra Cardputer's engine with every voice going: drums, filters, both sends.
-double benchSistra(bool filtered) {
+double benchSistra(bool filtered, bool modulated = false) {
   static RamPoolStorage flash(4 * 1024 * 1024);
   static sistra::Pool pool(flash);
   static bool filled = false;
@@ -79,7 +79,19 @@ double benchSistra(bool filtered) {
     p.cutoffHz = 2000.0f;
     p.resonance = 0.4f;
   }
+  if (modulated) {
+    p.mod.lfoTarget = sistra::ModTarget::Cutoff;
+    p.mod.lfoDepth = 50;
+    p.mod.lfoCentiHz = 300;
+    p.mod.tiltXTarget = sistra::ModTarget::Pitch;
+    p.mod.tiltXDepth = 10;
+    engine->setMotion(0.3f, 0.0f);
+    for (int t = 0; t < sistra::kTracks; ++t) {
+      engine->setTrackLfo(t, sistra::LfoShape::Sine, sistra::LfoTrigger::Free, 3.0f);
+    }
+  }
   for (int v = 0; v < sistra::Engine::kVoices; ++v) {
+    p.mod.trigger = v % 2 ? sistra::LfoTrigger::Hit : sistra::LfoTrigger::Free;
     engine->noteOn(v % sistra::kTracks, p, static_cast<uint8_t>(40 + v), 0, 0, 2);
   }
   constexpr int kBlocks = 40000;
@@ -115,6 +127,9 @@ int main() {
   std::printf("  no filter        %6.2f%%   %.2fx Bay Mud's first preset\n", sistraPlain,
               sistraPlain / base);
   std::printf("  low-pass on all  %6.2f%%   %.2fx\n", sistraFiltered, sistraFiltered / base);
+  const double sistraModulated = benchSistra(true, true);
+  std::printf("  and modulated    %6.2f%%   %.2fx   (+%.0f%%)\n", sistraModulated,
+              sistraModulated / base, 100.0 * (sistraModulated / sistraFiltered - 1.0));
   std::printf("\nStatic RAM:\n");
   std::printf("  Synth, with effects   %6zu bytes\n", sizeof(Synth));
   std::printf("  Effects alone         %6zu bytes\n", sizeof(Effects));

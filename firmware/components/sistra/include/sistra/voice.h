@@ -2,6 +2,7 @@
 #include <cstdint>
 
 #include "sistra/audio.h"
+#include "sistra/mod.h"
 
 namespace sistra {
 
@@ -57,6 +58,7 @@ struct VoiceParams {
   float gain = 1.0f;       // velocity and level together
   float delaySend = 0.0f;  // 0..1
   float reverbSend = 0.0f;
+  VoiceMod mod;
 };
 
 // Plays one sample. Starting, releasing and fading can be given a frame offset into the
@@ -82,6 +84,12 @@ class Voice {
   float position() const;
   // Changes the cutoff of a sounding note, for live tweaks.
   void setCutoff(float hz, float resonance);
+
+  // True when the note's modulation moves it as it plays (VoiceMod::active).
+  bool modulated() const { return p_.mod.active(); }
+  // The modulation's next block, before render(): `trackLfo` is the track's shared LFO's
+  // value, and the tilts are the board's, -1..1.
+  void modulate(float trackLfo, float tiltX, float tiltY);
 
   // Adds one block into the three buses. `gain0` to `gain1` is the track's mixer level
   // across the block.
@@ -110,7 +118,8 @@ class Voice {
   // Readies the window for the frames from `pos`, decoding what up to `want` of them will
   // read, and returns how many (1..want) can be played reading only the window.
   static int prepareWindow(Window& w, uint64_t pos, uint64_t step, bool backwards, int want);
-  void updateFilter();
+  void updateFilter() { updateFilterAt(p_.cutoffHz); }
+  void updateFilterAt(float hz);
 
   VoiceParams p_;
   State state_ = State::Idle;
@@ -155,6 +164,17 @@ class Voice {
   int predictor_ = 0;
   int stepIndex_ = 0;
   int16_t window_[257];
+
+  // Modulation, for a note whose sound has some. The gain moves in a straight line from
+  // modGainFrom_ to modGainTo_ across each block.
+  uint64_t baseStep_ = 0;
+  Lfo lfo_;  // a Hit LFO's own
+  uint32_t rng_ = 1;
+  float fenv_ = 0.0f;
+  float fenvCoef_ = 0.0f;  // per block
+  float filterHz_ = 0.0f;  // as the filter was last set
+  float modGainFrom_ = 1.0f;
+  float modGainTo_ = 1.0f;
 };
 
 }  // namespace sistra

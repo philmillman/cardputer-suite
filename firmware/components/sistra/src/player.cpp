@@ -1,5 +1,6 @@
 #include "sistra/player.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sistra {
@@ -34,6 +35,8 @@ float Player::framesPerTick() const {
 
 void Player::start() {
   playing_.store(true, std::memory_order_relaxed);
+  // Free LFOs start with the pattern, so a 1-bar LFO lines up with the bar.
+  engine_.restartLfos();
   patternTick_ = 0;
   for (int t = 0; t < kTracks; ++t) {
     localTick_[t] = 0;
@@ -174,6 +177,42 @@ void Player::midi(const midi::Event& e) {
   }
 }
 
+void Player::setMotion(float tiltX, float tiltY, uint32_t shakes) {
+  engine_.setMotion(tiltX, tiltY);
+  // The first count seen is where the board was at start-up, not a shake.
+  if (shakesKnown_ && shakes != shakesSeen_) {
+    engine_.shake();
+    shakePending_ = true;  // played with the project, in process()
+  }
+  shakesKnown_ = true;
+  shakesSeen_ = shakes;
+}
+
+void Player::stutter() {
+  const int track = project_.mix.shakeTrack - 1;
+  if (track < 0 || track >= kTracks) return;
+  const Sound& s = project_.tracks[track].sound;
+  Event on;
+  on.track = static_cast<uint8_t>(track);
+  on.params = voiceFor(project_, track, nullptr, samples_, 110);
+  if (!on.params.sample.loaded()) return;
+  on.choke = s.choke;
+  on.poly = s.poly;
+  const float spacing = framesPerTick() * static_cast<float>(kPpqn / 4);
+  const int repeats = std::clamp<int>(project_.mix.shakeRepeats, 1, kMaxShakeRepeats);
+  for (int k = 0; k < repeats; ++k) {
+    on.at = frame_ + static_cast<uint64_t>(spacing * static_cast<float>(k));
+    on.note = kPadNote;
+    if (!schedule(on)) return;
+    Event off;
+    off.track = on.track;
+    off.on = false;
+    off.note = kPadNote;
+    off.at = on.at + static_cast<uint64_t>(spacing * 0.9f);
+    schedule(off);
+  }
+}
+
 bool Player::schedule(const Event& e) {
   if (queued_count_ >= kQueue) return false;
   queue_[queued_count_++] = e;
@@ -289,6 +328,13 @@ void Player::applyMix() {
     const bool audible = !track.muted && (!anySolo || track.solo);
     engine_.setTrackGain(t, audible ? 1.0f : 0.0f);
   }
+  // Each track's shared LFO, at the tempo the player follows.
+  const float bpm = static_cast<float>(bpm_.load(std::memory_order_relaxed)) / 100.0f;
+  for (int t = 0; t < kTracks; ++t) {
+    const Sound& s = project_.tracks[t].sound;
+    const bool used = s.lfoTarget != ModTarget::Off && s.lfoTrigger != LfoTrigger::Hit;
+    engine_.setTrackLfo(t, s.lfoShape, s.lfoTrigger, used ? lfoRateHz(s.lfoRate, bpm) : 0.0f);
+  }
   const Mix& m = project_.mix;
   FxParams fx;
   fx.delayFrames = framesPerTick() * static_cast<float>(delaySyncTicks(m.delaySync));
@@ -331,6 +377,10 @@ void Player::dispatch() {
 void Player::process() {
   if (!project_.externalClock) bpm_.store(project_.bpmHundredths, std::memory_order_relaxed);
   applyMix();
+  if (shakePending_) {
+    shakePending_ = false;
+    stutter();
+  }
   const uint64_t end = frame_ + kBlockFrames;
   if (playing()) {
     if (!project_.externalClock) {

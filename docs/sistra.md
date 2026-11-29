@@ -190,6 +190,27 @@ file is gone from the card still plays if the pool has it.
   Echoes go into the reverb too.
 - **The mix** is soft-clipped above -2.5dB, so a pile-up of hits rounds off.
 
+### Modulation
+
+`components/sistra/include/sistra/mod.h`. Each sound has, at the bottom of the Sound page:
+
+| Setting | What it does |
+|---|---|
+| LFO to | Off, pitch (±12 semitones at full depth), cutoff (±4 octaves), level (×0 to ×2) or start (±half the sample, at the hit) |
+| Shape, rate | Sine, triangle, ramp, square, S&H or smooth random; 1/16 to 8 bars with the tempo, or 0.1 to 16Hz |
+| Restart | **Free:** the track's own LFO, shared by its hits and started with the pattern. **Each hit:** every hit runs its own from the start of its cycle. **Each shake:** shared, and a shake of the board starts it again |
+| Depth | -100% to 100%. A step can lock it |
+| Filter env | Where a decay-only envelope starts the cutoff, ±4 octaves, falling to it over the envelope's decay: plucks and kicks. A step can lock it |
+| Velocity to cutoff | Harder hits open the filter (or close it), up to 4 octaves at full velocity |
+| Tilt X to, tilt Y to | The board's tilt (`docs/hardware.md`) to any of the LFO's targets, with a depth each |
+
+- **Once a block.** A modulated hit works out its pitch, cutoff and level every 2ms,
+  between the frame loops, which don't change: pitch through the read step, level through
+  the gain ramp the track's level already uses, and the cutoff by setting the filter again,
+  only when it moved. A hit with none of it plays exactly as before.
+- **A shake** can also play a track: Shake plays and Times on the Project page stutter the
+  chosen track 1 to 8 times, 1/16 apart, whether or not the pattern is playing.
+
 ### Trimming and cropping
 
 Start, End and the loop's start are kept as 1/65536 of the sample, so trims are fine
@@ -220,8 +241,8 @@ flash. The original file is never changed.
 - **A step** has velocity, length (in eighths of a step, up to about 32 steps, for pads),
   chance, a ratchet of up to 4 hits, and a nudge early or late of up to half a step.
 - **Locks.** A step can change any of these for itself, Elektron-style: pitch, start,
-  cutoff, resonance, level, the two sends, which sample, and direction. Up to 1024 locks
-  and 2048 steps a project.
+  cutoff, resonance, level, the two sends, which sample, direction, LFO depth and the
+  filter envelope. Up to 1024 locks and 2048 steps a project.
 - **Swing** from 50% (straight) to 75%, on the off-beat of each pair of steps.
 - **Bay Mud's code, shared:** its binary reader and writer (`seq/binary_io.h`) and tap
   tempo (`seq/tap_tempo.h`). Sistra's sequencer is its own, because Bay Mud's sends MIDI
@@ -297,6 +318,14 @@ The audio path's code is in IRAM too, about 12KB with the ADPCM decoder (see CPU
 heap on the board, playing `stress-adpcm.sis`, was 38KB, and 32KB at its lowest since
 start-up. `sistra-bench` has 16KB less, for a buffer of its own: it measured 22KB.
 
+Modulation and the IMU added 3KB of static RAM (258,572 bytes to 261,564, in `pio run -e
+sistra`): 12 bytes a sound and 2 for the shake in `Project` (and as much again in its decode
+scratch, on the heap), about 60 bytes a voice and 24 a track in `Engine`, and 16 bytes in
+each of the player's 48 queued hits, whose modulation is kept to 14 bytes for that reason.
+With the motion task's 3KB stack, the heap should be about 6KB lower than the figures
+above. That's not yet measured on a board. `sistra-bench`'s own buffer went down from
+16KB to 12.8KB to make room.
+
 ## CPU
 
 The voices are nearly all of it. `sistra-bench` (below) measured, on a board with 14
@@ -336,6 +365,11 @@ Getting there took three changes, each measured on the board:
   voices 12% slower too (47% for 24, not 42%) until they were apart.
 The sequencer, the mic and the meters come on top, and Diagnostics on the System page shows
 the whole of it while playing.
+
+**Modulation**, not yet measured on a board: `sistra-bench` has two loads for it, "24
+voices, mixed, mod" and "ADPCM 24, mixed, mod", with an LFO on every voice's cutoff (half
+the voices their own, half their track's) and tilt on their pitch. On the desktop, the
+same on 24 low-pass voices cost 4% more than without.
 
 Two things got it there from an average of 61-74% and peaks of up to 93%:
 

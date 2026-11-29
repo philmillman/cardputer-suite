@@ -56,9 +56,56 @@ Voice* Engine::allocate() {
   return best;
 }
 
-void Engine::noteOn(int track, const VoiceParams& params, uint8_t note, int offset,
+void Engine::setTrackLfo(int track, LfoShape shape, LfoTrigger trigger, float hz) {
+  if (track < 0 || track >= kTracks) return;
+  TrackLfo& t = lfos_[track];
+  t.shape = shape;
+  t.trigger = trigger;
+  t.hz = hz;
+}
+
+void Engine::shake() {
+  for (TrackLfo& t : lfos_) {
+    if (t.trigger == LfoTrigger::Shake) t.lfo.restart(rng_);
+  }
+}
+
+void Engine::restartLfos() {
+  for (TrackLfo& t : lfos_) {
+    if (t.trigger == LfoTrigger::Free) t.lfo.restart(rng_);
+  }
+}
+
+float Engine::startOffset(int track, const VoiceMod& m) const {
+  // A Hit LFO starts its cycle with the hit, so it reads its shape's start.
+  float lfo = 0.0f;
+  if (m.trigger == LfoTrigger::Hit) {
+    lfo = Lfo{}.value(m.shape);
+  } else if (track >= 0 && track < kTracks) {
+    lfo = lfos_[track].value;
+  }
+  ModOffsets o;
+  if (m.lfoTarget == ModTarget::Start) o.add(ModTarget::Start, lfo * VoiceMod::depth(m.lfoDepth));
+  if (m.tiltXTarget == ModTarget::Start) {
+    o.add(ModTarget::Start, tiltX_ * VoiceMod::depth(m.tiltXDepth));
+  }
+  if (m.tiltYTarget == ModTarget::Start) {
+    o.add(ModTarget::Start, tiltY_ * VoiceMod::depth(m.tiltYDepth));
+  }
+  return o.start;
+}
+
+void Engine::noteOn(int track, const VoiceParams& given, uint8_t note, int offset,
                     int chokeGroup, int poly) {
   if (track < 0 || track >= kChannels) return;
+  VoiceParams moved;
+  const VoiceParams* params = &given;
+  if (given.mod.movesStart()) {
+    moved = given;
+    const float start = moved.start + startOffset(track, moved.mod);
+    moved.start = start < 0.0f ? 0.0f : (start > 1.0f ? 1.0f : start);
+    params = &moved;
+  }
   chokeGroup_[track] = static_cast<int8_t>(chokeGroup);
   if (chokeGroup > 0) {
     for (Voice& v : voices_) {
@@ -86,7 +133,7 @@ void Engine::noteOn(int track, const VoiceParams& params, uint8_t note, int offs
     }
   }
   Voice* v = allocate();
-  v->start(params, track, note, ++order_, offset);
+  v->start(*params, track, note, ++order_, offset);
 }
 
 void Engine::noteOff(int track, uint8_t note, int offset) {
@@ -139,9 +186,17 @@ void Engine::render(float* out) {
     next[t] = gain_[t] + (gainTarget_[t] - gain_[t]) * 0.2f;
     if (std::fabs(next[t] - gainTarget_[t]) < 1e-4f) next[t] = gainTarget_[t];
   }
+  // The tracks' shared LFOs, then each modulated voice's next block.
+  constexpr float kBlockSeconds = static_cast<float>(kBlockFrames) / static_cast<float>(kSampleRate);
+  for (TrackLfo& t : lfos_) {
+    if (t.hz <= 0.0f) continue;
+    t.value = t.lfo.value(t.shape);
+    t.lfo.advance(t.hz * kBlockSeconds, rng_);
+  }
   for (Voice& v : voices_) {
     if (!v.active()) continue;
     const int t = v.track();
+    if (v.modulated()) v.modulate(t < kTracks ? lfos_[t].value : 0.0f, tiltX_, tiltY_);
     v.render(dry, delaySend, reverbSend, gain_[t], next[t]);
   }
   for (int t = 0; t < kChannels; ++t) gain_[t] = next[t];

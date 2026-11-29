@@ -80,6 +80,8 @@ colours of Sistra's records.
   sound's settings, with swing, ratchets, nudges and chance.
 - **Each sound** has trimming down to 5ms, cropping to a new file, loops, an envelope, a
   filter, choke groups, and sends to a delay and a reverb.
+- **Modulation:** an LFO per sound on pitch, cutoff, level or start, a filter envelope,
+  velocity to cutoff, and the board's tilt; a shake can stutter a track.
 - **Recording** from the mic or from Sistra's own output, for resampling.
 - **USB MIDI:** it follows MIDI clock, and notes play its tracks.
 

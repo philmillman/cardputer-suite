@@ -65,6 +65,8 @@ enum class Param : uint8_t {
   ReverbSend,  // 0..127
   Sample,      // slot 0..31
   Reverse,     // 0 or 1
+  LfoDepth,    // value - 100 percent
+  FenvAmount,  // value - 100 percent
   kCount,
 };
 const char* paramName(Param p);
@@ -130,6 +132,20 @@ struct Sound {
   uint8_t reverbSend = 0;
   uint8_t choke = 0;  // 0, or a group 1..4
   uint8_t poly = 1;   // 1..4 notes at once
+
+  // Modulation (sistra/mod.h). Depths are percent, -100..100.
+  LfoShape lfoShape = LfoShape::Sine;
+  uint8_t lfoRate = 4;  // index, see lfoRateName(): 1 bar
+  ModTarget lfoTarget = ModTarget::Off;
+  LfoTrigger lfoTrigger = LfoTrigger::Free;
+  int8_t lfoDepth = 0;
+  int8_t fenvAmount = 0;  // the filter envelope: 100 starts 4 octaves up
+  uint8_t fenvDecay = 60;  // 0..127, see envelopeMs()
+  int8_t velCutoff = 0;   // 100 moves the cutoff 4 octaves up at full velocity
+  ModTarget tiltXTarget = ModTarget::Off;
+  ModTarget tiltYTarget = ModTarget::Off;
+  int8_t tiltXDepth = 0;
+  int8_t tiltYDepth = 0;
 };
 
 struct Track {
@@ -166,6 +182,10 @@ struct Mix {
   uint8_t reverbDamp = 50;
   uint8_t reverbReturn = 90;
   uint8_t master = 100;
+  // A shake of the board plays this track (0 is none, 1..16 a track), this many times at
+  // 1/16 apart: a stutter.
+  uint8_t shakeTrack = 0;
+  uint8_t shakeRepeats = 4;
 };
 
 struct Project {
@@ -202,6 +222,10 @@ struct Project {
 float envelopeMs(uint8_t value);
 // 0..127 to Hz, 20Hz to 16kHz.
 float cutoffHz(uint8_t value);
+// The most a shake can repeat its track.
+constexpr int kMaxShakeRepeats = 8;
+// A sound's modulation for one hit, with its locked depths (percent, -100..100), at `bpm`.
+VoiceMod modFor(const Sound& sound, int lfoDepth, int fenvAmount, float bpm);
 // Everything one note needs: the track's sound, with the step's locks over it.
 // `locks` is from LockPool::forStep, or null. `extraSemitones` is for notes played from
 // MIDI on a poly track.

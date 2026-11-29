@@ -187,6 +187,9 @@ inline int renderPages(const std::string& outDir, const Save& save) {
       {"sistra_sound_end", "fn+3 ] ] ] ] ] ] down down down down", nullptr},
       {"sistra_sound_end_zoom", "fn+3 ] ] ] ] ] ] down down down z z down", nullptr},
       {"sistra_sound_crop", "fn+3 down down down 1 down 7 down enter", nullptr},
+      // The modulation rows: a pad with an LFO on its cutoff, a filter envelope and tilt.
+      {"sistra_sound_mod", "fn+3 ] ] ] ] ] down down down down down down down down down down down down down down down down down down down down down down down = = down down = = down = down binc binc binc down "
+                           "binc binc binc binc down down down = down binc binc binc binc binc", nullptr},
       {"sistra_record", "fn+5", [](Rig& r) { r.fake->hum(3, 9000); }},
       {"sistra_record_waiting", "fn+5 down down = up up enter", nullptr},
       {"sistra_record_recording", "", [](Rig& r) {

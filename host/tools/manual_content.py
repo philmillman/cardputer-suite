@@ -262,7 +262,8 @@ def bay_mud():
          "tempo"],
         ["<m>2 Steps</m>", "The selected track's steps, 16 at a time"],
         ["<m>3 Track</m>", "Output, channel, the synth's sound, voices and level, length, step "
-         "size, mute, arp and MIDI effects"],
+         "size, mute, arp and MIDI effects. <k>Enter</k> on Modulators opens the track's four "
+         "CC modulators: LFOs, envelopes or the board's motion"],
         ["<m>4 Project</m>", "Tempo, clock, the synth's effects, pattern length, clearing, 8 save "
          "slots, and projects on the SD card"],
         ["<m>5 System</m>", "Settings shared by every mode"],
@@ -377,8 +378,15 @@ def bay_mud():
     s += [P("Envelopes fire on notes coming in over USB or DIN, from the channel set by <b>Notes "
             "from</b> on Clock, or any. Those notes aren't passed on. <m>Every note</m> fires on "
             "each note, <m>Legato</m> only on a note that starts while none are held, and "
-            "<m>Each bar</m> once a bar with no notes needed. Times run from 0 to 4 bars; "
+            "<m>Each bar</m> once a bar with no notes needed, and <m>Each shake</m> on every "
+            "shake of the board. Times run from 0 to 4 bars; "
             "<b>One shot</b> runs through decay and release however short the note.")]
+    s += h2("Motion")
+    s += screens([("lfo_edit_motion", "Edit: a slot moved by tilting the board")], cols=2)
+    s += [P("A <m>Motion</m> slot sends the board's tilt, left to right or towards and away from "
+            "you, or how hard it's shaken, from Low to High with level in the middle. It runs "
+            "whether or not the clock does, and only sends when the value changes. <k>Enter</k> "
+            "on Motion on the System page takes the way you hold the board as level.")]
     s += h2("Clock and CC rate")
     s += screens([("lfo_clock", "Clock")], cols=2)
     s += [P("On the internal clock, <b>Send clock</b> sends MIDI clock and Start/Stop so other "
@@ -1048,9 +1056,24 @@ def sistra():
          "hat"],
         ["Notes at once", "1 cuts the last note off; up to 4 let them ring together"],
         ["MIDI note", "The note that plays it on the drum channel"],
+        ["LFO to", "What the LFO moves: pitch, cutoff, level, or the start of each hit. Then "
+         "its shape, its rate (1/16 to 8 bars with the tempo, or 0.1 to 16Hz), whether it "
+         "restarts with each hit or each shake of the board, and its depth"],
+        ["Filter env", "Starts the cutoff up to 4 octaves away and falls back over its decay"],
+        ["Velocity to cutoff", "Harder hits open the filter, or close it below 0"],
+        ["Tilt X to, Tilt Y to", "Tilting the board moves any of the LFO's targets"],
     ], [100, W - 100])
     s += screens([("sistra_sound", "A kick, as it came"),
                   ("sistra_sound_filter", "Further down: the filter and sends")])
+    s += h2("Modulation")
+    s += screens([("sistra_sound_mod", "A pad: an LFO on its cutoff, a filter envelope and tilt")],
+                 cols=2)
+    s += [P("A free LFO is the track's, shared by all its hits and started with the pattern; one "
+            "that restarts with each hit runs its own. Steps can lock the LFO's depth and the "
+            "filter envelope, as any other setting. Tilt goes from -1 to 1 over 40 degrees "
+            "either side of level; <k>Enter</k> on Motion on the System page takes the way you "
+            "hold the board as level. On the Project page, <m>Shake plays</m> picks a track a "
+            "shake stutters, 1 to 8 times a sixteenth apart.")]
     s += h2("Trimming and cropping")
     s += screens([("sistra_sound_trim", "Moving Start, zoomed in x16: at 0.065s"),
                   ("sistra_sound_crop", "Crop asks first")])

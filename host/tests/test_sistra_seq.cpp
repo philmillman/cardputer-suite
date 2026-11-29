@@ -207,7 +207,7 @@ TEST(sistra_project_file_round_trips) {
   const int size = encodeProject(*p, nullptr, 0);
   std::vector<uint8_t> bytes(static_cast<size_t>(size));
   CHECK_EQ(encodeProject(*p, bytes.data(), size), size);
-  CHECK(size < 1024);  // sparse: a few hundred bytes
+  CHECK(size < 1280);  // sparse: about a kilobyte, most of it the 16 sounds
   CHECK(bytes[0] == 'S' && bytes[1] == 'I' && bytes[2] == 'S' && bytes[3] == 'T');
   CHECK(decodeProject(bytes.data(), size, nullptr));
   auto q = std::make_unique<Project>();
@@ -470,4 +470,133 @@ TEST(sistra_player_midi_note_map_and_channels) {
   CHECK(!rig->player.playing());
   rig->player.midi(midi::Event::realtime(midi::kContinue));
   CHECK(rig->player.playing());
+}
+
+// ---- Modulation and the board's motion
+
+TEST(sistra_shake_stutters_the_shake_track) {
+  auto rig = std::make_unique<Rig>();
+  rig->project->mix.shakeTrack = 3;  // track 3, playing or not
+  rig->project->mix.shakeRepeats = 3;
+  rig->player.setMotion(0.0f, 0.0f, 7);  // where the count was: no shake
+  CHECK(rig->onsets(kSixteenth).empty());
+  rig->player.setMotion(0.0f, 0.0f, 8);
+  const std::vector<uint64_t> on = rig->onsets(kSixteenth * 4);
+  CHECK_EQ(on.size(), 3);
+  if (on.size() == 3) {
+    CHECK_EQ(on[1] - on[0], kSixteenth);
+    CHECK_EQ(on[2] - on[1], kSixteenth);
+  }
+  CHECK_EQ(rig->player.hits(2), 3);
+  // No shake track: a shake plays nothing.
+  rig->project->mix.shakeTrack = 0;
+  rig->player.setMotion(0.0f, 0.0f, 9);
+  CHECK(rig->onsets(kSixteenth * 2).empty());
+}
+
+TEST(sistra_hits_take_their_modulation_and_locks) {
+  auto p = std::make_unique<Project>();
+  Sound& s = p->tracks[5].sound;
+  s.lfoTarget = ModTarget::Cutoff;
+  s.lfoDepth = 40;
+  s.lfoRate = 4;  // 1 bar
+  s.fenvAmount = -50;
+  s.tiltXTarget = ModTarget::Pitch;
+  s.tiltXDepth = 25;
+  s.velCutoff = 100;
+  s.cutoff = 64;
+  VoiceParams plain = voiceFor(*p, 5, nullptr, nullptr, 127);
+  CHECK(plain.mod.lfoTarget == ModTarget::Cutoff);
+  CHECK_EQ(plain.mod.lfoDepth, 40);
+  CHECK_EQ(plain.mod.lfoCentiHz, 50);  // a bar at 120 BPM: 0.5Hz
+  CHECK(std::fabs(plain.mod.fenvOctaves() + 2.0f) < 1e-5f);
+  CHECK_EQ(plain.mod.tiltXDepth, 25);
+  // Full velocity opens the filter four octaves.
+  CHECK(std::fabs(plain.cutoffHz / cutoffHz(64) - 16.0f) < 0.01f);
+  // A step's locks set the depths for itself.
+  int16_t locks[static_cast<int>(Param::kCount)];
+  for (int16_t& l : locks) l = -1;
+  locks[static_cast<int>(Param::LfoDepth)] = 100 - 80;
+  locks[static_cast<int>(Param::FenvAmount)] = 100;
+  const VoiceParams locked = voiceFor(*p, 5, locks, nullptr, 127);
+  CHECK_EQ(locked.mod.lfoDepth, -80);
+  CHECK_EQ(locked.mod.fenvAmount, 0);
+  CHECK_EQ(lockDefault(p->tracks[5], Param::LfoDepth), 140);
+  CHECK_EQ(lockMax(Param::FenvAmount), 200);
+  // A sound with no modulation: nothing moves.
+  CHECK(!voiceFor(*p, 0, nullptr, nullptr, 100).mod.active());
+}
+
+TEST(sistra_project_file_keeps_modulation) {
+  auto p = std::make_unique<Project>();
+  Sound& s = p->tracks[9].sound;
+  s.lfoShape = LfoShape::Smooth;
+  s.lfoRate = 13;
+  s.lfoTarget = ModTarget::Level;
+  s.lfoTrigger = LfoTrigger::Shake;
+  s.lfoDepth = -70;
+  s.fenvAmount = 60;
+  s.fenvDecay = 30;
+  s.velCutoff = -20;
+  s.tiltXTarget = ModTarget::Start;
+  s.tiltYTarget = ModTarget::Cutoff;
+  s.tiltXDepth = 10;
+  s.tiltYDepth = -100;
+  p->mix.shakeTrack = 16;
+  p->mix.shakeRepeats = 8;
+  p->locks.set(1, 9, 3, Param::FenvAmount, 0);
+  const int size = encodeProject(*p, nullptr, 0);
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  encodeProject(*p, bytes.data(), size);
+  auto q = std::make_unique<Project>();
+  CHECK(decodeProject(bytes.data(), size, q.get()));
+  const Sound& t = q->tracks[9].sound;
+  CHECK(t.lfoShape == LfoShape::Smooth);
+  CHECK_EQ(t.lfoRate, 13);
+  CHECK(t.lfoTarget == ModTarget::Level);
+  CHECK(t.lfoTrigger == LfoTrigger::Shake);
+  CHECK_EQ(t.lfoDepth, -70);
+  CHECK_EQ(t.fenvAmount, 60);
+  CHECK_EQ(t.fenvDecay, 30);
+  CHECK_EQ(t.velCutoff, -20);
+  CHECK(t.tiltXTarget == ModTarget::Start);
+  CHECK(t.tiltYTarget == ModTarget::Cutoff);
+  CHECK_EQ(t.tiltXDepth, 10);
+  CHECK_EQ(t.tiltYDepth, -100);
+  CHECK_EQ(q->mix.shakeTrack, 16);
+  CHECK_EQ(q->mix.shakeRepeats, 8);
+  CHECK_EQ(q->locks.get(1, 9, 3, Param::FenvAmount), 0);
+}
+
+TEST(sistra_project_file_reads_version_1) {
+  // A version 2 file of a project with no name, chain or samples, made version 1: no
+  // shake bytes after the mix, and each sound without its last 12 bytes.
+  auto p = std::make_unique<Project>();
+  p->tracks[4].sound.pitch = 7;
+  p->tracks[4].sound.lfoTarget = ModTarget::Pitch;  // dropped below
+  p->tracks[4].sound.lfoDepth = 50;
+  p->mix.master = 77;
+  p->locks.set(0, 4, 2, Param::Cutoff, 30);
+  const int size = encodeProject(*p, nullptr, 0);
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  encodeProject(*p, bytes.data(), size);
+  constexpr int kMixAt = 13;
+  constexpr int kTracksAt = kMixAt + 11 + 1 + 1 + kPatterns * kTracks;
+  constexpr int kTrackBytes = 24 + 12 + 4;
+  for (int t = kTracks - 1; t >= 0; --t) {
+    const auto at = bytes.begin() + kTracksAt + t * kTrackBytes + 24;
+    bytes.erase(at, at + 12);
+  }
+  bytes.erase(bytes.begin() + kMixAt + 9, bytes.begin() + kMixAt + 11);
+  bytes[4] = 1;
+  auto q = std::make_unique<Project>();
+  q->tracks[4].sound.tiltXDepth = 99;  // nothing left behind
+  q->mix.shakeTrack = 5;
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), q.get()));
+  CHECK_EQ(q->tracks[4].sound.pitch, 7);
+  CHECK(q->tracks[4].sound.lfoTarget == ModTarget::Off);
+  CHECK_EQ(q->tracks[4].sound.tiltXDepth, 0);
+  CHECK_EQ(q->mix.master, 77);
+  CHECK_EQ(q->mix.shakeTrack, 0);
+  CHECK_EQ(q->locks.get(0, 4, 2, Param::Cutoff), 30);
 }

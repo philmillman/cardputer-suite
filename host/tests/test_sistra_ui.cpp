@@ -561,3 +561,46 @@ TEST(sistra_sound_zooms_only_when_asked) {
   rig->keys("z z z");  // x64 on a short kick still draws
   rig->app.draw(canvas);
 }
+
+TEST(sistra_sound_sets_up_modulation) {
+  auto rig = demoRig();
+  std::string downs;
+  for (int i = 0; i < 23; ++i) downs += "down ";
+  rig->keys(("fn+3 " + downs).c_str());  // LFO to
+  rig->keys("= =");  // Off -> Pitch -> Cutoff
+  const sistra::Sound& s = rig->fake->project().tracks[0].sound;
+  CHECK(s.lfoTarget == sistra::ModTarget::Cutoff);
+  rig->keys("down down binc");  // rate: 1 bar, four on to 8 bars
+  CHECK_EQ(s.lfoRate, 8);
+  rig->keys("down = down binc binc dec");  // restart Each hit, depth +19
+  CHECK(s.lfoTrigger == sistra::LfoTrigger::Hit);
+  CHECK_EQ(s.lfoDepth, 19);
+  rig->keys("down bdec");  // filter env -10
+  CHECK_EQ(s.fenvAmount, -10);
+  rig->keys("down down down =");  // tilt X to Pitch
+  CHECK(s.tiltXTarget == sistra::ModTarget::Pitch);
+  rig->keys("down dec");
+  CHECK_EQ(s.tiltXDepth, -1);
+}
+
+TEST(sistra_project_sets_the_shake_track) {
+  auto rig = demoRig();
+  std::string downs;
+  for (int i = 0; i < 12; ++i) downs += "down ";
+  rig->keys(("fn+7 " + downs).c_str());  // from Tempo to Shake plays
+  rig->keys("= = =");
+  CHECK_EQ(rig->fake->project().mix.shakeTrack, 3);
+  rig->keys("down = =");
+  CHECK_EQ(rig->fake->project().mix.shakeRepeats, 6);
+  rig->keys("up dec dec dec dec");  // round past nothing to 16
+  CHECK_EQ(rig->fake->project().mix.shakeTrack, 16);
+}
+
+TEST(sistra_steps_lock_modulation_depth) {
+  auto rig = demoRig();
+  rig->keys("fn+2 right enter");  // track 1, step 2
+  // The lock cycle reaches the new settings: `l` starts on Cutoff, and seven more presses
+  // go on to LFO depth.
+  rig->keys("l l l l l l l l =");
+  CHECK_EQ(rig->fake->project().locks.get(0, 0, 1, sistra::Param::LfoDepth), 101);
+}
