@@ -405,6 +405,14 @@ void DiagnosticsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
 
 // ---- System ----
 
+void formatMotion(const SystemStatus& s, char* out, int size) {
+  if (!s.motionPresent) {
+    copyText(out, size, "none");
+    return;
+  }
+  std::snprintf(out, size, "X %+d  Y %+d deg", s.motionRoll, s.motionPitch);
+}
+
 void SystemScreen::build(App& app, ListRow* rows) {
   const SystemStatus& s = app.status();
   SystemModel& system = app.system();
@@ -490,6 +498,17 @@ void SystemScreen::build(App& app, ListRow* rows) {
   battery.info = true;
   formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
 
+  ListRow& motion = rows[kMotion];
+  motion.label = "Motion";
+  formatMotion(s, motion.value, sizeof(motion.value));
+  motion.valueColor = s.motionPresent ? kText : kTextDim;
+  if (s.motionPresent) {
+    motion.bar = s.motionShake;
+    motion.opens = true;  // Enter levels it
+  } else {
+    motion.info = true;
+  }
+
   ListRow& version = rows[kVersion];
   version.label = "Firmware";
   copyText(version.value, sizeof(version.value), kFirmwareVersion);
@@ -545,6 +564,11 @@ bool SystemScreen::onKey(const KeyAction& key, App& app) {
     case kSdCard:
       app.system().runSdTest();
       app.toast("Testing SD card");
+      break;
+    case kMotion:
+      if (!app.status().motionPresent) return false;
+      app.system().levelMotion();
+      app.toast("Level now");
       break;
     case kDiagnostics:
       app.push(&diagnostics_);

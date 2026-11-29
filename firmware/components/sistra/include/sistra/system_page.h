@@ -48,6 +48,7 @@ class SystemPage : public ui::Screen {
     kSdCard,
     kPool,
     kBattery,
+    kMotion,
     kMemory,
     kDiagnostics,
     kFlasher,

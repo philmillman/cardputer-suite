@@ -53,6 +53,7 @@
   const begin = () => {
     if (gestured) return;
     gestured = true;
+    askForOrientation();
     overlay.textContent = "Starting…";
     maybeStart();
   };
@@ -286,6 +287,66 @@
       held.delete(e.code || e.key);
     }
     Module._sim_key(key[0], pressed ? 1 : 0, key[1] ? 1 : 0);
+  }
+
+  // ---- Motion: a drag on the screen tilts the board, as does tilting a phone ----
+
+  const tilt = { roll: 0, pitch: 0 };
+  const clampTilt = (v) => Math.max(-60, Math.min(60, v));
+  function sendTilt() {
+    if (started) Module._sim_tilt(tilt.roll, tilt.pitch);
+  }
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!started) return;
+    drag = { x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const r = canvas.getBoundingClientRect();
+    tilt.roll = clampTilt(tilt.roll + (120 * (e.clientX - drag.x)) / r.width);
+    tilt.pitch = clampTilt(tilt.pitch + (120 * (e.clientY - drag.y)) / r.height);
+    drag = { x: e.clientX, y: e.clientY };
+    sendTilt();
+  });
+  const endDrag = () => {
+    drag = null;
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  document.getElementById("shake").addEventListener("click", () => {
+    if (started) Module._sim_shake();
+  });
+  document.getElementById("level").addEventListener("click", () => {
+    tilt.roll = 0;
+    tilt.pitch = 0;
+    sendTilt();
+  });
+
+  // A phone held in portrait: gamma is left and right, beta towards and away from you,
+  // taken from how it was held when the page started.
+  let orientationZero = null;
+  function onOrientation(e) {
+    if (e.beta === null || e.gamma === null || !started) return;
+    if (!orientationZero) orientationZero = { beta: e.beta, gamma: e.gamma };
+    tilt.roll = clampTilt(e.gamma - orientationZero.gamma);
+    tilt.pitch = clampTilt(orientationZero.beta - e.beta);
+    sendTilt();
+  }
+  function askForOrientation() {
+    const D = window.DeviceOrientationEvent;
+    if (!D) return;
+    // Safari on iOS asks first, and only from a click or a key.
+    if (typeof D.requestPermission === "function") {
+      D.requestPermission()
+        .then((answer) => {
+          if (answer === "granted") window.addEventListener("deviceorientation", onOrientation);
+        })
+        .catch(() => {});
+    } else {
+      window.addEventListener("deviceorientation", onOrientation);
+    }
   }
 
   window.addEventListener("keydown", (e) => onKey(e, true));

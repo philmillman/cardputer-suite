@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "../app/crash_log.h"
+#include "../app/motion_task.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -164,6 +165,8 @@ extern "C" void app_main(void) {
   report("USB", platform::usbMidiBegin(sistra_fw::onUsbMidi, nullptr));
   setStage("battery");
   report("Battery", platform::batteryBegin());
+  setStage("motion");
+  if (!app::motionBegin()) ESP_LOGW(kTag, "no motion sensor");
   setStage("sd");
   const bool sd = platform::sdMount() == ESP_OK;
   gSystem.setSdStatus(sd ? "mounted" : "no card");

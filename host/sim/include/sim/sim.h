@@ -45,6 +45,14 @@ void pushKey(const platform::KeyEvent& event, bool arrow);
 bool popKey(platform::KeyEvent& event);
 bool place(char key, uint8_t& row, uint8_t& col);
 
+// The board's motion, for the stand-in IMU: how far it's tilted, in degrees (right edge
+// down and top edge down are +), and a shake.
+void setTilt(float rollDegrees, float pitchDegrees);
+void shake();
+void tilt(float& rollDegrees, float& pitchDegrees);
+// True once for each shake() since the last call.
+bool takeShake();
+
 // Starts the firmware's app_main on its own thread.
 void startFirmware();
 // Restarts the simulator, from any thread: the front end starts the firmware over.

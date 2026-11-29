@@ -120,6 +120,9 @@ The Cardputer's keys are where they are on the computer's keyboard. Also:
 | Backspace | Del |
 | Return | Enter |
 | F1 | plugs a Workshop Computer in or out |
+| Mouse drag | tilts the board, for the motion sources |
+| F2 | shakes the board |
+| F3 | puts the board back level |
 
 Cmd is left to the computer, so Cmd+Q quits. Keys don't repeat, as on the board.
 

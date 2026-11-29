@@ -42,6 +42,11 @@ struct SystemStatus {
   int batteryMv = 0;         // 0 when it can't be read
   int batteryPercent = -1;   // -1 when unknown
   BatteryState batteryState = BatteryState::Unknown;
+  // The IMU: degrees from level, and how hard it's being shaken (0..1).
+  bool motionPresent = false;
+  int motionRoll = 0;
+  int motionPitch = 0;
+  float motionShake = 0.0f;
   char lastKey[12] = "-";
   uint32_t uptimeSeconds = 0;
 };
@@ -81,6 +86,9 @@ class SystemModel {
   // Restarts into the other firmware. Returns false, having changed nothing, when its
   // image can't be started.
   virtual bool switchFirmware() { return false; }
+
+  // Takes the way the board is held now as level, for the motion sources.
+  virtual void levelMotion() {}
 
   // The result shows up in SystemStatus::sd.
   virtual void runSdTest() = 0;

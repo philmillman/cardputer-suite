@@ -41,6 +41,13 @@ EMSCRIPTEN_KEEPALIVE void sim_key(int key, int pressed, int arrow) {
   sim::pushKey(k, arrow != 0);
 }
 
+// The board's tilt in degrees (right edge down and top edge down are +), and a shake.
+EMSCRIPTEN_KEEPALIVE void sim_tilt(float rollDegrees, float pitchDegrees) {
+  sim::setTilt(rollDegrees, pitchDegrees);
+}
+
+EMSCRIPTEN_KEEPALIVE void sim_shake() { sim::shake(); }
+
 EMSCRIPTEN_KEEPALIVE uint32_t sim_frame() { return sim::frameCount(); }
 
 // Copies the screen to `out` (kWidth * kHeight of 0x00RRGGBB) and returns how bright the

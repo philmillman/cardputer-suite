@@ -161,6 +161,32 @@ bool place(char key, uint8_t& row, uint8_t& col) {
   return false;
 }
 
+namespace {
+std::atomic<float> gRoll{0.0f};
+std::atomic<float> gPitch{0.0f};
+std::atomic<int> gShakes{0};
+}  // namespace
+
+void setTilt(float rollDegrees, float pitchDegrees) {
+  gRoll.store(rollDegrees);
+  gPitch.store(pitchDegrees);
+}
+
+void tilt(float& rollDegrees, float& pitchDegrees) {
+  rollDegrees = gRoll.load();
+  pitchDegrees = gPitch.load();
+}
+
+void shake() { gShakes.fetch_add(1); }
+
+bool takeShake() {
+  int n = gShakes.load();
+  while (n > 0) {
+    if (gShakes.compare_exchange_weak(n, n - 1)) return true;
+  }
+  return false;
+}
+
 void pushKey(const platform::KeyEvent& event, bool arrow) {
   platform::KeyEvent k = event;
   place(k.key, k.row, k.col);

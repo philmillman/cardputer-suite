@@ -76,6 +76,32 @@ limit on this board isn't known. Measure both before building it.
 The host driver is `platform/usb_midi_host`, which reads and sends MIDI. M5Liven's
 `src/transport/UsbMidiSource.cpp` (MIT) was the reference for its structure.
 
+## IMU
+
+A Bosch BMI270 (accelerometer and gyro) shares the I2C bus on G8 and G9 with the codec
+and the keyboard controller. M5Stack's pin map gives it no interrupt line, so it's
+polled.
+
+- **Driver:** `platform/imu`. It probes 0x69, then 0x68, as M5Unified does. Then it sends
+  the chip the 8KB config file that Bosch's Sensor API uploads at every start (BSD-3,
+  `platform/src/bmi270_config.inl`, in flash). Accel is set to ±4g and gyro to ±1000
+  degrees a second, both at 100Hz.
+- **Polling:** `main/app/motion_task` reads it every 10ms, on core 0 at priority 8. Each
+  read is a 12-byte burst, about 0.35ms of the bus. `motion::Tracker` (`components/motion`)
+  turns the readings into tilt and shakes, and `motion::publish()` hands them to the audio
+  and sequencer tasks without a lock.
+- **Tilt** is gravity's direction, smoothed over about 60ms. It holds still while the
+  board is jolted, and reaches ±1 at 40 degrees from level, with a 3 degree dead zone.
+- **Level:** Enter on the System page's Motion row takes how the board is held now as
+  level. It's kept in NVS, namespace `motion`.
+- **A shake** is spin above 200 degrees a second or a jolt beyond 0.4g, growing to full
+  strength 600 degrees a second or 1.2g further on. It counts once it passes half
+  strength, and again only after it has dropped and 0.25s have passed.
+- **Not checked on a board yet:** the axes. The driver assumes the chip's axes are the
+  board's, in `kBoardAxes` in `imu.cpp`. The bring-up build's IMU line shows the raw
+  accel: lying flat should read z +1, and tilting the right edge down and the top edge
+  down should raise X and Y.
+
 ## Memory
 
 The ESP32-S3FN8 has 8MB flash and no PSRAM, so all audio buffers use internal RAM (about

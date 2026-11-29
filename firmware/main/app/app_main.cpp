@@ -7,6 +7,7 @@
 #include "board_system.h"
 #include "crash_log.h"
 #include "engine.h"
+#include "motion_task.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -355,6 +356,9 @@ extern "C" void app_main(void) {
   report("DIN", platform::dinMidiBegin(app::onDinMidi, nullptr));
   setStage("data");
   report("Flash storage", app::dataBegin());
+  // After NVS, where its level is kept. No IMU isn't an error worth a message.
+  setStage("motion");
+  if (!app::motionBegin()) ESP_LOGW(kTag, "no motion sensor");
   setStage("battery");
   report("Battery", platform::batteryBegin());
   setStage("sd");

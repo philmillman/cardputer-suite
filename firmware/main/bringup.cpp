@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "app/motion_task.h"
 #include "esp_attr.h"
 #include "esp_cpu.h"
 #include "esp_log.h"
@@ -377,6 +378,17 @@ void drawStatus() {
                 gSequencer.playing() ? "play" : "stop", gSequencer.stepPosition(0), gLastKey);
   print(line);
   print(gSdStatus);
+  // The axes: lying flat is z +1, right edge down raises X, top edge down raises Y.
+  const app::MotionStatus motion = app::motionStatus();
+  if (motion.present) {
+    std::snprintf(line, sizeof(line), "IMU %+.2f %+.2f %+.2f X%+d Y%+d s%lu",
+                  static_cast<double>(motion.ax), static_cast<double>(motion.ay),
+                  static_cast<double>(motion.az), static_cast<int>(motion.rollDegrees),
+                  static_cast<int>(motion.pitchDegrees), static_cast<unsigned long>(motion.shakes));
+  } else {
+    std::snprintf(line, sizeof(line), "IMU none");
+  }
+  print(line);
   // The least free stack each task has had, in bytes. Near zero means it's about to overflow.
   std::snprintf(line, sizeof(line), "Stack free audio %u seq %u",
                 gAudioTask ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(gAudioTask)) : 0u,
@@ -456,6 +468,8 @@ extern "C" void app_main(void) {
   report("Keyboard", keyboard.begin());
   setStage("din");
   report("DIN", platform::dinMidiBegin(onDinMidi, nullptr));
+  setStage("motion");
+  if (!app::motionBegin()) gDisplay.println("IMU not found");
 
   setStage("tasks");
   xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 20, &gAudioTask, 1);

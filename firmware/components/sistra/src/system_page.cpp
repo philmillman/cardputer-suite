@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "ui/app.h"
+#include "ui/screens.h"
 #include "ui/settings.h"
 #include "ui/theme.h"
 
@@ -72,6 +73,16 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   battery.info = true;
   ui::formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);
 
+  ui::ListRow& motion = add(kMotion, "Motion");
+  ui::formatMotion(s, motion.value, sizeof(motion.value));
+  motion.valueColor = s.motionPresent ? ui::kText : ui::kTextDim;
+  if (s.motionPresent) {
+    motion.bar = s.motionShake;
+    motion.opens = true;  // Enter levels it
+  } else {
+    motion.info = true;
+  }
+
   ui::ListRow& memory = add(kMemory, "Memory");
   memory.info = true;
   std::snprintf(memory.value, sizeof(memory.value), "%luK free  min %luK",
@@ -124,6 +135,10 @@ bool SystemPage::onKey(const ui::KeyAction& key, ui::App& app) {
   } else if (row == kSdCard) {
     system.runSdTest();
     app.toast("Testing SD card");
+  } else if (row == kMotion) {
+    if (!app.status().motionPresent) return false;
+    system.levelMotion();
+    app.toast("Level now");
   } else if (row == kDiagnostics) {
     app.push(&diagnostics_);
   } else if (row == kFlasher) {

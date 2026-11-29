@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../app/motion_task.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -56,8 +57,15 @@ void SistraSystem::status(ui::SystemStatus& out) const {
   out.batteryMv = battery.millivolts();
   out.batteryPercent = battery.percent();
   out.batteryState = battery.state();
+  const app::MotionStatus motion = app::motionStatus();
+  out.motionPresent = motion.present;
+  out.motionRoll = static_cast<int>(motion.rollDegrees);
+  out.motionPitch = static_cast<int>(motion.pitchDegrees);
+  out.motionShake = motion.shake;
   out.uptimeSeconds = static_cast<uint32_t>(now / 1000000);
 }
+
+void SistraSystem::levelMotion() { app::motionLevel(); }
 
 void SistraSystem::changed() {
   dirty_ = true;

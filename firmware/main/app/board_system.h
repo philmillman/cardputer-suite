@@ -38,6 +38,7 @@ class BoardSystem : public ui::SystemModel {
   bool switchFirmware() override;
   void runSdTest() override;
   void panic() override;
+  void levelMotion() override;
 
   // Applies the volume and brightness settings to the hardware.
   void applySettings();

@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -73,7 +74,8 @@ void printKeys() {
                "Keys: the Cardputer's own, plus\n"
                "  Ctrl = Fn   Option = Opt   Esc = `   arrows = Fn + ; . , /\n"
                "  Backspace = Del   Return = Enter   Cmd+Q quits\n"
-               "  F1 plugs a Workshop Computer in boot mode into the USB port, or unplugs it\n");
+               "  F1 plugs a Workshop Computer in boot mode into the USB port, or unplugs it\n"
+               "  Dragging with the mouse tilts the board, F2 shakes it and F3 levels it\n");
 }
 
 std::string selfPath(const char* argv0) {
@@ -203,11 +205,34 @@ int main(int argc, char** argv) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_QUIT) quit();
+      // A drag tilts the board: across the window is 60 degrees either way, and the tilt
+      // stays where the drag leaves it.
+      if (e.type == SDL_MOUSEMOTION && (e.motion.state & SDL_BUTTON_LMASK)) {
+        int w = 0;
+        int h = 0;
+        SDL_GetWindowSize(SDL_GetWindowFromID(e.motion.windowID), &w, &h);
+        float roll = 0.0f;
+        float pitch = 0.0f;
+        sim::tilt(roll, pitch);
+        if (w > 0 && h > 0) {
+          roll = std::max(-60.0f, std::min(60.0f, roll + 120.0f * e.motion.xrel / w));
+          pitch = std::max(-60.0f, std::min(60.0f, pitch + 120.0f * e.motion.yrel / h));
+          sim::setTilt(roll, pitch);
+        }
+      }
       if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat) {
         // Cmd is the computer's: Cmd+Q, Cmd+Tab and the like.
         if (e.key.keysym.mod & KMOD_GUI) continue;
         if (e.key.keysym.sym == SDLK_F1) {
           if (e.type == SDL_KEYDOWN) sim::togglePicoboot();
+          continue;
+        }
+        if (e.key.keysym.sym == SDLK_F2) {
+          if (e.type == SDL_KEYDOWN) sim::shake();
+          continue;
+        }
+        if (e.key.keysym.sym == SDLK_F3) {
+          if (e.type == SDL_KEYDOWN) sim::setTilt(0.0f, 0.0f);
           continue;
         }
         bool arrow = false;

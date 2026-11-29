@@ -31,6 +31,7 @@ class SistraSystem : public ui::SystemModel {
   void rebootToFlasher() override;
   void runSdTest() override;
   void panic() override;
+  void levelMotion() override;
 
   void applySettings();
   // Saves a couple of seconds after the last change. Call from the UI loop.

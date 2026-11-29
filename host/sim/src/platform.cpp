@@ -20,6 +20,7 @@
 #include "platform/din_midi.h"
 #include "platform/display.h"
 #include "platform/firmware_slot.h"
+#include "platform/imu.h"
 #include "platform/keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
@@ -137,6 +138,36 @@ bool sdSelfTest(char* message, size_t length) {
     std::snprintf(message, length, "write failed");
   }
   return ok;
+}
+
+// ---- IMU ----
+// Gravity from the front end's tilt, and a burst of spin for a shake.
+
+bool Imu::begin() {
+  present_ = true;
+  return true;
+}
+
+bool Imu::read(ImuSample& out) {
+  static int burst = 0;
+  if (sim::takeShake()) burst = 12;
+  float roll = 0.0f;
+  float pitch = 0.0f;
+  sim::tilt(roll, pitch);
+  const float r = roll * 0.01745329f;
+  const float p = pitch * 0.01745329f;
+  out = ImuSample{};
+  out.ax = -std::sin(r);
+  out.ay = -std::sin(p);
+  out.az = std::sqrt(std::max(0.0f, 1.0f - out.ax * out.ax - out.ay * out.ay));
+  if (burst > 0) {
+    // Back and forth, as a hand shakes it.
+    const float sign = (burst & 2) ? 1.0f : -1.0f;
+    out.gz = 900.0f * sign;
+    out.ax += 1.5f * sign;
+    --burst;
+  }
+  return true;
 }
 
 // ---- Battery ----

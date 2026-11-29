@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "engine.h"
+#include "motion_task.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -80,6 +81,11 @@ void BoardSystem::status(ui::SystemStatus& out) const {
   out.batteryMv = battery.millivolts();
   out.batteryPercent = battery.percent();
   out.batteryState = battery.state();
+  const MotionStatus motion = motionStatus();
+  out.motionPresent = motion.present;
+  out.motionRoll = static_cast<int>(motion.rollDegrees);
+  out.motionPitch = static_cast<int>(motion.pitchDegrees);
+  out.motionShake = motion.shake;
   std::snprintf(out.lastKey, sizeof(out.lastKey), "%s", lastKey_);
   out.uptimeSeconds = static_cast<uint32_t>(now / 1000000);
 }
@@ -129,6 +135,8 @@ void BoardSystem::runSdTest() {
 }
 
 void BoardSystem::panic() { enginePanic(); }
+
+void BoardSystem::levelMotion() { motionLevel(); }
 
 void BoardSystem::restart(const char* message) {
   saveSettings(settings_);

@@ -26,9 +26,10 @@ SIM_DRIVER_OBJ := $(patsubst $(SIM)/src/%.cpp,$(SIM_BUILD)/sim/%.o,$(SIM_CORE_SR
 sim_fw_obj = $(patsubst $(ROOT)/%.cpp,$(SIM_BUILD)/fw/%.o,$(1))
 SIM_LIB_OBJ := $(call sim_fw_obj,$(LIB_SRC))
 
-SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engine.cpp storage.cpp)
+SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engine.cpp storage.cpp \
+                    motion_task.cpp)
 SIM_SISTRA_SRC := $(addprefix $(FW)/main/sistra/,sistra_main.cpp sistra_engine.cpp sistra_files.cpp \
-                    sistra_store.cpp sistra_system.cpp sistra_bench.cpp)
+                    sistra_store.cpp sistra_system.cpp sistra_bench.cpp) $(FW)/main/app/motion_task.cpp
 SIM_CARDS_SRC := $(addprefix $(FW)/main/cards/,cards_main.cpp cards_net.cpp cards_store.cpp \
                    cards_system.cpp cards_worker.cpp)
 
