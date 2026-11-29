@@ -247,7 +247,7 @@ been sent.
 |---|---|
 | 1 Patterns | All 8 tracks of the current pattern, with the playhead. Up and down pick a track, as do `1` to `8`. Left and right change pattern. `-` and `=` change tempo |
 | 2 Steps | The selected track's steps, 16 at a time |
-| 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, arp and MIDI effects |
+| 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, arp and MIDI effects. Enter on Modulators opens the track's four CC modulators |
 | 4 Project | Tempo, clock, the internal synth's effects, pattern length, clearing, the save slots, and saving to and opening from the SD card |
 | 5 System | See below |
 
@@ -272,7 +272,7 @@ goes out. A new project starts with track 1 on the synth, so it makes sound on h
 
 **Sound** goes through the 16 factory presets and then the user presets, by name. Picking a
 user preset copies its sound into the project, with its macros applied: the first string's
-patch, as for factory presets. A `.mud` file carries it, so the project sounds the same on
+patch, as for factory presets, and the preset's modulation. A `.mud` file carries it, so the project sounds the same on
 another board or after the user preset changes or goes. **Synth FX** on Project does the
 same for the effects. The Sequencer reads the user presets at start-up for this.
 
@@ -311,7 +311,7 @@ it's still there after a restart. Project has 8 save slots. Saving to a used slo
 and starting a new project all ask first.
 
 **On the SD card.** Save to SD card asks for a name and writes the project, in the same
-encoding as the slots (`seq/project_io.h`, version 3; 1 and 2 still load), to `/baymud/projects/<name>.mud`. It's written
+encoding as the slots (`seq/project_io.h`, version 4; 1 to 3 still load), to `/baymud/projects/<name>.mud`. It's written
 to `~saving.tmp` first and renamed, so a card pulled halfway doesn't leave half a project.
 Names keep letters, numbers, spaces, `-` and `_`, up to 24. Open from SD card lists the
 folder in name order and opens one after a yes, checking the whole file before it touches
@@ -327,13 +327,17 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 | Page | What it does |
 |---|---|
 | 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
-| 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO or envelope settings. Enter on Device or CC opens a list to pick from |
+| 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
 | 4 Clock | Tempo, clock source, sending clock, CC rate, which notes fire envelopes, and resetting every slot |
 | 5 System | See below |
 
 Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. `l` on
 Slots loads a ready-made setup; see [Device presets](#device-presets).
+
+**Motion** sends the board's tilt (X or Y) or how hard it's shaken, from low to high, level
+in the middle. It runs whether or not the transport does, and sends only when the value
+changes, so a board held still sends nothing.
 
 **LFOs** run while the transport runs. On the internal clock it starts by itself, so the
 LFOs move as soon as the mode starts. **Periods** go from 1/16 to 16 bars, and envelope

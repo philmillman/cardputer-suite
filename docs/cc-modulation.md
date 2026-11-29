@@ -1,15 +1,15 @@
 # CC modulation
 
-Each sequencer track has 4 modulators. Each one sends an LFO or an envelope to one CC.
-LFO mode, in `docs/ui.md`, puts 16 of them on screen to drive external gear. The Sequencer
-pages don't edit a track's modulators yet, so in Sequencer mode they're still set in code,
-on `Track::mods` in `firmware/components/seq/include/seq/project.h`.
+Each sequencer track has 4 modulators. Each one sends an LFO, an envelope or the board's
+motion to one CC. LFO mode, in `docs/ui.md`, puts 16 of them on screen to drive external
+gear. In Sequencer mode, Enter on the Track page's Modulators row edits the selected
+track's four. They're `Track::mods` in `firmware/components/seq/include/seq/project.h`.
 
 ## Settings on every modulator
 
 | Setting | What it does |
 |---|---|
-| Source | Off, LFO or envelope |
+| Source | Off, LFO, envelope or motion |
 | CC | The controller number to send |
 | Low, high | The CC range it moves over. Set low above high to invert it |
 | Channel | The track's channel by default, or any other, to reach gear the track doesn't play |
@@ -32,8 +32,8 @@ lined up with the bar. LFOs only run while the transport is playing.
 |---|---|
 | Attack, decay, release | Stage lengths in ticks, so they follow the tempo |
 | Sustain | The level it holds, as a percent of the way from low to high |
-| Trigger | **Note:** every note, with a chord counting once. **Legato:** only a note that starts while the track is silent. **Pattern:** each pass of the pattern, with no notes needed |
-| One shot | Run through decay and release however short the notes are. Pattern trigger always does this |
+| Trigger | **Note:** every note, with a chord counting once. **Legato:** only a note that starts while the track is silent. **Pattern:** each pass of the pattern, with no notes needed. **Shake:** each shake of the board, playing or not |
+| One shot | Run through decay and release however short the notes are. Pattern and Shake triggers always do this |
 
 - Stages are straight lines in CC values.
 - Echoes and ratchets are real notes, so they trigger it too, when they sound.
@@ -41,6 +41,18 @@ lined up with the bar. LFOs only run while the transport is playing.
 - The first CC value goes out just before the note that triggered it.
 - Envelopes also respond to live notes while stopped. On an external clock they only move
   while clock messages are arriving.
+
+## Motion
+
+| Setting | What it does |
+|---|---|
+| Moved by | **Tilt X:** low with the left edge tipped down, high with the right. **Tilt Y:** low tipped towards you, high away. **Shake:** low when still, jumping up with a shake and dying away over about 0.3s |
+
+Level is the middle of the range, and tilt reaches the ends at 40 degrees (see "IMU" in
+`docs/hardware.md`). Motion runs whether the transport is playing or not, and a value goes
+out only when it changes, so a board held still sends nothing after the first. It counts
+toward the output limit like any other modulator. Without an IMU it sits at the middle
+(tilt) or the bottom (shake).
 
 ## Behaviour to know about
 

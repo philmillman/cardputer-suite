@@ -12,7 +12,7 @@ constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
 // 2 added each track's synth sound. Version 1 files still load, with every track on the
 // project's one synth preset.
 // 3 added user preset sounds and effects, copied into the project.
-constexpr uint8_t kVersion = 3;
+constexpr uint8_t kVersion = 4;
 
 void writeName(Writer& w, const char* name) {
   // Zeros after the end, so a name never carries old bytes.
@@ -102,6 +102,7 @@ void writeAll(const Project& p, Writer& w) {
       w.u16(m.env.decayTicks);
       w.u8(m.env.sustain);
       w.u16(m.env.releaseTicks);
+      w.u8(static_cast<uint8_t>(m.motion.axis));
     }
     w.u8(t.synthPreset);
     w.u8(t.synthVoices);
@@ -111,6 +112,8 @@ void writeAll(const Project& p, Writer& w) {
       writeName(w, t.synthName);
       uint8_t patch[synth::kPatchBytes];
       writeBytes(w, patch, synth::encodePatch(t.synthPatch, patch, sizeof(patch)));
+      uint8_t mod[synth::kModBytes];
+      writeBytes(w, mod, synth::encodeMod(t.synthMod, mod, sizeof(mod)));
     }
   }
   w.u16(static_cast<uint16_t>(p.steps.size()));
@@ -226,8 +229,11 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
       fx.curve = static_cast<VelocityCurve>(
           r.below(static_cast<uint8_t>(VelocityCurve::Compress) + 1));
       fx.curveAmount = r.u8();
+      // Version 4 added the board's motion as a source, and shakes as a trigger.
+      const ModSource lastSource = version >= 4 ? ModSource::Motion : ModSource::Envelope;
+      const EnvTrigger lastTrigger = version >= 4 ? EnvTrigger::Shake : EnvTrigger::Pattern;
       for (CcMod& m : t.mods) {
-        m.source = static_cast<ModSource>(r.below(static_cast<uint8_t>(ModSource::Envelope) + 1));
+        m.source = static_cast<ModSource>(r.below(static_cast<uint8_t>(lastSource) + 1));
         m.cc = r.below(128);
         m.low = r.below(128);
         m.high = r.below(128);
@@ -239,13 +245,16 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
         if (m.lfo.periodTicks == 0) return false;
         m.lfo.phase = r.u8();
         m.lfo.retrigger = r.u8() != 0;
-        m.env.trigger =
-            static_cast<EnvTrigger>(r.below(static_cast<uint8_t>(EnvTrigger::Pattern) + 1));
+        m.env.trigger = static_cast<EnvTrigger>(r.below(static_cast<uint8_t>(lastTrigger) + 1));
         m.env.oneShot = r.u8() != 0;
         m.env.attackTicks = r.u16();
         m.env.decayTicks = r.u16();
         m.env.sustain = r.u8();
         m.env.releaseTicks = r.u16();
+        if (version >= 4) {
+          m.motion.axis = static_cast<MotionAxis>(
+              r.below(static_cast<uint8_t>(MotionAxis::Shake) + 1));
+        }
       }
       if (version >= 2) {
         t.synthPreset = r.u8();
@@ -262,6 +271,7 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
         if (t.synthCustom) {
           readName(r, t.synthName);
           if (!readBlock(r, t.synthPatch, synth::decodePatch)) return false;
+          if (version >= 4 && !readBlock(r, t.synthMod, synth::decodeMod)) return false;
         }
       }
       if (p) p->tracks[ti] = t;

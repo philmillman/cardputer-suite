@@ -407,7 +407,7 @@ void TrackScreen::build(ListRow* rows) {
       "Mute",        "Arp",         "  Arp rate",    "  Arp octaves", "  Arp gate",
       "Transpose",   "Chord",       "Scale",         "  Root",      "Echo repeats",
       "  Echo time", "  Echo decay", "Humanize time", "Humanize vel", "Velocity",
-      "  Amount"};
+      "  Amount",    "Modulators"};
 
   const seq::Project& p = seq_.project();
   const seq::Track& t = p.tracks[seq_.track()];
@@ -461,6 +461,15 @@ void TrackScreen::build(ListRow* rows) {
   value(kHumanizeVelocity, fx.humanizeVelocity == 0 ? "Off" : "+/-%d", fx.humanizeVelocity);
   text(kVelocity, kCurves[static_cast<int>(fx.curve)]);
   value(kVelocityAmount, "%d", fx.curveAmount);
+  int modsOn = 0;
+  for (const seq::CcMod& m : t.mods) modsOn += m.source != seq::ModSource::Off ? 1 : 0;
+  if (modsOn) {
+    value(kModulators, "%d on", modsOn);
+  } else {
+    text(kModulators, "Off");
+    rows[kModulators].valueColor = kTextDim;
+  }
+  rows[kModulators].opens = true;
 
   // Settings that do nothing as things are set are dimmed.
   const bool arpOff = t.arp.mode == seq::ArpMode::Off;
@@ -572,11 +581,14 @@ void TrackScreen::change(int row, int d, bool big) {
 }
 
 bool TrackScreen::onKey(const KeyAction& key, App& app) {
-  (void)app;
   SeqMode::Lock lock(seq_);
   ListRow rows[kRows];
   build(rows);
   if (moveSelection(key, rows, kRows, selected_)) return true;
+  if (selected_ == kModulators && key.action == Action::Enter) {
+    app.push(&mods_);
+    return true;
+  }
   int d = directionOf(key);
   if (key.action == Action::Enter) d = 1;
   if (key.action == Action::Char && key.ch == ' ') {
@@ -594,6 +606,102 @@ void TrackScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   ListRow rows[kRows];
   build(rows);
   drawList(canvas, body.inset(2), rows, kRows, selected_, scroll_);
+}
+
+// ---- Track modulators ----
+
+int TrackModsScreen::build(ListRow* rows, int* ids) {
+  const seq::Track& t = seq_.project().tracks[seq_.track()];
+  const seq::CcMod& m = t.mods[mod_];
+  int n = 0;
+  auto add = [&](int id, const char* label) -> ListRow& {
+    rows[n] = ListRow{};
+    rows[n].label = label;
+    ids[n] = id;
+    return rows[n++];
+  };
+  ListRow& which = add(kMod, "Modulator");
+  std::snprintf(which.value, sizeof(which.value), "T%d  %d of %d", seq_.track() + 1, mod_ + 1,
+                seq::kCcMods);
+  which.valueColor = kAccent;
+  ListRow& now = add(kNow, "  Now");
+  now.info = true;
+  const int v = m.source == seq::ModSource::Off ? -1 : seq_.sequencer().modValue(
+                                                          static_cast<uint8_t>(seq_.track()),
+                                                          static_cast<uint8_t>(mod_));
+  if (v >= 0) {
+    std::snprintf(now.value, sizeof(now.value), "%d", v);
+    now.bar = static_cast<float>(v) / 127.0f;
+  } else {
+    std::snprintf(now.value, sizeof(now.value), "-");
+    now.valueColor = kTextDim;
+  }
+  n = addSourceRow(m, rows, ids, n);
+  ListRow& channel = add(kChannel, "Channel");
+  if (m.channel < 0) {
+    std::snprintf(channel.value, sizeof(channel.value), "Track's (%d)", t.channel + 1);
+  } else {
+    std::snprintf(channel.value, sizeof(channel.value), "%d", m.channel + 1);
+  }
+  ListRow& cc = add(kCc, "CC");
+  formatCc(t.profile, m.cc, cc.value, sizeof(cc.value));
+  std::snprintf(add(kLow, "Low").value, sizeof(rows[0].value), "%d", m.low);
+  std::snprintf(add(kHigh, "High").value, sizeof(rows[0].value), "%d", m.high);
+  n = addSourceSettings(m, rows, ids, n);
+  if (m.source == seq::ModSource::Off) {
+    for (int i = 0; i < n; ++i) {
+      if (ids[i] != kMod && ids[i] != kRowSource) rows[i].valueColor = kTextDim;
+    }
+  }
+  return n;
+}
+
+void TrackModsScreen::change(int id, int d, bool big) {
+  seq::CcMod& m = seq_.project().tracks[seq_.track()].mods[mod_];
+  auto step = [&](int v, int small, int large, int lo, int hi) {
+    return std::clamp(v + d * (big ? large : small), lo, hi);
+  };
+  if (!changeSourceRow(m, id, d, big)) {
+    switch (id) {
+      case kMod: mod_ = wrap(mod_ + d, seq::kCcMods); return;
+      // Track's channel, then 1 to 16.
+      case kChannel: m.channel = static_cast<int8_t>(wrap(m.channel + 1 + d, 17) - 1); break;
+      case kCc: m.cc = static_cast<uint8_t>(step(m.cc, 1, 10, 0, 127)); break;
+      case kLow: m.low = static_cast<uint8_t>(step(m.low, 1, 10, 0, 127)); break;
+      case kHigh: m.high = static_cast<uint8_t>(step(m.high, 1, 10, 0, 127)); break;
+      default: return;
+    }
+  }
+  seq_.edited();
+}
+
+bool TrackModsScreen::onKey(const KeyAction& key, App& app) {
+  (void)app;
+  SeqMode::Lock lock(seq_);
+  ListRow rows[kMaxRows];
+  int ids[kMaxRows];
+  const int n = build(rows, ids);
+  selected_ = std::min(selected_, n - 1);
+  if (moveSelection(key, rows, n, selected_)) return true;
+  if (key.action == Action::Char && key.ch == ' ') {
+    seq_.togglePlay();
+    return true;
+  }
+  int d = directionOf(key);
+  if (key.action == Action::Enter) d = 1;
+  if (d == 0) return false;
+  change(ids[selected_], d, key.big);
+  return true;
+}
+
+void TrackModsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
+  (void)app;
+  SeqMode::Lock lock(seq_);
+  ListRow rows[kMaxRows];
+  int ids[kMaxRows];
+  const int n = build(rows, ids);
+  selected_ = std::min(selected_, n - 1);
+  drawList(canvas, body.inset(2), rows, n, selected_, scroll_);
 }
 
 // ---- Project ----

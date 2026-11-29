@@ -24,9 +24,10 @@ std::vector<uint8_t> encode(const Project& p) {
 
 namespace {
 
-// Turns a version 3 file with no custom sounds into an older version: version 2 has no
-// custom-effects byte after the clock, nor a custom-sound byte at the end of each track;
-// version 1 also lacks each track's three synth bytes before that.
+// Turns a version 4 file with no custom sounds into an older version: version 3 has no
+// motion axis at the end of each modulator; version 2 has no custom-effects byte after the
+// clock, nor a custom-sound byte at the end of each track; version 1 also lacks each
+// track's three synth bytes before that.
 std::vector<uint8_t> downgrade(std::vector<uint8_t> bytes, const Project& p, int version) {
   constexpr int kFxCustomAt = 11;
   const int tracksAt = kFxCustomAt + 1 + 1 + 2 * p.chainLength + kPatterns * (2 + kTracks);
@@ -36,8 +37,19 @@ std::vector<uint8_t> downgrade(std::vector<uint8_t> bytes, const Project& p, int
     uint8_t pattern, track, index;
     stepBytes += 8 + p.steps.at(i, pattern, track, index).count;
   }
-  const int trackV3 = (static_cast<int>(bytes.size()) - tracksAt - stepBytes) / kTracks;
-  CHECK_EQ(trackV3, 99);
+  // A track: 19 bytes, then 4 modulators of 20, then 4 more.
+  constexpr int kModsAt = 19;
+  constexpr int kModV4 = 20;
+  const int trackV4 = (static_cast<int>(bytes.size()) - tracksAt - stepBytes) / kTracks;
+  CHECK_EQ(trackV4, 103);
+  for (int t = kTracks - 1; t >= 0; --t) {
+    for (int m = kCcMods - 1; m >= 0; --m) {
+      bytes.erase(bytes.begin() + tracksAt + t * trackV4 + kModsAt + m * kModV4 + kModV4 - 1);
+    }
+  }
+  bytes[4] = static_cast<uint8_t>(version);
+  if (version == 3) return bytes;
+  const int trackV3 = trackV4 - kCcMods;
   const int strip = version == 1 ? 4 : 1;
   for (int t = kTracks - 1; t >= 0; --t) {
     const auto end = bytes.begin() + tracksAt + t * trackV3 + trackV3;
@@ -73,6 +85,57 @@ TEST(project_io_reads_version_1) {
     CHECK_EQ(t.synthLevel, 100);
     CHECK(!t.synthCustom);
   }
+}
+
+TEST(project_io_reads_version_3) {
+  static Project a;
+  static Project b;
+  a = Project();
+  a.tracks[1].mods[2].source = ModSource::Lfo;
+  a.tracks[1].mods[2].cc = 74;
+  a.tracks[1].mods[2].env.releaseTicks = 33;
+  const std::vector<uint8_t> bytes = downgrade(encode(a), a, 3);
+  b = Project();
+  b.tracks[1].mods[2].motion.axis = MotionAxis::Shake;  // nothing left behind
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK(b.tracks[1].mods[2].source == ModSource::Lfo);
+  CHECK_EQ(b.tracks[1].mods[2].cc, 74);
+  CHECK_EQ(b.tracks[1].mods[2].env.releaseTicks, 33);
+  CHECK(b.tracks[1].mods[2].motion.axis == MotionAxis::TiltX);
+}
+
+TEST(project_io_version_3_has_no_motion) {
+  // A version 3 file can't say Motion or Shake.
+  static Project a;
+  a = Project();
+  a.tracks[0].mods[0].source = ModSource::Motion;
+  std::vector<uint8_t> bytes = downgrade(encode(a), a, 3);
+  static Project b;
+  CHECK(!decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+}
+
+TEST(project_io_keeps_motion_and_track_modulation) {
+  static Project a;
+  static Project b;
+  a = Project();
+  CcMod& m = a.tracks[6].mods[1];
+  m.source = ModSource::Motion;
+  m.motion.axis = MotionAxis::TiltY;
+  a.tracks[6].mods[3].source = ModSource::Envelope;
+  a.tracks[6].mods[3].env.trigger = EnvTrigger::Shake;
+  Track& t = a.tracks[2];
+  t.synthCustom = true;
+  std::snprintf(t.synthName, sizeof(t.synthName), "Tilted");
+  t.synthMod.route[0] = {synth::ModSource::TiltX, synth::ModTarget::Cutoff, -0.75f};
+  t.synthMod.lfo[1].rateHz = 6.5f;
+  const std::vector<uint8_t> bytes = encode(a);
+  b = Project();
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK(b.tracks[6].mods[1].source == ModSource::Motion);
+  CHECK(b.tracks[6].mods[1].motion.axis == MotionAxis::TiltY);
+  CHECK(b.tracks[6].mods[3].env.trigger == EnvTrigger::Shake);
+  CHECK(b.tracks[2].synthCustom);
+  CHECK(synth::sameMod(b.tracks[2].synthMod, t.synthMod));
 }
 
 TEST(project_io_reads_version_2) {

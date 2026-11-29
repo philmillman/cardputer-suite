@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include "../tools/fake_seq.h"
 #include "../tools/fake_system.h"
@@ -423,4 +424,55 @@ TEST(seq_ui_synth_fx_from_a_user_preset) {
   CHECK_EQ(r.project.internalPreset, 0);
   CHECK(synth::sameFx(r.fake.synth.fx, synth::factoryPreset(0).fx));
   r.mode.setSoundLibrary(nullptr);
+}
+
+// ---- Track modulators
+
+TEST(seq_ui_track_page_opens_its_modulators) {
+  Rig& r = *fresh();
+  r.keys("fn+3");
+  std::string downs;
+  for (int i = 0; i < 30; ++i) downs += "down ";
+  r.keys(downs.c_str());  // to the bottom: Modulators
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  // Source: Off -> LFO -> Envelope -> Motion, then its axis.
+  r.keys("down inc inc inc");
+  const seq::CcMod& m = r.project.tracks[0].mods[0];
+  CHECK(m.source == seq::ModSource::Motion);
+  r.keys("down down down down down inc");  // past channel, CC, low and high to Moved by
+  CHECK(m.motion.axis == seq::MotionAxis::TiltY);
+  // The channel follows the track, then counts 1 to 16.
+  r.keys("up up up up inc");
+  CHECK_EQ(m.channel, 0);
+  r.keys("dec dec");
+  CHECK_EQ(m.channel, 15);
+  // The modulator row picks another of the track's four.
+  r.keys("up up inc");
+  r.keys("down inc");
+  CHECK(r.project.tracks[0].mods[1].source == seq::ModSource::Lfo);
+  CHECK(r.project.tracks[0].mods[0].source == seq::ModSource::Motion);
+  CHECK_EQ(r.fake.depth, 0);
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 0);
+}
+
+TEST(seq_ui_track_sound_brings_its_modulation) {
+  Rig& r = *fresh();
+  static FakeSynth backend;
+  static GuitarSynth library(backend);
+  library.selectFactory(3);
+  library.setModParam(synth::Param::Mod1Source, static_cast<float>(synth::ModSource::TiltX));
+  library.setModParam(synth::Param::Mod1Amount, 0.5f);
+  const int slot = library.saveUser(-1, "Tilt pad");
+  CHECK(slot >= 0);
+  r.mode.setSoundLibrary(&library);
+  // Track 1's sound, through the factory presets to the user one.
+  for (int i = 0; i < synth::kFactoryPresets; ++i) r.mode.stepTrackSound(0, 1);
+  const seq::Track& t = r.project.tracks[0];
+  CHECK(t.synthCustom);
+  CHECK(t.synthMod.route[0].source == synth::ModSource::TiltX);
+  SynthSetup setup;
+  r.mode.synthSetup(setup);
+  CHECK(setup.parts[t.channel].mod.route[0].amount == 0.5f);
 }

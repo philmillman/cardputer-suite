@@ -53,6 +53,14 @@ class Sequencer {
   void gateOff(uint8_t track) { noteEnded(track); }
   // The CC value a modulator last sent, or -1.
   int modValue(uint8_t track, uint8_t mod) const { return mods_[track][mod].lastValue; }
+  // The board's motion, for Motion modulators and Shake envelopes: tilt -1..1, shake 0..1,
+  // and a count that goes up with each shake.
+  void setMotion(float tiltX, float tiltY, float shake, uint32_t shakes) {
+    tiltX_ = tiltX;
+    tiltY_ = tiltY;
+    shake_ = shake;
+    shakes_ = shakes;
+  }
   // How many modulator CCs may go out per update, every 2 ticks. 4 keeps a DIN cable
   // well clear of full at 120 BPM; USB alone can take more.
   void setCcPerUpdate(int count) { ccPerUpdate_ = count < 1 ? 1 : count; }
@@ -107,6 +115,8 @@ class Sequencer {
   void runArps();
   void runMods();
   void triggerPatternEnvelopes();
+  void triggerShakeEnvelopes();
+  float motionLevel(const MotionConfig& motion) const;
   void noteStarted(uint8_t trackIndex);
   void noteEnded(uint8_t trackIndex);
   void triggerEnvelope(uint8_t trackIndex, uint8_t modIndex);
@@ -159,6 +169,12 @@ class Sequencer {
   uint16_t trackNotes_[kTracks] = {};  // notes sounding, which is an envelope's gate
   int nextMod_ = 0;
   int ccPerUpdate_ = 4;
+  float tiltX_ = 0.0f;
+  float tiltY_ = 0.0f;
+  float shake_ = 0.0f;
+  uint32_t shakes_ = 0;
+  uint32_t shakesSeen_ = 0;
+  bool shakesKnown_ = false;
   uint32_t rng_ = 0x1234567u;
 
   TapTempo tap_;

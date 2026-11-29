@@ -182,7 +182,7 @@ void applyHandoffs() {
       }
       synth::Patch patch = part.patch;
       patch.gain *= static_cast<float>(part.level) / 100.0f;
-      gSound->synth.setPart(static_cast<uint8_t>(ch), patch, part.voices);
+      gSound->synth.setPart(static_cast<uint8_t>(ch), patch, part.mod, part.voices);
     }
   }
 }
@@ -508,6 +508,8 @@ void sequencerTask(void*) {
     while (gUsbToSeq.pop(e)) seqInput(e);
     while (gDinToSeq.pop(e)) seqInput(e);
     if (gSeqPanic.exchange(false, std::memory_order_relaxed)) gSequencer.stop();
+    const motion::Snapshot motion = motion::current();
+    gSequencer.setMotion(motion.tiltX, motion.tiltY, motion.shake, motion.shakes);
     gSequencer.advanceMicros(static_cast<uint32_t>(now - last));
     last = now;
     xSemaphoreGiveRecursive(gSeqLock);

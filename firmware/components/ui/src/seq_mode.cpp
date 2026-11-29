@@ -61,7 +61,7 @@ void SeqMode::applyProject() {
 
 bool SynthSetup::Part::operator==(const Part& o) const {
   return used == o.used && preset == o.preset && voices == o.voices && level == o.level &&
-         (!used || synth::samePatch(patch, o.patch));
+         (!used || (synth::samePatch(patch, o.patch) && synth::sameMod(mod, o.mod)));
 }
 
 bool SynthSetup::operator==(const SynthSetup& o) const {
@@ -83,6 +83,7 @@ void SeqMode::synthSetup(SynthSetup& setup) const {
     part.used = true;
     part.preset = t.synthCustom ? -1 : static_cast<int8_t>(t.synthPreset);
     part.patch = t.synthCustom ? t.synthPatch : synth::factoryPreset(t.synthPreset).patches[0];
+    part.mod = t.synthCustom ? t.synthMod : synth::factoryPreset(t.synthPreset).mod;
     part.voices = t.synthVoices;
     part.level = t.synthLevel;
   }
@@ -287,8 +288,10 @@ void SeqMode::stepTrackSound(int track, int direction) {
     synth::applyMacros(u.preset, u.macros, gHeard);
     t.synthCustom = true;
     std::snprintf(t.synthName, sizeof(t.synthName), "%s", u.name);
-    // The Sequencer plays one patch per track: the first string's.
+    // The Sequencer plays one patch per track: the first string's, with the preset's
+    // modulation.
     t.synthPatch = gHeard.patches[0];
+    t.synthMod = u.preset.mod;
   } else {
     t.synthCustom = false;
     t.synthName[0] = '\0';

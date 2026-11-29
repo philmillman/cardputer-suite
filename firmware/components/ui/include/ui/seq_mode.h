@@ -34,6 +34,7 @@ struct SynthSetup {
     uint8_t voices = seq::kMaxSynthVoices;
     uint8_t level = 100;  // percent
     synth::Patch patch;   // a factory preset's first patch, or a track's own sound
+    synth::ModSettings mod;  // and its preset's modulation
     bool operator==(const Part& o) const;
   };
   uint8_t fxPreset = 0;  // the factory preset whose effects are used, unless they're custom

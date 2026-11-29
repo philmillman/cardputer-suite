@@ -112,7 +112,8 @@ struct FxConfig {
   uint8_t curveAmount = 100;
 };
 
-enum class ModSource : uint8_t { Off, Lfo, Envelope };
+// Motion is the board's IMU: its tilt or how hard it's shaken.
+enum class ModSource : uint8_t { Off, Lfo, Envelope, Motion };
 
 enum class LfoShape : uint8_t { Sine, Triangle, Ramp, Saw, Square, SampleHold, SmoothRandom };
 
@@ -127,6 +128,7 @@ enum class EnvTrigger : uint8_t {
   Note,     // every note the track plays, with a chord counting once
   Legato,   // only a note that starts while the track is silent
   Pattern,  // each pass of the pattern, with no notes needed
+  Shake,    // each shake of the board, with no notes needed
 };
 
 // Times are in ticks, so they follow the tempo.
@@ -139,7 +141,16 @@ struct EnvConfig {
   uint16_t releaseTicks = kPpqn / 4;
 };
 
-// Drives one CC from an LFO or an envelope. Set low above high to invert it.
+enum class MotionAxis : uint8_t { TiltX, TiltY, Shake };
+
+// The board's motion, from low (tilted fully left or towards you, or still) to high (fully
+// right or away from you, or shaken hard), level in the middle.
+struct MotionConfig {
+  MotionAxis axis = MotionAxis::TiltX;
+};
+
+// Drives one CC from an LFO, an envelope or the board's motion. Set low above high to
+// invert it.
 struct CcMod {
   ModSource source = ModSource::Off;
   uint8_t cc = 1;
@@ -148,6 +159,7 @@ struct CcMod {
   int8_t channel = -1;  // -1 follows the track; set it to reach gear the track doesn't play
   LfoConfig lfo;
   EnvConfig env;
+  MotionConfig motion;
 };
 
 struct Track {
@@ -168,6 +180,7 @@ struct Track {
   bool synthCustom = false;
   char synthName[kSoundNameLength + 1] = "";
   synth::Patch synthPatch;
+  synth::ModSettings synthMod;  // the user preset's modulation, with its sound
 };
 
 struct ChainEntry {

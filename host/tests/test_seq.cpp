@@ -1150,3 +1150,79 @@ TEST(sequencer_fits_ram_budget) {
   CHECK(sizeof(Project) <= 40 * 1024);
   CHECK(sizeof(Sequencer) <= 8 * 1024);
 }
+
+// ---- The board's motion
+
+namespace {
+
+CcMod& setUpMotion(Rig& r, MotionAxis axis) {
+  CcMod& mod = r.project->tracks[1].mods[0];
+  mod.source = ModSource::Motion;
+  mod.cc = kModCc;
+  mod.motion.axis = axis;
+  return mod;
+}
+
+}  // namespace
+
+TEST(motion_sends_tilt_while_stopped_and_only_on_change) {
+  Rig r;
+  setUpMotion(r, MotionAxis::TiltX);
+  r.seq->setMotion(0.0f, 0.0f, 0.0f, 0);
+  r.advance(20);
+  // Level is the middle of the range, sent once.
+  CHECK_EQ(countValue(r, 64), 1);
+  CHECK_EQ(modCcs(r).size(), 1u);
+  r.advance(40);
+  CHECK_EQ(modCcs(r).size(), 1u);  // held still: nothing more
+  r.seq->setMotion(1.0f, 0.0f, 0.0f, 0);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, 1000000), 127);
+  r.seq->setMotion(-1.0f, 0.5f, 0.0f, 0);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, 1000000), 0);
+}
+
+TEST(motion_follows_its_axis_and_range) {
+  Rig r;
+  CcMod& mod = setUpMotion(r, MotionAxis::TiltY);
+  mod.low = 100;  // inverted
+  mod.high = 20;
+  r.seq->setMotion(1.0f, 1.0f, 0.0f, 0);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, 1000000), 20);
+  mod.motion.axis = MotionAxis::Shake;
+  r.seq->setMotion(1.0f, 1.0f, 0.5f, 0);
+  r.advance(4);
+  CHECK_EQ(ccAt(r, 1000000), 60);
+}
+
+TEST(motion_on_a_muted_track_is_quiet) {
+  Rig r;
+  setUpMotion(r, MotionAxis::TiltX);
+  r.project->tracks[1].muted = true;
+  r.seq->setMotion(0.7f, 0.0f, 0.0f, 0);
+  r.advance(20);
+  CHECK(modCcs(r).empty());
+}
+
+TEST(a_shake_fires_shake_envelopes) {
+  Rig r;
+  CcMod& mod = setUpEnv(r, 0, 24, 0, 24);
+  mod.env.trigger = EnvTrigger::Shake;
+  r.seq->setMotion(0.0f, 0.0f, 0.0f, 5);  // where the count was at start-up: no shake
+  r.advance(30);
+  CHECK(modCcs(r).empty());
+  r.seq->setMotion(0.0f, 0.0f, 1.0f, 6);
+  r.advance(2);
+  CHECK_EQ(peak(r), 127);  // straight up, attack 0, transport stopped
+  // It runs through decay and release with no notes holding it, as a pattern one does.
+  r.advance(80);
+  CHECK_EQ(ccAt(r, 1000000), 0);
+  // Every note doesn't fire it.
+  const size_t sent = modCcs(r).size();
+  addNote(r, 10);
+  r.start();
+  r.advance(20);
+  CHECK_EQ(modCcs(r).size(), sent);
+}

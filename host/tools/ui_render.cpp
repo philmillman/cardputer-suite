@@ -312,6 +312,7 @@ std::vector<Scenario> scenarios() {
   });
   addSeq("seq_steps_long_track", "4 enter down down down", song);
   addSeq("seq_track", "fn+3", song);
+  addSeq("seq_track_mods", "fn+3 down down down down down down down down down down down down down down down down down down down down down down down down enter down inc inc inc down down down down down inc", song);
   addSeq("seq_track_scrolled", "fn+3 down down down down down down down down down down down",
          [](ui::SeqMode& m) {
            m.project().tracks[0].arp.mode = seq::ArpMode::UpDown;
@@ -422,6 +423,7 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_slots_empty", "", nullptr);
   addLfo("lfo_slots_page2", "right", rig);
   addLfo("lfo_edit_lfo", "fn+2", rig);
+  addLfo("lfo_edit_motion", "fn+2 down inc inc down down down down down down", rig);
   addLfo("lfo_edit_env", "down down fn+2 down down down down down down down down", rig);
   addLfo("lfo_scope", "fn+3", rig);
   addLfo("lfo_scope_env", "down down fn+3", rig);

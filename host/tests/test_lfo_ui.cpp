@@ -368,3 +368,21 @@ TEST(profile_example_file_in_repo_parses) {
   CHECK_EQ(p.ccCount, 9);
   CHECK(std::strcmp(p.nameFor(74), "Cutoff") == 0);
 }
+
+TEST(lfo_edit_page_sets_up_motion) {
+  LfoRig& r = *freshLfo();
+  r.keys("fn+2 down inc inc inc");  // Source: Off -> LFO -> Envelope -> Motion
+  CHECK(r.lfo.mod(0).source == seq::ModSource::Motion);
+  // Motion has one setting of its own, after High.
+  r.keys("down down down down down down inc inc");
+  CHECK(r.lfo.mod(0).motion.axis == seq::MotionAxis::Shake);
+  // It moves its CC while the transport is stopped.
+  r.sequencer.setMotion(0.0f, 0.0f, 1.0f, 0);
+  r.ticks(4);
+  CHECK_EQ(r.lfo.value(0), 127);
+  // An envelope can fire on a shake.
+  r.keys("up up up up up up dec");  // back to Envelope
+  CHECK(r.lfo.mod(0).source == seq::ModSource::Envelope);
+  r.keys("down down down down down down dec");  // Trigger: Every note -> Each shake
+  CHECK(r.lfo.mod(0).env.trigger == seq::EnvTrigger::Shake);
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "ui/mod_rows.h"
 #include "ui/screen.h"
 #include "ui/seq_mode.h"
 #include "ui/widgets.h"
@@ -48,6 +49,27 @@ class StepsScreen : public Screen {
   int16_t held_[kKeys];
 };
 
+// The selected track's four CC modulators (docs/cc-modulation.md), opened from the Track
+// page: an LFO, an envelope or the board's motion, each to one CC.
+class TrackModsScreen : public Screen {
+ public:
+  explicit TrackModsScreen(SeqMode& seq) : seq_(seq) {}
+  const char* title() const override { return "Modulators"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+  int modulator() const { return mod_; }
+
+ private:
+  // Then the source's rows, from mod_rows.h.
+  enum Row { kMod, kNow, kChannel, kCc, kLow, kHigh, kMaxRows = 7 + kMaxSourceRows };
+  int build(ListRow* rows, int* ids);
+  void change(int id, int direction, bool big);
+  SeqMode& seq_;
+  int mod_ = 0;
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
 // The selected track's channel, output, length, arp and MIDI effects.
 class TrackScreen : public Screen {
  public:
@@ -82,11 +104,13 @@ class TrackScreen : public Screen {
     kHumanizeVelocity,
     kVelocity,
     kVelocityAmount,
+    kModulators,
     kRows,
   };
   void build(ListRow* rows);
   void change(int row, int direction, bool big);
   SeqMode& seq_;
+  TrackModsScreen mods_{seq_};
   int selected_ = kTrack;
   int scroll_ = 0;
 };

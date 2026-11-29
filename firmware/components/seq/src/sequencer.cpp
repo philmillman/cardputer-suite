@@ -407,6 +407,28 @@ void Sequencer::triggerPatternEnvelopes() {
   }
 }
 
+void Sequencer::triggerShakeEnvelopes() {
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    const Track& track = project_.tracks[t];
+    if (track.muted) continue;
+    for (uint8_t m = 0; m < kCcMods; ++m) {
+      const CcMod& mod = track.mods[m];
+      if (mod.source == ModSource::Envelope && mod.env.trigger == EnvTrigger::Shake) {
+        triggerEnvelope(t, m);
+      }
+    }
+  }
+}
+
+float Sequencer::motionLevel(const MotionConfig& motion) const {
+  switch (motion.axis) {
+    case MotionAxis::TiltX: return std::clamp(0.5f + 0.5f * tiltX_, 0.0f, 1.0f);
+    case MotionAxis::TiltY: return std::clamp(0.5f + 0.5f * tiltY_, 0.0f, 1.0f);
+    case MotionAxis::Shake: return std::clamp(shake_, 0.0f, 1.0f);
+  }
+  return 0.0f;
+}
+
 void Sequencer::triggerEnvelope(uint8_t t, uint8_t m) {
   const EnvConfig& env = project_.tracks[t].mods[m].env;
   ModState& state = mods_[t][m];
@@ -453,7 +475,7 @@ void Sequencer::advanceEnvelope(const EnvConfig& env, ModState& state) const {
         }
         state.stageStart += env.decayTicks;
         state.level = sustain;
-        if (env.oneShot || env.trigger == EnvTrigger::Pattern) {
+        if (env.oneShot || env.trigger == EnvTrigger::Pattern || env.trigger == EnvTrigger::Shake) {
           state.startLevel = sustain;
           state.stage = EnvStage::Release;
         } else {
@@ -524,6 +546,13 @@ bool Sequencer::sendModValue(uint8_t t, uint8_t m, float level) {
 }
 
 void Sequencer::runMods() {
+  // A shake fires its envelopes straight away, whether or not the transport is running.
+  // The first count seen is where the board was, not a shake.
+  if (!shakesKnown_ || shakes_ != shakesSeen_) {
+    if (shakesKnown_) triggerShakeEnvelopes();
+    shakesKnown_ = true;
+    shakesSeen_ = shakes_;
+  }
   const bool due = modDivider_ == 0;
   modDivider_ = (modDivider_ + 1) % kModIntervalTicks;
   if (!due) return;
@@ -552,13 +581,17 @@ void Sequencer::runMods() {
     if (mod.source == ModSource::Lfo) {
       if (!playing_) continue;
       level = lfoLevel(mod.lfo, state);
+    } else if (mod.source == ModSource::Motion) {
+      // Playing or not, like a hand on a knob. Only a change goes out.
+      level = motionLevel(mod.motion);
     } else {
       // An idle envelope stays quiet, so powering on doesn't move anything.
       if (state.stage == EnvStage::Idle) continue;
       advanceEnvelope(mod.env, state);
       const bool heldByNotes = state.stage == EnvStage::Attack || state.stage == EnvStage::Decay ||
                                state.stage == EnvStage::Sustain;
-      const bool oneShot = mod.env.oneShot || mod.env.trigger == EnvTrigger::Pattern;
+      const bool oneShot = mod.env.oneShot || mod.env.trigger == EnvTrigger::Pattern ||
+                           mod.env.trigger == EnvTrigger::Shake;
       if (heldByNotes && !oneShot && trackNotes_[t] == 0) {
         state.startLevel = state.level;
         state.stage = EnvStage::Release;

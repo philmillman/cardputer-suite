@@ -27,22 +27,6 @@ int directionOf(const KeyAction& key) {
 
 int wrap(int value, int count) { return ((value % count) + count) % count; }
 
-const char* sourceTag(seq::ModSource source) {
-  switch (source) {
-    case seq::ModSource::Lfo: return "LFO";
-    case seq::ModSource::Envelope: return "ENV";
-    default: return "--";
-  }
-}
-
-uint8_t sourceColor(seq::ModSource source) {
-  switch (source) {
-    case seq::ModSource::Lfo: return kAccent;
-    case seq::ModSource::Envelope: return kInfo;
-    default: return kLine;
-  }
-}
-
 void formatBpm(uint32_t hundredths, char* out, size_t size) {
   std::snprintf(out, size, "%lu.%lu BPM", static_cast<unsigned long>(hundredths / 100),
                 static_cast<unsigned long>(hundredths % 100 / 10));
@@ -167,10 +151,6 @@ void LfoSlotsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
 // ---- Edit ----
 
 int LfoEditScreen::build(ListRow* rows, int* ids) {
-  static const char* const kShapes[] = {"Sine", "Triangle", "Ramp",      "Saw",
-                                        "Square", "S&H",    "Smooth rnd"};
-  static const char* const kTriggers[] = {"Every note", "Legato", "Each bar"};
-  static const char* const kSources[] = {"Off", "LFO", "Envelope"};
   const int s = lfo_.slot();
   const seq::CcMod& m = lfo_.mod(s);
   int n = 0;
@@ -211,8 +191,7 @@ int LfoEditScreen::build(ListRow* rows, int* ids) {
     std::snprintf(value.value, sizeof(value.value), "-");
     value.valueColor = kTextDim;
   }
-  std::snprintf(add(kSource, "Source").value, sizeof(rows[0].value), "%s",
-                kSources[static_cast<int>(m.source)]);
+  n = addSourceRow(m, rows, ids, n);
   ListRow& device = add(kSynth, "Device");
   std::snprintf(device.value, sizeof(device.value), "%s", profiles().at(lfo_.profile(s)).name);
   device.opens = true;
@@ -229,25 +208,7 @@ int LfoEditScreen::build(ListRow* rows, int* ids) {
   }
   valueText(add(kLow, "Low"), m.low);
   valueText(add(kHigh, "High"), m.high);
-
-  if (m.source == seq::ModSource::Lfo) {
-    std::snprintf(add(kShape, "Shape").value, sizeof(rows[0].value), "%s",
-                  kShapes[static_cast<int>(m.lfo.shape)]);
-    formatTicks(m.lfo.periodTicks, add(kPeriod, "Period").value, sizeof(rows[0].value));
-    fmt(add(kPhase, "Phase"), "%d%%", m.lfo.phase);
-    std::snprintf(add(kRetrigger, "Restart on note").value, sizeof(rows[0].value), "%s",
-                  m.lfo.retrigger ? "Yes" : "No");
-  } else if (m.source == seq::ModSource::Envelope) {
-    std::snprintf(add(kTrigger, "Trigger").value, sizeof(rows[0].value), "%s",
-                  kTriggers[static_cast<int>(m.env.trigger)]);
-    std::snprintf(add(kOneShot, "One shot").value, sizeof(rows[0].value), "%s",
-                  m.env.oneShot ? "Yes" : "No");
-    formatTicks(m.env.attackTicks, add(kAttack, "Attack").value, sizeof(rows[0].value));
-    formatTicks(m.env.decayTicks, add(kDecay, "Decay").value, sizeof(rows[0].value));
-    fmt(add(kSustain, "Sustain"), "%d%%", m.env.sustain);
-    formatTicks(m.env.releaseTicks, add(kRelease, "Release").value, sizeof(rows[0].value));
-  }
-  return n;
+  return addSourceSettings(m, rows, ids, n);
 }
 
 void LfoEditScreen::change(int id, int d, bool big) {
@@ -256,9 +217,12 @@ void LfoEditScreen::change(int id, int d, bool big) {
   auto step = [&](int v, int small, int large, int lo, int hi) {
     return std::clamp(v + d * (big ? large : small), lo, hi);
   };
+  if (changeSourceRow(m, id, d, big)) {
+    lfo_.edited();
+    return;
+  }
   switch (id) {
     case kSlot: lfo_.setSlot(wrap(s + d, kLfoSlots)); return;
-    case kSource: m.source = static_cast<seq::ModSource>(wrap(static_cast<int>(m.source) + d, 3)); break;
     case kSynth: lfo_.setProfile(s, wrap(lfo_.profile(s) + d, profiles().count())); return;
     case kChannel: m.channel = static_cast<int8_t>(wrap((m.channel < 0 ? 0 : m.channel) + d, 16)); break;
     case kCc:
@@ -273,16 +237,6 @@ void LfoEditScreen::change(int id, int d, bool big) {
       return;
     case kLow: m.low = static_cast<uint8_t>(step(m.low, 1, 10, 0, 127)); break;
     case kHigh: m.high = static_cast<uint8_t>(step(m.high, 1, 10, 0, 127)); break;
-    case kShape: m.lfo.shape = static_cast<seq::LfoShape>(wrap(static_cast<int>(m.lfo.shape) + d, 7)); break;
-    case kPeriod: m.lfo.periodTicks = static_cast<uint16_t>(nextLfoPeriod(m.lfo.periodTicks, d)); break;
-    case kPhase: m.lfo.phase = static_cast<uint8_t>(step(m.lfo.phase, 5, 25, 0, 95)); break;
-    case kRetrigger: m.lfo.retrigger = !m.lfo.retrigger; break;
-    case kTrigger: m.env.trigger = static_cast<seq::EnvTrigger>(wrap(static_cast<int>(m.env.trigger) + d, 3)); break;
-    case kOneShot: m.env.oneShot = !m.env.oneShot; break;
-    case kAttack: m.env.attackTicks = static_cast<uint16_t>(nextEnvTime(m.env.attackTicks, d)); break;
-    case kDecay: m.env.decayTicks = static_cast<uint16_t>(nextEnvTime(m.env.decayTicks, d)); break;
-    case kSustain: m.env.sustain = static_cast<uint8_t>(step(m.env.sustain, 5, 25, 0, 100)); break;
-    case kRelease: m.env.releaseTicks = static_cast<uint16_t>(nextEnvTime(m.env.releaseTicks, d)); break;
     default: return;
   }
   lfo_.edited();

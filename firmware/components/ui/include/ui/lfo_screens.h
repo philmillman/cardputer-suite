@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "ui/lfo_mode.h"
+#include "ui/mod_rows.h"
 #include "ui/screen.h"
 #include "ui/setups.h"
 #include "ui/widgets.h"
@@ -33,26 +34,16 @@ class LfoEditScreen : public Screen {
   void draw(Canvas& canvas, const Rect& body, App& app) override;
 
  private:
+  // Then the source's rows, from mod_rows.h.
   enum Row {
     kSlot,
     kValue,
-    kSource,
     kSynth,
     kChannel,
     kCc,
     kLow,
     kHigh,
-    kShape,
-    kPeriod,
-    kPhase,
-    kRetrigger,
-    kTrigger,
-    kOneShot,
-    kAttack,
-    kDecay,
-    kSustain,
-    kRelease,
-    kRowCount,
+    kRowCount = 8 + kMaxSourceRows,
   };
   int build(ListRow* rows, int* ids);
   void change(int id, int direction, bool big);
