@@ -529,3 +529,74 @@ TEST(guitar_user_presets_v1_become_their_factory_sound) {
   CHECK_EQ(backend.lastMacros[Macro::Brightness], 90);
   CHECK(samePreset(backend.lastPreset, synth::factoryPreset(3)));
 }
+
+TEST(guitar_exports_the_sound_as_heard_and_imports_it_back) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.selectFactory(11);
+  g.setMacro(Macro::Brightness, 80);
+  CHECK(g.exportSd("Acid Bright") == GuitarSynth::SdResult::Ok);
+  const std::string& text = backend.sdPresets["Acid Bright"];
+  CHECK(text.find("name = Acid Bright\n") != std::string::npos);
+  CHECK(text.find("engine = mono\n") != std::string::npos);
+
+  int slot = -1;
+  CHECK(g.importSd("Acid Bright", &slot) == GuitarSynth::SdResult::Ok);
+  CHECK_EQ(slot, 0);
+  const UserPreset& u = g.user(0);
+  CHECK(u.imported);
+  CHECK(std::strcmp(u.name, "Acid Bright") == 0);
+  synth::Preset heard;
+  synth::applyMacros(synth::factoryPreset(11), g.sound().macros, heard);
+  // Brightness baked into the cutoff, and the macros back where they change nothing.
+  CHECK(std::fabs(u.preset.patches[0].cutoffHz - heard.patches[0].cutoffHz) < 0.01f);
+  CHECK_EQ(u.macros[Macro::Brightness], 50);
+}
+
+TEST(guitar_import_replaces_the_preset_with_that_name) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  backend.sdPresets["file one"] = "name = Mine\nengine = fm\nfm.ratio = 2\n";
+  backend.sdPresets["file two"] = "name = Mine\nengine = fm\nfm.ratio = 5\n";
+  int a = -1;
+  int b = -1;
+  CHECK(g.importSd("file one", &a) == GuitarSynth::SdResult::Ok);
+  CHECK(g.selectUser(a));
+  CHECK(g.importSd("file two", &b) == GuitarSynth::SdResult::Ok);
+  CHECK_EQ(a, b);
+  CHECK_EQ(g.userCount(), 1);
+  // It was playing, so the new sound plays.
+  CHECK(backend.lastPreset.patches[0].fmRatio == 5.0f);
+  CHECK(backend.lastFresh);
+}
+
+TEST(guitar_import_names_and_failures) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  backend.sdPresets["No Name Line"] = "cutoff = 500\n";
+  backend.sdPresets["junk"] = "just some words\n";
+  int slot = -1;
+  CHECK(g.importSd("No Name Line", &slot) == GuitarSynth::SdResult::Ok);
+  CHECK(std::strcmp(g.user(slot).name, "No Name Line") == 0);
+  CHECK(g.importSd("junk") == GuitarSynth::SdResult::Unreadable);
+  CHECK(g.importSd("missing") == GuitarSynth::SdResult::Unreadable);
+  for (int i = 1; i < kUserPresets; ++i) g.saveUser(-1, "x");
+  backend.sdPresets["Another"] = "name = Another\ncutoff = 600\n";
+  CHECK(g.importSd("Another") == GuitarSynth::SdResult::Full);
+  backend.card = false;
+  CHECK(g.importSd("Another") == GuitarSynth::SdResult::NoCard);
+  CHECK(g.exportSd("x") == GuitarSynth::SdResult::NoCard);
+}
+
+TEST(guitar_deleting_an_imported_preset_falls_back_to_a_factory_one) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  backend.sdPresets["Odd"] = "name = Odd\nengine = fm\nfm.ratio = 9\n";
+  int slot = -1;
+  g.importSd("Odd", &slot);
+  g.selectUser(slot);
+  g.deleteUser(slot);
+  CHECK(!g.sound().user);
+  CHECK(samePreset(backend.lastPreset, synth::factoryPreset(g.sound().base)));
+  CHECK(!g.edited());
+}

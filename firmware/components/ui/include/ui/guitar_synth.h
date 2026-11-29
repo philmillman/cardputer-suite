@@ -15,6 +15,12 @@ constexpr int kLearnSlots = 16;
 constexpr int kMidiLogSize = 64;
 constexpr uint8_t kAnyChannel = 0xFF;
 
+// Presets on the SD card, as text (synth/preset_io.h), so they can be made in the web
+// preset editor, shared and backed up.
+constexpr const char* kSdPresetsFolder = "/sd/baymud/presets";
+constexpr const char* kSdPresetExtension = ".txt";
+constexpr int kSdPresetNameLength = 24;
+
 // A whole sound: the preset as designed (by saving a factory one, or in the web preset
 // editor and imported from SD), and the macros over it as they were saved.
 struct UserPreset {
@@ -70,6 +76,34 @@ class SynthBackend {
   virtual void playNote(uint8_t note, bool on) = 0;
   virtual void readStrings(StringView* out) = 0;  // synth::kVoices entries
   virtual void readMonitor(synth::InputMonitor& out) = 0;
+
+  // Presets on the SD card: kSdPresetsFolder/<name>.txt. Without a card these fail, as
+  // they do here for a backend with no SD.
+  struct SdPresetName {
+    char text[kSdPresetNameLength + 1] = "";
+  };
+  // The names in name order, up to `max`. -1 when there's no card.
+  virtual int listSdPresets(SdPresetName* out, int max) {
+    (void)out;
+    (void)max;
+    return -1;
+  }
+  virtual int sdPresetSize(const char* name) {
+    (void)name;
+    return -1;
+  }
+  virtual int readSdPreset(const char* name, char* out, int capacity) {
+    (void)name;
+    (void)out;
+    (void)capacity;
+    return -1;
+  }
+  virtual bool writeSdPreset(const char* name, const char* text, int size) {
+    (void)name;
+    (void)text;
+    (void)size;
+    return false;
+  }
 };
 
 // Guitar Synth mode's state: presets, macros, guitar setup, MIDI learn and the MIDI log.
@@ -111,6 +145,18 @@ class GuitarSynth {
   void deleteUser(int slot);
   const UserPreset& user(int slot) const { return users_[slot]; }
   int userCount() const;
+
+  // ---- Presets on the SD card
+  // Keeps `preset` as the user preset called `name`: over the one with that name, else in
+  // the first free slot, with its macros where they change nothing. Returns the slot, or
+  // -1 if every slot is used.
+  int importUser(const char* name, const synth::Preset& preset);
+  enum class SdResult : uint8_t { Ok, NoCard, Unreadable, Full, NoMemory, WriteFailed };
+  // kSdPresetsFolder/<file>.txt into a user preset, named by its name line or else the
+  // file. `slot` gets where it went.
+  SdResult importSd(const char* file, int* slot = nullptr);
+  // The sound as it's heard, macros and all, to kSdPresetsFolder/<name>.txt.
+  SdResult exportSd(const char* name);
 
   // ---- Guitar
   const synth::GuitarConfig& guitar() const { return guitar_; }

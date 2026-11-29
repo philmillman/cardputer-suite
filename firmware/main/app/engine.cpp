@@ -197,6 +197,84 @@ void publishState() {
   taskEXIT_CRITICAL(&gMonitorLock);
 }
 
+// ---- Files in a folder on the SD card, by name: <folder>/<name><ext>.
+
+// The names in name order, up to `max`, each at most `nameMax` characters (longer ones are
+// skipped). -1 when there's no card.
+template <typename Name>
+int listSdFolder(const char* folder, const char* ext, Name* out, int max) {
+  if (!platform::sdMounted()) return -1;
+  DIR* dir = opendir(folder);
+  if (!dir) return 0;  // nothing saved yet
+  const size_t extLen = std::strlen(ext);
+  const size_t nameMax = sizeof(out->text) - 1;
+  int count = 0;
+  while (dirent* entry = readdir(dir)) {
+    const char* name = entry->d_name;
+    const size_t len = std::strlen(name);
+    // Skips macOS's "._" files, which a card written from a Mac is full of.
+    if (name[0] == '.' || len <= extLen || len - extLen > nameMax) continue;
+    if (strcasecmp(name + len - extLen, ext) != 0) continue;
+    if (count == max) break;
+    if (out) std::snprintf(out[count].text, sizeof(out[count].text), "%.*s",
+                           static_cast<int>(len - extLen), name);
+    ++count;
+  }
+  closedir(dir);
+  if (out) {
+    std::sort(out, out + count,
+              [](const Name& a, const Name& b) { return strcasecmp(a.text, b.text) < 0; });
+  }
+  return count;
+}
+
+const char* sdFilePath(const char* folder, const char* name, const char* ext, char* out,
+                       size_t size) {
+  std::snprintf(out, size, "%s/%s%s", folder, name, ext);
+  return out;
+}
+
+int sdFileSize(const char* folder, const char* name, const char* ext) {
+  char path[80];
+  struct stat st;
+  if (!platform::sdMounted() || stat(sdFilePath(folder, name, ext, path, sizeof(path)), &st) != 0) {
+    return -1;
+  }
+  return static_cast<int>(st.st_size);
+}
+
+bool writeSdFile(const char* folder, const char* name, const char* ext, const void* data,
+                 int size) {
+  if (!platform::sdMounted()) return false;
+  mkdir("/sd/baymud", 0775);
+  mkdir(folder, 0775);
+  // Written beside it first, so a card pulled halfway never leaves half a file under the
+  // real name.
+  char path[80];
+  char temp[84];
+  sdFilePath(folder, name, ext, path, sizeof(path));
+  std::snprintf(temp, sizeof(temp), "%s/~saving.tmp", folder);
+  FILE* f = std::fopen(temp, "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(data, 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
+  if (std::fclose(f) != 0 || !ok) {
+    std::remove(temp);
+    return false;
+  }
+  std::remove(path);  // FAT won't rename over a file
+  return std::rename(temp, path) == 0;
+}
+
+int readSdFile(const char* folder, const char* name, const char* ext, void* out, int capacity) {
+  char path[80];
+  if (!platform::sdMounted()) return -1;
+  FILE* f = std::fopen(sdFilePath(folder, name, ext, path, sizeof(path)), "rb");
+  if (!f) return -1;
+  const int n = static_cast<int>(std::fread(out, 1, static_cast<size_t>(capacity), f));
+  std::fclose(f);
+  return n;
+}
+
 class FirmwareSynth : public ui::SynthBackend {
  public:
   void loadSound(const synth::Preset& preset, const synth::Macros& macros,
@@ -234,6 +312,20 @@ class FirmwareSynth : public ui::SynthBackend {
     out = gMonitorCopy;
     taskEXIT_CRITICAL(&gMonitorLock);
   }
+
+  // Presets on the SD card, in /sd/baymud/presets, as the web preset editor writes them.
+  int listSdPresets(SdPresetName* out, int max) override {
+    return listSdFolder(ui::kSdPresetsFolder, ui::kSdPresetExtension, out, max);
+  }
+  int sdPresetSize(const char* name) override {
+    return sdFileSize(ui::kSdPresetsFolder, name, ui::kSdPresetExtension);
+  }
+  int readSdPreset(const char* name, char* out, int capacity) override {
+    return readSdFile(ui::kSdPresetsFolder, name, ui::kSdPresetExtension, out, capacity);
+  }
+  bool writeSdPreset(const char* name, const char* text, int size) override {
+    return writeSdFile(ui::kSdPresetsFolder, name, ui::kSdPresetExtension, text, size);
+  }
 };
 FirmwareSynth gFirmwareSynth;
 
@@ -269,70 +361,19 @@ class FirmwareSeq : public ui::SeqBackend {
 
   // Projects on the SD card, in /sd/baymud/projects.
   int listSdProjects(SdName* out, int max) override {
-    if (!platform::sdMounted()) return -1;
-    DIR* dir = opendir(ui::kSdProjectsFolder);
-    if (!dir) return 0;  // nothing saved yet
-    const size_t ext = std::strlen(ui::kSdProjectExtension);
-    int count = 0;
-    while (dirent* entry = readdir(dir)) {
-      const char* name = entry->d_name;
-      const size_t len = std::strlen(name);
-      // Skips macOS's "._" files, which a card written from a Mac is full of.
-      if (name[0] == '.' || len <= ext || len - ext > static_cast<size_t>(ui::kSdNameLength)) continue;
-      if (strcasecmp(name + len - ext, ui::kSdProjectExtension) != 0) continue;
-      if (count == max) break;
-      if (out) std::snprintf(out[count].text, sizeof(out[count].text), "%.*s",
-                             static_cast<int>(len - ext), name);
-      ++count;
-    }
-    closedir(dir);
-    if (out) {
-      std::sort(out, out + count,
-                [](const SdName& a, const SdName& b) { return strcasecmp(a.text, b.text) < 0; });
-    }
-    return count;
+    return listSdFolder(ui::kSdProjectsFolder, ui::kSdProjectExtension, out, max);
   }
   int sdProjectSize(const char* name) override {
-    char path[80];
-    struct stat st;
-    if (!platform::sdMounted() || stat(sdPath(name, path, sizeof(path)), &st) != 0) return -1;
-    return static_cast<int>(st.st_size);
+    return sdFileSize(ui::kSdProjectsFolder, name, ui::kSdProjectExtension);
   }
   bool writeSdProject(const char* name, const uint8_t* data, int size) override {
-    if (!platform::sdMounted()) return false;
-    mkdir("/sd/baymud", 0775);
-    mkdir(ui::kSdProjectsFolder, 0775);
-    // Written beside it first, so a card pulled halfway never leaves half a project under
-    // the real name.
-    char path[80];
-    char temp[84];
-    sdPath(name, path, sizeof(path));
-    std::snprintf(temp, sizeof(temp), "%s/~saving.tmp", ui::kSdProjectsFolder);
-    FILE* f = std::fopen(temp, "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(data, 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
-    if (std::fclose(f) != 0 || !ok) {
-      std::remove(temp);
-      return false;
-    }
-    std::remove(path);  // FAT won't rename over a file
-    return std::rename(temp, path) == 0;
+    return writeSdFile(ui::kSdProjectsFolder, name, ui::kSdProjectExtension, data, size);
   }
   int readSdProject(const char* name, uint8_t* out, int capacity) override {
-    char path[80];
-    if (!platform::sdMounted()) return -1;
-    FILE* f = std::fopen(sdPath(name, path, sizeof(path)), "rb");
-    if (!f) return -1;
-    const int n = static_cast<int>(std::fread(out, 1, static_cast<size_t>(capacity), f));
-    std::fclose(f);
-    return n;
+    return readSdFile(ui::kSdProjectsFolder, name, ui::kSdProjectExtension, out, capacity);
   }
 
  private:
-  static const char* sdPath(const char* name, char* out, size_t size) {
-    std::snprintf(out, size, "%s/%s%s", ui::kSdProjectsFolder, name, ui::kSdProjectExtension);
-    return out;
-  }
   const char* fileName(int slot, char* out, size_t size) const {
     if (slot == 0) {
       std::snprintf(out, size, "%s_working.bin", prefix_);

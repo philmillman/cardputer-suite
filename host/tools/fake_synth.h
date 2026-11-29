@@ -1,4 +1,9 @@
 #pragma once
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "ui/guitar_synth.h"
@@ -28,6 +33,34 @@ class FakeSynth : public ui::SynthBackend {
   }
   void readMonitor(synth::InputMonitor& out) override { out = monitor; }
 
+  // The SD card's preset folder, by name.
+  int listSdPresets(SdPresetName* out, int max) override {
+    if (!card) return -1;
+    int n = 0;
+    for (const auto& [name, text] : sdPresets) {  // std::map keeps them in order
+      if (n == max) break;
+      if (out) std::snprintf(out[n].text, sizeof(out[n].text), "%s", name.c_str());
+      ++n;
+    }
+    return n;
+  }
+  int sdPresetSize(const char* name) override {
+    auto it = sdPresets.find(name);
+    return card && it != sdPresets.end() ? static_cast<int>(it->second.size()) : -1;
+  }
+  int readSdPreset(const char* name, char* out, int capacity) override {
+    auto it = sdPresets.find(name);
+    if (!card || it == sdPresets.end()) return -1;
+    const int n = std::min(capacity, static_cast<int>(it->second.size()));
+    std::memcpy(out, it->second.data(), static_cast<size_t>(n));
+    return n;
+  }
+  bool writeSdPreset(const char* name, const char* text, int size) override {
+    if (!card) return false;
+    sdPresets[name] = std::string(text, static_cast<size_t>(size));
+    return true;
+  }
+
   // A chord ringing, with a bend on one string and one string letting go.
   void strum() {
     const uint8_t notes[] = {40, 47, 52, 56, 59, 64};
@@ -52,4 +85,6 @@ class FakeSynth : public ui::SynthBackend {
   std::vector<Note> notes;
   ui::StringView strings[synth::kVoices];
   synth::InputMonitor monitor;
+  bool card = true;
+  std::map<std::string, std::string> sdPresets;
 };

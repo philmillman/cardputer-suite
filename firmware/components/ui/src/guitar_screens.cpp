@@ -4,8 +4,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 #include "ui/app.h"
+#include "ui/seq_mode.h"
 #include "ui/theme.h"
 
 namespace ui {
@@ -104,6 +106,11 @@ int PresetListScreen::build(ListRow* rows, int* ids) const {
     r.valueColor = (s.user && s.slot == i) ? kAccent : kTextDim;
     ids[n++] = 100 + i;
   }
+  ListRow& r = rows[n];
+  r = ListRow{};
+  r.label = "Import from SD card";
+  r.opens = true;
+  ids[n++] = kImportId;
   return n;
 }
 
@@ -114,6 +121,11 @@ bool PresetListScreen::onKey(const KeyAction& key, App& app) {
   if (moveSelection(key, rows, n, selected_)) return true;
   if (key.action != Action::Enter) return false;
   const int id = ids[std::clamp(selected_, 0, n - 1)];
+  if (id == kImportId) {
+    sdList_.refresh();
+    app.push(&sdList_);
+    return true;
+  }
   if (id >= 100) {
     synth_.selectUser(id - 100);
   } else {
@@ -256,6 +268,8 @@ int SoundScreen::build(ListRow* rows, int* commands) const {
     del.valueColor = kBad;
     del.opens = true;
   }
+  add("Import from SD card", kImport).opens = true;
+  add("Export to SD card", kExport).opens = true;
   return n;
 }
 
@@ -297,6 +311,13 @@ bool SoundScreen::onKey(const KeyAction& key, App& app) {
       std::snprintf(text, sizeof(text), "Delete U%02d %s?", s.slot + 1, synth_.soundName());
       app.confirm(text, this, kDelete);
       break;
+    case kImport:
+      sdList_.refresh();
+      app.push(&sdList_);
+      break;
+    case kExport:
+      app.editText("Export as", synth_.soundName(), this, kExport, kPresetNameLength);
+      break;
     default:
       break;
   }
@@ -304,6 +325,20 @@ bool SoundScreen::onKey(const KeyAction& key, App& app) {
 }
 
 void SoundScreen::onText(int id, const char* text, App& app) {
+  if (id == kExport) {
+    if (cleanProjectName(text, pendingName_, sizeof(pendingName_)) == 0) {
+      app.toast("Needs a name");
+      return;
+    }
+    if (synth_.backend().sdPresetSize(pendingName_) >= 0) {
+      char question[48];
+      std::snprintf(question, sizeof(question), "Replace %s on the SD card?", pendingName_);
+      app.confirm(question, this, kExport);
+      return;
+    }
+    onConfirm(kExport, app);
+    return;
+  }
   if (id != kSaveNew) return;
   const int slot = synth_.saveUser(-1, text);
   char message[32];
@@ -316,6 +351,17 @@ void SoundScreen::onText(int id, const char* text, App& app) {
 }
 
 void SoundScreen::onConfirm(int id, App& app) {
+  if (id == kExport) {
+    const GuitarSynth::SdResult result = synth_.exportSd(pendingName_);
+    if (result == GuitarSynth::SdResult::Ok) {
+      char text[48];
+      std::snprintf(text, sizeof(text), "Exported %s", pendingName_);
+      app.toast(text);
+    } else {
+      toastSdResult(result, app);
+    }
+    return;
+  }
   if (id != kDelete) return;
   synth_.deleteUser(synth_.sound().slot);
   app.toast("Deleted");
@@ -641,6 +687,69 @@ void KeysScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     canvas.text({key.x, key.bottom() - 12, key.w, 10}, label, held(i) ? kBlack : kTextDim,
                 Font::Small, Align::Center);
   }
+}
+
+// ---- Presets on the SD card ----
+
+void toastSdResult(GuitarSynth::SdResult result, App& app) {
+  switch (result) {
+    case GuitarSynth::SdResult::Ok: break;
+    case GuitarSynth::SdResult::NoCard: app.toast("No SD card", 2500); break;
+    case GuitarSynth::SdResult::Unreadable: app.toast("Not a preset file", 2500); break;
+    case GuitarSynth::SdResult::Full: app.toast("All 16 user slots are used", 2500); break;
+    case GuitarSynth::SdResult::NoMemory: app.toast("Out of memory", 2500); break;
+    case GuitarSynth::SdResult::WriteFailed: app.toast("Couldn't write it", 2500); break;
+  }
+}
+
+void SdPresetListScreen::refresh() {
+  count_ = synth_.backend().listSdPresets(names_, kMax);
+  selected_ = 0;
+  scroll_ = 0;
+}
+
+bool SdPresetListScreen::onKey(const KeyAction& key, App& app) {
+  if (count_ <= 0) return false;
+  if (key.action == Action::Up || key.action == Action::Down) {
+    selected_ = std::clamp(selected_ + (key.action == Action::Up ? -1 : 1), 0, count_ - 1);
+    return true;
+  }
+  if (key.action != Action::Enter) return false;
+  int slot = -1;
+  const GuitarSynth::SdResult result = synth_.importSd(names_[selected_].text, &slot);
+  if (result != GuitarSynth::SdResult::Ok) {
+    toastSdResult(result, app);
+    return true;
+  }
+  synth_.selectUser(slot);
+  char text[40];
+  std::snprintf(text, sizeof(text), "Imported as U%02d", slot + 1);
+  app.toast(text);
+  app.pop();
+  return true;
+}
+
+void SdPresetListScreen::draw(Canvas& canvas, const Rect& body, App&) {
+  if (count_ <= 0) {
+    canvas.text({body.x, body.y + 30, body.w, 12},
+                count_ < 0 ? "No SD card" : "No presets in baymud/presets", kTextDim,
+                Font::Small, Align::Center);
+    return;
+  }
+  ListRow rows[kMax];
+  for (int i = 0; i < count_; ++i) {
+    rows[i] = ListRow{};
+    rows[i].label = names_[i].text;
+    rows[i].opens = true;
+    for (int u = 0; u < kUserPresets; ++u) {
+      const UserPreset& user = synth_.user(u);
+      if (user.used && strcasecmp(user.name, names_[i].text) == 0) {
+        presetTag(true, u, rows[i].value, sizeof(rows[i].value));
+        rows[i].valueColor = kTextDim;
+      }
+    }
+  }
+  drawList(canvas, body.inset(2), rows, count_, selected_, scroll_);
 }
 
 }  // namespace ui

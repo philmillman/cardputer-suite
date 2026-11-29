@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
+
+#include "ui/seq_mode.h"
 
 namespace ui {
 namespace {
@@ -161,6 +165,66 @@ int GuitarSynth::userCount() const {
   int n = 0;
   for (const UserPreset& u : users_) n += u.used ? 1 : 0;
   return n;
+}
+
+// ---- Presets on the SD card ----
+
+int GuitarSynth::importUser(const char* name, const synth::Preset& preset) {
+  int slot = -1;
+  for (int i = 0; i < kUserPresets && slot < 0; ++i) {
+    if (users_[i].used && std::strcmp(users_[i].name, name) == 0) slot = i;
+  }
+  for (int i = 0; i < kUserPresets && slot < 0; ++i) {
+    if (!users_[i].used) slot = i;
+  }
+  if (slot < 0) return -1;
+  UserPreset& u = users_[slot];
+  u = UserPreset{};
+  u.used = true;
+  u.imported = true;
+  copyName(u.name, name);
+  u.preset = preset;
+  u.preset.name = "";
+  u.macros = synth::presetMacros(u.preset);
+  dirty_ |= kDirtyUserPresets;
+  // Importing over the sound that's playing plays the new one.
+  if (sound_.user && sound_.slot == slot) {
+    sound_.macros = u.macros;
+    dirty_ |= kDirtySound;
+    load(true);
+  }
+  return slot;
+}
+
+GuitarSynth::SdResult GuitarSynth::importSd(const char* file, int* slot) {
+  // Both too big for the UI task's stack.
+  std::unique_ptr<char[]> text(new (std::nothrow) char[synth::kPresetTextMax + 1]);
+  std::unique_ptr<synth::Preset> preset(new (std::nothrow) synth::Preset);
+  if (!text || !preset) return SdResult::NoMemory;
+  const int n = backend_.readSdPreset(file, text.get(), synth::kPresetTextMax);
+  if (n < 0) return backend_.listSdPresets(nullptr, 0) < 0 ? SdResult::NoCard : SdResult::Unreadable;
+  text[n] = '\0';
+  char named[64];
+  if (!synth::parsePresetText(text.get(), n, *preset, named, sizeof(named))) {
+    return SdResult::Unreadable;
+  }
+  char name[kPresetNameLength + 1];
+  if (cleanProjectName(named, name, sizeof(name)) == 0) cleanProjectName(file, name, sizeof(name));
+  if (!name[0]) std::snprintf(name, sizeof(name), "Imported");
+  const int at = importUser(name, *preset);
+  if (slot) *slot = at;
+  return at < 0 ? SdResult::Full : SdResult::Ok;
+}
+
+GuitarSynth::SdResult GuitarSynth::exportSd(const char* name) {
+  std::unique_ptr<char[]> text(new (std::nothrow) char[synth::kPresetTextMax]);
+  std::unique_ptr<synth::Preset> heard(new (std::nothrow) synth::Preset);
+  if (!text || !heard) return SdResult::NoMemory;
+  synth::applyMacros(basePreset(), sound_.macros, *heard);
+  const int n = synth::writePresetText(*heard, name, text.get(), synth::kPresetTextMax);
+  if (n <= 0) return SdResult::NoMemory;
+  if (backend_.writeSdPreset(name, text.get(), n)) return SdResult::Ok;
+  return backend_.listSdPresets(nullptr, 0) < 0 ? SdResult::NoCard : SdResult::WriteFailed;
 }
 
 // ---- Guitar ----

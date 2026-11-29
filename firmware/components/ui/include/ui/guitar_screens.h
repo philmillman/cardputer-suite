@@ -7,19 +7,43 @@
 
 namespace ui {
 
-// Every preset, factory then user, to pick from.
+// The presets on the SD card, made in the web preset editor or exported here. Enter
+// imports one as a user preset and plays it.
+class SdPresetListScreen : public Screen {
+ public:
+  static constexpr int kMax = 48;
+  explicit SdPresetListScreen(GuitarSynth& synth) : synth_(synth) {}
+  const char* title() const override { return "SD presets"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+  void refresh();
+
+ private:
+  GuitarSynth& synth_;
+  SynthBackend::SdPresetName names_[kMax];
+  int count_ = -1;  // -1: no card
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
+// What an SD card import or export came to, as a toast.
+void toastSdResult(GuitarSynth::SdResult result, App& app);
+
+// Every preset, factory then user, to pick from, and importing from the SD card.
 class PresetListScreen : public Screen {
  public:
-  explicit PresetListScreen(GuitarSynth& synth) : synth_(synth) {}
+  explicit PresetListScreen(GuitarSynth& synth) : synth_(synth), sdList_(synth) {}
   const char* title() const override { return "Presets"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
   void reset();
 
  private:
-  static constexpr int kMaxRows = 16 + kUserPresets;
+  static constexpr int kMaxRows = 16 + kUserPresets + 1;
+  static constexpr int kImportId = 200;
   int build(ListRow* rows, int* ids) const;
   GuitarSynth& synth_;
+  SdPresetListScreen sdList_;
   int selected_ = 0;
   int scroll_ = 0;
 };
@@ -40,7 +64,7 @@ class PerformScreen : public Screen {
 // The macros and effects, and saving the result as a user preset.
 class SoundScreen : public Screen {
  public:
-  explicit SoundScreen(GuitarSynth& synth) : synth_(synth) {}
+  explicit SoundScreen(GuitarSynth& synth) : synth_(synth), sdList_(synth) {}
   const char* title() const override { return "Sound"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
@@ -48,10 +72,12 @@ class SoundScreen : public Screen {
   void onText(int id, const char* text, App& app) override;
 
  private:
-  enum Command { kNone, kSave, kSaveNew, kRevert, kDelete };
-  static constexpr int kMaxRows = 1 + 12 + 4;
+  enum Command { kNone, kSave, kSaveNew, kRevert, kDelete, kImport, kExport };
+  static constexpr int kMaxRows = 1 + 12 + 6;
   int build(ListRow* rows, int* commands) const;
   GuitarSynth& synth_;
+  SdPresetListScreen sdList_;
+  char pendingName_[kPresetNameLength + 1] = "";  // waiting on an overwrite confirm
   int selected_ = 1;
   int scroll_ = 0;
 };
