@@ -58,6 +58,8 @@
         <label class="row"><input type="radio" name="layout" value="one" checked> One sound on every string</label>
         <label class="row"><input type="radio" name="layout" value="each"> A sound for each string</label>
       </fieldset>
+      <p class="hint">A Sequencer track plays one sound: string 1's. With a sound for each
+        string, strings 2 to 6 are only heard in Guitar Synth mode.</p>
       <div id="string-tabs" class="tabs" role="tablist" hidden></div>
       <div id="copy-row" class="buttons" hidden>
         <button id="copy-all" type="button" class="quiet small">Copy this string to all</button>
@@ -75,7 +77,9 @@
 
     <section class="step">
       <div class="chapter-head"><span class="pill">4</span><h2>Effects</h2></div>
-      <p class="dim">Shared by every string. In the Sequencer they're the project's Synth FX.</p>
+      <p class="dim">Shared by every string. In the Sequencer, a track's sound doesn't bring
+        its effects: every track shares the project's, set by Synth FX on the Project page. To
+        use these there, pick this preset as Synth FX.</p>
       <div id="effects" class="groups"></div>
     </section>
 
