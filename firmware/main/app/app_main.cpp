@@ -394,10 +394,12 @@ extern "C" void app_main(void) {
 
   setStage("engines");
   const bool guitarMode = gSettings.mode == ui::Mode::GuitarSynth;
-  if (guitarMode) loadGuitarState();
+  const bool seqMode = gSettings.mode == ui::Mode::Sequencer;
+  // The Sequencer's tracks can copy the user presets' sounds, so it reads them too.
+  if (guitarMode || seqMode) loadGuitarState();
   app::engineStart(gSettings.mode);
   if (guitarMode) gGuitar.begin();
-  const bool seqMode = gSettings.mode == ui::Mode::Sequencer;
+  app::seqMode().setSoundLibrary(&gGuitar);
   if (seqMode) app::seqMode().begin();
   const bool lfoMode = gSettings.mode == ui::Mode::Lfo;
   if (lfoMode) {

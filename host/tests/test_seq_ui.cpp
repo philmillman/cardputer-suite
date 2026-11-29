@@ -1,4 +1,6 @@
+#include <cmath>
 #include <cstring>
+#include <memory>
 
 #include "../tools/fake_seq.h"
 #include "../tools/fake_system.h"
@@ -6,7 +8,11 @@
 #include "seq/project.h"
 #include "seq/sequencer.h"
 #include "test.h"
+#include "../tools/fake_synth.h"
+#include "synth/macros.h"
+#include "synth/params.h"
 #include "ui/app.h"
+#include "ui/guitar_synth.h"
 #include "ui/seq_mode.h"
 #include "ui/seq_screens.h"
 
@@ -363,4 +369,58 @@ TEST(seq_ui_division_names) {
   formatDivision(96, text, sizeof(text));
   CHECK(std::strcmp(text, "1/4") == 0);
   CHECK_EQ(divisionTicks(divisionIndex(48) + 1), 64);
+}
+
+TEST(seq_ui_tracks_copy_user_preset_sounds) {
+  Rig& r = *fresh();
+  FakeSynth guitarBackend;
+  auto owned = std::make_unique<GuitarSynth>(guitarBackend);
+  GuitarSynth& library = *owned;
+  library.selectFactory(10);
+  library.setMacro(synth::Macro::Brightness, 75);
+  library.saveUser(-1, "Bright Lead");
+  r.mode.setSoundLibrary(&library);
+
+  // Back from F01 wraps to the last user preset.
+  r.keys("fn+3 down down down dec");
+  const seq::Track& t = r.project.tracks[0];
+  CHECK(t.synthCustom);
+  CHECK(std::strcmp(t.synthName, "Bright Lead") == 0);
+  CHECK(std::strcmp(r.mode.trackSoundName(0), "Bright Lead") == 0);
+  synth::Preset heard;
+  synth::applyMacros(synth::factoryPreset(10), library.sound().macros, heard);
+  CHECK(synth::samePatch(t.synthPatch, heard.patches[0]));
+  CHECK(r.fake.synth.parts[0].used);
+  CHECK_EQ(r.fake.synth.parts[0].preset, -1);
+  CHECK(synth::samePatch(r.fake.synth.parts[0].patch, heard.patches[0]));
+
+  // Deleting the user preset leaves the project's copy playing.
+  library.deleteUser(0);
+  r.mode.applySynth();
+  CHECK(synth::samePatch(r.fake.synth.parts[0].patch, heard.patches[0]));
+  // Then stepping on goes to the first factory preset.
+  r.keys("inc");
+  CHECK(!r.project.tracks[0].synthCustom);
+  CHECK_EQ(r.project.tracks[0].synthPreset, 0);
+  r.mode.setSoundLibrary(nullptr);
+}
+
+TEST(seq_ui_synth_fx_from_a_user_preset) {
+  Rig& r = *fresh();
+  FakeSynth guitarBackend;
+  auto owned = std::make_unique<GuitarSynth>(guitarBackend);
+  GuitarSynth& library = *owned;
+  library.selectFactory(3);
+  library.setMacro(synth::Macro::ReverbMix, 90);
+  library.saveUser(-1, "Wet Fog");
+  r.mode.setSoundLibrary(&library);
+  for (int i = 0; i < synth::kFactoryPresets; ++i) r.mode.stepSynthFx(1);
+  CHECK(r.project.fxCustom);
+  CHECK(std::strcmp(r.mode.synthFxName(), "Wet Fog") == 0);
+  CHECK(std::fabs(r.fake.synth.fx.reverbMix - 0.9f) < 0.01f);
+  r.mode.stepSynthFx(1);  // wraps to F01
+  CHECK(!r.project.fxCustom);
+  CHECK_EQ(r.project.internalPreset, 0);
+  CHECK(synth::sameFx(r.fake.synth.fx, synth::factoryPreset(0).fx));
+  r.mode.setSoundLibrary(nullptr);
 }

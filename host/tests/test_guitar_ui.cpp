@@ -22,20 +22,8 @@ midi::Event pc(uint8_t ch, uint8_t program) {
   return {static_cast<uint8_t>(midi::kProgramChange | ch), program, 0};
 }
 
-bool samePatch(const synth::Patch& a, const synth::Patch& b) {
-  return a.engine == b.engine && a.gain == b.gain && a.amp.attack == b.amp.attack &&
-         a.amp.release == b.amp.release && a.cutoffHz == b.cutoffHz &&
-         a.resonance == b.resonance && a.filterEnv.attack == b.filterEnv.attack &&
-         a.detuneCents == b.detuneCents && a.subLevel == b.subLevel &&
-         a.glideSeconds == b.glideSeconds && a.fmIndex == b.fmIndex &&
-         a.fmIndexDecay == b.fmIndexDecay;
-}
-
-bool sameFx(const synth::FxSettings& a, const synth::FxSettings& b) {
-  return a.ensembleMix == b.ensembleMix && a.delayMix == b.delayMix &&
-         a.delaySeconds == b.delaySeconds && a.delayFeedback == b.delayFeedback &&
-         a.reverbMix == b.reverbMix && a.reverbDecay == b.reverbDecay;
-}
+using synth::sameFx;
+using synth::samePatch;
 
 struct Rig {
   FakeSystem system;

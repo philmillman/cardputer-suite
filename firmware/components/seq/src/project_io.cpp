@@ -1,6 +1,9 @@
 #include "seq/project_io.h"
 
+#include <cstring>
+
 #include "seq/binary_io.h"
+#include "synth/preset_io.h"
 
 namespace seq {
 namespace {
@@ -8,7 +11,37 @@ namespace {
 constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
 // 2 added each track's synth sound. Version 1 files still load, with every track on the
 // project's one synth preset.
-constexpr uint8_t kVersion = 2;
+// 3 added user preset sounds and effects, copied into the project.
+constexpr uint8_t kVersion = 3;
+
+void writeName(Writer& w, const char* name) {
+  // Zeros after the end, so a name never carries old bytes.
+  bool ended = false;
+  for (int i = 0; i < kSoundNameLength; ++i) {
+    ended = ended || name[i] == '\0';
+    w.u8(ended ? 0 : static_cast<uint8_t>(name[i]));
+  }
+}
+
+void readName(Reader& r, char* out) {
+  for (int i = 0; i < kSoundNameLength; ++i) out[i] = static_cast<char>(r.u8());
+  out[kSoundNameLength] = '\0';
+}
+
+template <int N>
+void writeBytes(Writer& w, const uint8_t (&bytes)[N], int count) {
+  for (int i = 0; i < count; ++i) w.u8(bytes[i]);
+}
+
+// A patch or effects block, whose length is in its first byte.
+template <typename T, typename Decode>
+bool readBlock(Reader& r, T& out, Decode decode) {
+  if (r.n >= r.size) return false;
+  const int used = decode(r.data + r.n, r.size - r.n, out);
+  if (!used) return false;
+  r.n += used;
+  return true;
+}
 
 void writeAll(const Project& p, Writer& w) {
   for (uint8_t b : kMagic) w.u8(b);
@@ -16,6 +49,12 @@ void writeAll(const Project& p, Writer& w) {
   w.u32(p.bpmHundredths);
   w.u8(p.internalPreset);
   w.u8(p.externalClock ? 1 : 0);
+  w.u8(p.fxCustom ? 1 : 0);
+  if (p.fxCustom) {
+    writeName(w, p.fxName);
+    uint8_t fx[synth::kFxBytes];
+    writeBytes(w, fx, synth::encodeFx(p.fx, fx, sizeof(fx)));
+  }
 
   w.u8(p.chainLength);
   for (int i = 0; i < p.chainLength; ++i) {
@@ -67,6 +106,12 @@ void writeAll(const Project& p, Writer& w) {
     w.u8(t.synthPreset);
     w.u8(t.synthVoices);
     w.u8(t.synthLevel);
+    w.u8(t.synthCustom ? 1 : 0);
+    if (t.synthCustom) {
+      writeName(w, t.synthName);
+      uint8_t patch[synth::kPatchBytes];
+      writeBytes(w, patch, synth::encodePatch(t.synthPatch, patch, sizeof(patch)));
+    }
   }
   w.u16(static_cast<uint16_t>(p.steps.size()));
   for (int i = 0; i < p.steps.size(); ++i) {
@@ -115,10 +160,23 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
     if (bpm < 2000 || bpm > 30000) return false;
     const uint8_t preset = r.u8();
     const bool externalClock = r.u8() != 0;
+    bool fxCustom = false;
+    char fxName[kSoundNameLength + 1] = "";
+    synth::FxSettings fx;
+    if (version >= 3) {
+      fxCustom = r.u8() != 0;
+      if (fxCustom) {
+        readName(r, fxName);
+        if (!readBlock(r, fx, synth::decodeFx)) return false;
+      }
+    }
     if (p) {
       p->bpmHundredths = bpm;
       p->internalPreset = preset;
       p->externalClock = externalClock;
+      p->fxCustom = fxCustom;
+      std::memcpy(p->fxName, fxName, sizeof(fxName));
+      p->fx = fx;
     }
 
     const uint8_t chainLength = r.u8();
@@ -198,6 +256,13 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
         }
       } else {
         t.synthPreset = preset;
+      }
+      if (version >= 3) {
+        t.synthCustom = r.u8() != 0;
+        if (t.synthCustom) {
+          readName(r, t.synthName);
+          if (!readBlock(r, t.synthPatch, synth::decodePatch)) return false;
+        }
       }
       if (p) p->tracks[ti] = t;
     }

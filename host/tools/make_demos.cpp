@@ -207,15 +207,17 @@ std::vector<int16_t> renderBayMud(const std::vector<uint8_t>& file, float second
     std::fprintf(stderr, "the Bay Mud demo doesn't load\n");
     return {};
   }
-  const ui::SynthSetup setup = fake->synth;
+  const auto setup = std::make_unique<ui::SynthSetup>(fake->synth);
 
   auto s = std::make_unique<synth::Synth>();
   s->prepare(synth::kDefaultSampleRate);
-  s->setPreset(synth::factoryPreset(setup.fxPreset));
+  auto fxPreset = std::make_unique<synth::Preset>(synth::factoryPreset(setup->fxPreset));
+  fxPreset->fx = setup->fx;
+  s->setPreset(*fxPreset);
   for (int ch = 0; ch < 16; ++ch) {
-    const ui::SynthSetup::Part& part = setup.parts[ch];
-    if (part.preset < 0) continue;
-    synth::Patch patch = synth::factoryPreset(part.preset).patches[0];
+    const ui::SynthSetup::Part& part = setup->parts[ch];
+    if (!part.used) continue;
+    synth::Patch patch = part.patch;
     patch.gain *= static_cast<float>(part.level) / 100.0f;
     s->setPart(static_cast<uint8_t>(ch), patch, part.voices);
   }

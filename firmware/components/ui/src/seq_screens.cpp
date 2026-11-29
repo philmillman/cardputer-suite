@@ -435,7 +435,7 @@ void TrackScreen::build(ListRow* rows) {
     rows[kVoices].valueColor = kTextDim;
     rows[kLevel].valueColor = kTextDim;
   } else {
-    text(kSound, synth::factoryPreset(t.synthPreset).name);
+    text(kSound, seq_.trackSoundName(seq_.track()));
     if (soundTrack < 0) {
       for (int r : {kSound, kVoices, kLevel}) rows[r].valueColor = kTextDim;
     }
@@ -516,8 +516,7 @@ void TrackScreen::change(int row, int d, bool big) {
       seq_.applySynth();
       break;
     case kSound:
-      t.synthPreset = static_cast<uint8_t>(wrap(t.synthPreset + d, synth::kFactoryPresets));
-      seq_.applySynth();
+      seq_.stepTrackSound(seq_.track(), d);
       break;
     case kVoices:
       t.synthVoices = static_cast<uint8_t>(step(t.synthVoices, 1, 6, 1, seq::kMaxSynthVoices));
@@ -619,8 +618,7 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   if (p.externalClock) rows[kTempo].valueColor = kTextDim;
   std::snprintf(rows[kClock].value, sizeof(rows[kClock].value), "%s",
                 p.externalClock ? "External" : "Internal");
-  std::snprintf(rows[kSynthFx].value, sizeof(rows[kSynthFx].value), "%s",
-                synth::factoryPreset(p.internalPreset).name);
+  std::snprintf(rows[kSynthFx].value, sizeof(rows[kSynthFx].value), "%s", seq_.synthFxName());
   const int queued = seq_.sequencer().queuedPattern();
   if (queued >= 0) {
     std::snprintf(rows[kPattern].value, sizeof(rows[kPattern].value), "%02d > %02d",
@@ -673,7 +671,7 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
       break;
     case kClock: seq_.setExternalClock(!p.externalClock); break;
     case kSynthFx:
-      seq_.setInternalPreset(wrap(p.internalPreset + (d ? d : 1), synth::kFactoryPresets));
+      seq_.stepSynthFx(d ? d : 1);
       break;
     case kPattern: seq_.queuePattern(seq_.pattern() + (d ? d : 1)); break;
     case kPatternLength: {

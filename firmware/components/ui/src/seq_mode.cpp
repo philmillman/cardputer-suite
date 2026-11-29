@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "seq/project_io.h"
+#include "synth/macros.h"
+#include "synth/params.h"
+#include "ui/guitar_synth.h"
 #include "ui/profiles.h"
 
 namespace ui {
@@ -55,19 +59,33 @@ void SeqMode::applyProject() {
   applySynth();
 }
 
-SynthSetup SeqMode::synthSetup() const {
-  SynthSetup setup;
+bool SynthSetup::Part::operator==(const Part& o) const {
+  return used == o.used && preset == o.preset && voices == o.voices && level == o.level &&
+         (!used || synth::samePatch(patch, o.patch));
+}
+
+bool SynthSetup::operator==(const SynthSetup& o) const {
+  for (int i = 0; i < 16; ++i) {
+    if (!(parts[i] == o.parts[i])) return false;
+  }
+  return fxPreset == o.fxPreset && synth::sameFx(fx, o.fx);
+}
+
+void SeqMode::synthSetup(SynthSetup& setup) const {
+  setup = SynthSetup{};
   setup.fxPreset = project_.internalPreset;
+  setup.fx = project_.fxCustom ? project_.fx : synth::factoryPreset(project_.internalPreset).fx;
   // Backwards, so the lowest track on a shared channel is the one that sticks.
   for (int i = seq::kTracks - 1; i >= 0; --i) {
     const seq::Track& t = project_.tracks[i];
     if (!profiles().internal(t.profile)) continue;
     SynthSetup::Part& part = setup.parts[t.channel & 15];
-    part.preset = static_cast<int8_t>(t.synthPreset);
+    part.used = true;
+    part.preset = t.synthCustom ? -1 : static_cast<int8_t>(t.synthPreset);
+    part.patch = t.synthCustom ? t.synthPatch : synth::factoryPreset(t.synthPreset).patches[0];
     part.voices = t.synthVoices;
     part.level = t.synthLevel;
   }
-  return setup;
 }
 
 int SeqMode::synthSoundTrack(int track) const {
@@ -82,7 +100,9 @@ int SeqMode::synthSoundTrack(int track) const {
 
 void SeqMode::applySynth() {
   Lock lock(*this);
-  backend_.setSynth(synthSetup());
+  static SynthSetup setup;  // UI task only; too big for its stack
+  synthSetup(setup);
+  backend_.setSynth(setup);
 }
 
 void SeqMode::setTrack(int track) {
@@ -205,8 +225,106 @@ void SeqMode::clearPattern() {
 void SeqMode::setInternalPreset(int index) {
   Lock lock(*this);
   project_.internalPreset = static_cast<uint8_t>(index);
+  project_.fxCustom = false;
+  project_.fxName[0] = '\0';
   applySynth();
   dirty_ = true;
+}
+
+// ---- Synth sounds ----
+
+namespace {
+synth::Preset gHeard;  // a user preset with its macros applied; UI task only
+}  // namespace
+
+int SeqMode::soundCount() const {
+  return synth::kFactoryPresets + (library_ ? library_->userCount() : 0);
+}
+
+bool SeqMode::userAt(int position, int& slot) const {
+  if (!library_ || position < synth::kFactoryPresets) return false;
+  int k = position - synth::kFactoryPresets;
+  for (int i = 0; i < kUserPresets; ++i) {
+    if (!library_->user(i).used) continue;
+    if (k-- == 0) {
+      slot = i;
+      return true;
+    }
+  }
+  return false;
+}
+
+int SeqMode::soundPosition(bool custom, uint8_t factory, const char* name) const {
+  if (!custom) return factory < synth::kFactoryPresets ? factory : 0;
+  if (!library_) return -1;
+  int position = synth::kFactoryPresets;
+  for (int i = 0; i < kUserPresets; ++i) {
+    const UserPreset& u = library_->user(i);
+    if (!u.used) continue;
+    if (std::strcmp(u.name, name) == 0) return position;
+    ++position;
+  }
+  return -1;
+}
+
+namespace {
+// From `position` (-1: a sound in the project that's no preset now) `direction` steps.
+int stepPosition(int position, int direction, int count) {
+  if (position < 0) return direction > 0 ? 0 : count - 1;
+  return ((position + direction) % count + count) % count;
+}
+}  // namespace
+
+void SeqMode::stepTrackSound(int track, int direction) {
+  if (direction == 0 || track < 0 || track >= seq::kTracks) return;
+  Lock lock(*this);
+  seq::Track& t = project_.tracks[track];
+  const int next =
+      stepPosition(soundPosition(t.synthCustom, t.synthPreset, t.synthName), direction, soundCount());
+  int slot = 0;
+  if (userAt(next, slot)) {
+    const UserPreset& u = library_->user(slot);
+    synth::applyMacros(u.preset, u.macros, gHeard);
+    t.synthCustom = true;
+    std::snprintf(t.synthName, sizeof(t.synthName), "%s", u.name);
+    // The Sequencer plays one patch per track: the first string's.
+    t.synthPatch = gHeard.patches[0];
+  } else {
+    t.synthCustom = false;
+    t.synthName[0] = '\0';
+    t.synthPreset = static_cast<uint8_t>(next);
+  }
+  applySynth();
+  dirty_ = true;
+}
+
+void SeqMode::stepSynthFx(int direction) {
+  if (direction == 0) return;
+  Lock lock(*this);
+  seq::Project& p = project_;
+  const int next =
+      stepPosition(soundPosition(p.fxCustom, p.internalPreset, p.fxName), direction, soundCount());
+  int slot = 0;
+  if (userAt(next, slot)) {
+    const UserPreset& u = library_->user(slot);
+    synth::applyMacros(u.preset, u.macros, gHeard);
+    p.fxCustom = true;
+    std::snprintf(p.fxName, sizeof(p.fxName), "%s", u.name);
+    p.fx = gHeard.fx;
+    applySynth();
+    dirty_ = true;
+  } else {
+    setInternalPreset(next);
+  }
+}
+
+const char* SeqMode::trackSoundName(int track) const {
+  const seq::Track& t = project_.tracks[std::clamp(track, 0, seq::kTracks - 1)];
+  return t.synthCustom ? t.synthName : synth::factoryPreset(t.synthPreset).name;
+}
+
+const char* SeqMode::synthFxName() const {
+  return project_.fxCustom ? project_.fxName : synth::factoryPreset(project_.internalPreset).name;
 }
 
 // ---- Live ----

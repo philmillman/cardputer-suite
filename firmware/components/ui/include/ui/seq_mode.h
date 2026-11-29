@@ -6,8 +6,11 @@
 #include "seq/project.h"
 #include "seq/recorder.h"
 #include "seq/sequencer.h"
+#include "synth/patch.h"
 
 namespace ui {
+
+class GuitarSynth;
 
 constexpr int kProjectSlots = 8;
 
@@ -26,21 +29,17 @@ const char* outputName(uint8_t profile);
 // What the internal synth plays, for each MIDI channel some synth track uses.
 struct SynthSetup {
   struct Part {
-    int8_t preset = -1;  // a factory preset, or -1 when no synth track uses the channel
+    bool used = false;  // some synth track uses the channel
+    int8_t preset = -1;  // the factory preset it plays, -1 for a track's own sound
     uint8_t voices = seq::kMaxSynthVoices;
     uint8_t level = 100;  // percent
-    bool operator==(const Part& o) const {
-      return preset == o.preset && voices == o.voices && level == o.level;
-    }
+    synth::Patch patch;   // a factory preset's first patch, or a track's own sound
+    bool operator==(const Part& o) const;
   };
-  uint8_t fxPreset = 0;  // the factory preset whose effects are used
+  uint8_t fxPreset = 0;  // the factory preset whose effects are used, unless they're custom
+  synth::FxSettings fx;  // what's used
   Part parts[16];
-  bool operator==(const SynthSetup& o) const {
-    for (int i = 0; i < 16; ++i) {
-      if (!(parts[i] == o.parts[i])) return false;
-    }
-    return fxPreset == o.fxPreset;
-  }
+  bool operator==(const SynthSetup& o) const;
 };
 
 // The parts of the board the Sequencer screens need.
@@ -140,10 +139,23 @@ class SeqMode {
   void clearPattern();
   // The factory preset whose effects the internal synth uses.
   void setInternalPreset(int index);
+
+  // ---- Synth sounds
+  // Where the user presets come from, so tracks and Synth FX can copy them. Without one,
+  // only the factory presets are offered.
+  void setSoundLibrary(const GuitarSynth* library) { library_ = library; }
+  // Moves a track's sound, or the Synth FX, through the factory presets and then the user
+  // presets. Picking a user preset copies its sound (macros applied) into the project.
+  void stepTrackSound(int track, int direction);
+  void stepSynthFx(int direction);
+  // "Tidal Strings", or a user preset's name.
+  const char* trackSoundName(int track) const;
+  const char* synthFxName() const;
   // Sends the synth sounds to the board again. Call after changing a track's output,
   // channel or synth sound.
   void applySynth();
-  SynthSetup synthSetup() const;
+  // About 2KB, so filled in place.
+  void synthSetup(SynthSetup& out) const;
   // The track whose synth sound `track`'s channel plays: itself, or a lower synth track on
   // the same channel. -1 when the track doesn't play the synth.
   int synthSoundTrack(int track) const;
@@ -175,12 +187,19 @@ class SeqMode {
   void newProject();
 
  private:
+  // Position of the current sound among factory then user presets, -1 for a custom one
+  // that isn't (or is no longer) a user preset. Steps to `direction` from there.
+  int soundPosition(bool custom, uint8_t factory, const char* name) const;
+  int soundCount() const;
+  // Fills the factory index, or the user slot, for a position.
+  bool userAt(int position, int& slot) const;
   void applyProject();
   void encodeProject(std::vector<uint8_t>& out);
   // Replaces the project with a checked encoding.
   bool loadBytes(const std::vector<uint8_t>& bytes);
 
   seq::Project& project_;
+  const GuitarSynth* library_ = nullptr;
   seq::Sequencer& sequencer_;
   SeqBackend& backend_;
   seq::Recorder recorder_;

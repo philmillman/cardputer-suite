@@ -80,6 +80,9 @@ void Project::reset() {
   chainLength = 0;
   bpmHundredths = 12000;
   internalPreset = 0;
+  fxCustom = false;
+  fxName[0] = '\0';
+  fx = synth::FxSettings{};
   externalClock = false;
   for (int p = 0; p < kPatterns; ++p) {
     patternTicks[p] = kPpqn * 4;

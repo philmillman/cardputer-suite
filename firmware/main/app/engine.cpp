@@ -23,6 +23,7 @@
 #include "seq/sequencer.h"
 #include "synth/guitar_input.h"
 #include "synth/macros.h"
+#include "synth/params.h"
 #include "synth/sting.h"
 #include "synth/synth.h"
 #include "storage.h"
@@ -64,6 +65,8 @@ synth::GuitarConfig gGuitarHandoff;
 bool gSynthPending = false;
 ui::SynthSetup gSynthHandoff;
 int gAppliedFxPreset = -1;  // audio task only
+synth::FxSettings gAppliedFx;  // audio task only
+ui::SynthSetup gSynthTaken;    // audio task only; too big for its stack
 synth::Preset gScratchPreset;  // too big for the audio task's stack
 
 // What the audio task last saw, for the string meters and the monitor.
@@ -132,7 +135,7 @@ void applyHandoffs() {
   bool guitarPending = false;
   synth::GuitarConfig guitar;
   bool synthPending = false;
-  ui::SynthSetup setup;
+  ui::SynthSetup& setup = gSynthTaken;
   taskENTER_CRITICAL(&gHandoffLock);
   sound.pending = gSoundHandoff.pending;
   sound.fresh = gSoundHandoff.fresh;
@@ -161,18 +164,21 @@ void applyHandoffs() {
   }
   if (guitarPending) gSound->input.configure(guitar);
   if (synthPending) {
-    // Only a change of effects preset reloads it, so effect tails survive sound edits.
-    if (setup.fxPreset != gAppliedFxPreset) {
-      gSound->synth.setPreset(synth::factoryPreset(setup.fxPreset));
+    // Only a change of effects reloads them, so effect tails survive sound edits.
+    if (setup.fxPreset != gAppliedFxPreset || !synth::sameFx(setup.fx, gAppliedFx)) {
+      gScratchPreset = synth::factoryPreset(setup.fxPreset);
+      gScratchPreset.fx = setup.fx;
+      gSound->synth.setPreset(gScratchPreset);
       gAppliedFxPreset = setup.fxPreset;
+      gAppliedFx = setup.fx;
     }
     for (int ch = 0; ch < 16; ++ch) {
       const ui::SynthSetup::Part& part = setup.parts[ch];
-      if (part.preset < 0) {
+      if (!part.used) {
         gSound->synth.clearPart(static_cast<uint8_t>(ch));
         continue;
       }
-      synth::Patch patch = synth::factoryPreset(part.preset).patches[0];
+      synth::Patch patch = part.patch;
       patch.gain *= static_cast<float>(part.level) / 100.0f;
       gSound->synth.setPart(static_cast<uint8_t>(ch), patch, part.voices);
     }

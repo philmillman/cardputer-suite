@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "synth/patch.h"
+
 namespace seq {
 
 constexpr int kTracks = 8;
@@ -14,6 +16,7 @@ constexpr int kPpqn = 96;
 constexpr int kTicksPerMidiClock = kPpqn / 24;
 constexpr uint8_t kDefaultStepTicks = kPpqn / 4;  // a 16th note
 constexpr uint8_t kMaxSynthVoices = 6;  // the internal synth's voices, shared by its tracks
+constexpr int kSoundNameLength = 16;     // a user preset's name, as copied into a project
 
 struct Step {
   uint8_t count = 0;
@@ -160,6 +163,11 @@ struct Track {
   uint8_t synthPreset = 0;
   uint8_t synthVoices = kMaxSynthVoices;
   uint8_t synthLevel = 100;
+  // Or a user preset's sound, copied in so the project keeps it wherever it goes. Then
+  // synthPreset means nothing.
+  bool synthCustom = false;
+  char synthName[kSoundNameLength + 1] = "";
+  synth::Patch synthPatch;
 };
 
 struct ChainEntry {
@@ -183,6 +191,10 @@ struct Project {
   // The factory preset whose effects the internal synth uses. Each track picks its own
   // sound; the effects are shared.
   uint8_t internalPreset = 0;
+  // Or a user preset's effects, copied in as a track's sound is.
+  bool fxCustom = false;
+  char fxName[kSoundNameLength + 1] = "";
+  synth::FxSettings fx;
   bool externalClock = false;
 
   // Adds a note to a step's chord, or removes it if already there.

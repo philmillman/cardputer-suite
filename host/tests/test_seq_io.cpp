@@ -1,8 +1,11 @@
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 #include "seq/project.h"
 #include "seq/project_io.h"
 #include "seq/recorder.h"
+#include "synth/params.h"
 #include "test.h"
 
 using namespace seq;
@@ -19,8 +22,35 @@ std::vector<uint8_t> encode(const Project& p) {
 
 // ---- Project files ----
 
+namespace {
+
+// Turns a version 3 file with no custom sounds into an older version: version 2 has no
+// custom-effects byte after the clock, nor a custom-sound byte at the end of each track;
+// version 1 also lacks each track's three synth bytes before that.
+std::vector<uint8_t> downgrade(std::vector<uint8_t> bytes, const Project& p, int version) {
+  constexpr int kFxCustomAt = 11;
+  const int tracksAt = kFxCustomAt + 1 + 1 + 2 * p.chainLength + kPatterns * (2 + kTracks);
+  // After the tracks: a 2-byte step count, and the steps.
+  int stepBytes = 2;
+  for (int i = 0; i < p.steps.size(); ++i) {
+    uint8_t pattern, track, index;
+    stepBytes += 8 + p.steps.at(i, pattern, track, index).count;
+  }
+  const int trackV3 = (static_cast<int>(bytes.size()) - tracksAt - stepBytes) / kTracks;
+  CHECK_EQ(trackV3, 99);
+  const int strip = version == 1 ? 4 : 1;
+  for (int t = kTracks - 1; t >= 0; --t) {
+    const auto end = bytes.begin() + tracksAt + t * trackV3 + trackV3;
+    bytes.erase(end - strip, end);
+  }
+  bytes.erase(bytes.begin() + kFxCustomAt);
+  bytes[4] = static_cast<uint8_t>(version);
+  return bytes;
+}
+
+}  // namespace
+
 TEST(project_io_reads_version_1) {
-  // A version 1 file is version 2 without each track's three synth bytes at its end.
   static Project a;
   static Project b;
   a = Project();
@@ -29,17 +59,7 @@ TEST(project_io_reads_version_1) {
   a.tracks[3].synthPreset = 2;  // not in a version 1 file
   a.tracks[3].fx.curveAmount = 77;
   a.toggleNote(0, 3, 4, 62);
-  std::vector<uint8_t> bytes = encode(a);
-  bytes[4] = 1;
-  const int tracksAt = 11 + 1 + 2 * a.chainLength + kPatterns * (2 + kTracks);
-  // After the tracks: a 2-byte step count and the one step, 9 bytes for a single note.
-  const int kTrackV2 = (static_cast<int>(bytes.size()) - tracksAt - 2 - 9) / kTracks;
-  CHECK_EQ(kTrackV2, 98);
-  if (kTrackV2 != 98) return;
-  for (int t = kTracks - 1; t >= 0; --t) {
-    const auto end = bytes.begin() + tracksAt + t * kTrackV2 + kTrackV2;
-    bytes.erase(end - 3, end);
-  }
+  const std::vector<uint8_t> bytes = downgrade(encode(a), a, 1);
   b = Project();
   CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
   CHECK_EQ(b.internalPreset, 9);
@@ -51,7 +71,57 @@ TEST(project_io_reads_version_1) {
     CHECK_EQ(t.synthPreset, 9);
     CHECK_EQ(t.synthVoices, kMaxSynthVoices);
     CHECK_EQ(t.synthLevel, 100);
+    CHECK(!t.synthCustom);
   }
+}
+
+TEST(project_io_reads_version_2) {
+  static Project a;
+  static Project b;
+  a = Project();
+  a.internalPreset = 4;
+  a.tracks[2].synthPreset = 12;
+  a.tracks[2].synthLevel = 40;
+  a.toggleNote(1, 2, 3, 50);
+  a.toggleNote(1, 2, 3, 57);
+  const std::vector<uint8_t> bytes = downgrade(encode(a), a, 2);
+  b = Project();
+  b.fxCustom = true;  // a project loaded before doesn't leave its effects behind
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK_EQ(b.internalPreset, 4);
+  CHECK(!b.fxCustom);
+  CHECK_EQ(b.tracks[2].synthPreset, 12);
+  CHECK_EQ(b.tracks[2].synthLevel, 40);
+  CHECK(!b.tracks[2].synthCustom);
+  CHECK(b.steps.find(1, 2, 3) != nullptr);
+}
+
+TEST(project_io_keeps_custom_sounds) {
+  static Project a;
+  static Project b;
+  a = Project();
+  Track& t = a.tracks[5];
+  t.synthCustom = true;
+  std::snprintf(t.synthName, sizeof(t.synthName), "My Bass");
+  t.synthPatch = synth::factoryPreset(9).patches[0];
+  t.synthPatch.cutoffHz = 777.0f;
+  t.synthPatch.engine = synth::Engine::Fm;
+  a.fxCustom = true;
+  std::snprintf(a.fxName, sizeof(a.fxName), "Big Room");
+  a.fx.reverbMix = 0.66f;
+  a.fx.delaySeconds = 0.5f;
+  const std::vector<uint8_t> bytes = encode(a);
+  b = Project();
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK(b.tracks[5].synthCustom);
+  CHECK(std::strcmp(b.tracks[5].synthName, "My Bass") == 0);
+  CHECK(synth::samePatch(b.tracks[5].synthPatch, t.synthPatch));
+  CHECK(!b.tracks[4].synthCustom);
+  CHECK(b.fxCustom);
+  CHECK(std::strcmp(b.fxName, "Big Room") == 0);
+  CHECK(synth::sameFx(b.fx, a.fx));
+  // Cut short inside the patch, it's refused.
+  CHECK(!decodeProject(bytes.data(), static_cast<int>(bytes.size()) - 40, nullptr));
 }
 
 TEST(project_io_rejects_bad_synth_fields) {

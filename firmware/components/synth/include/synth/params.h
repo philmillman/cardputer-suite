@@ -101,6 +101,10 @@ void setParam(FxSettings& fx, Param p, float value);
 // Every setting into its range, in place.
 void clampPreset(Preset& preset);
 
+// Every setting equal (padding and the name aside).
+bool samePatch(const Patch& a, const Patch& b);
+bool sameFx(const FxSettings& a, const FxSettings& b);
+
 // "pad", "fm", "mono".
 const char* engineKey(Engine e);
 bool parseEngine(const char* text, Engine& out);

@@ -175,6 +175,20 @@ void clampPreset(Preset& preset) {
   }
 }
 
+bool samePatch(const Patch& a, const Patch& b) {
+  for (int i = 0; i < kPatchParams; ++i) {
+    if (getParam(a, static_cast<Param>(i)) != getParam(b, static_cast<Param>(i))) return false;
+  }
+  return true;
+}
+
+bool sameFx(const FxSettings& a, const FxSettings& b) {
+  for (int i = kPatchParams; i < kParamCount; ++i) {
+    if (getParam(a, static_cast<Param>(i)) != getParam(b, static_cast<Param>(i))) return false;
+  }
+  return true;
+}
+
 const char* engineKey(Engine e) {
   const int i = static_cast<int>(e);
   return i >= 0 && i < 3 ? kEngineKeys[i] : kEngineKeys[0];
