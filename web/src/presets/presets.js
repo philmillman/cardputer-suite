@@ -5,6 +5,7 @@
 import {
   PRESETS_FOLDER, STRINGS, ENGINES, ENVELOPES, presetName, presetFileName, presetFiles,
   toSlider, fromSlider, formatValue, parseValue, groupsFor, effectParams, envelopePoints,
+  modGroups, tiltFromPad,
   PIANO_KEYS, keyNote, noteName, isChannelMessage, SLIDER_STEPS,
 } from "./preset-lib.js";
 import { loadSynth } from "./synth.js";
@@ -45,7 +46,7 @@ function status(id, text, kind = "") {
 function snapshot() {
   const values = {};
   for (const p of synth.params) {
-    if (p.scope === "fx") values[p.key] = synth.get(0, p.key);
+    if (p.scope !== "patch") values[p.key] = synth.get(0, p.key);
     else for (let s = 0; s < STRINGS.length; s++) values[`${s}:${p.key}`] = synth.get(s, p.key);
   }
   return values;
@@ -92,6 +93,7 @@ function renderAll() {
   renderStrings();
   renderPatch();
   renderEffects();
+  renderModulation();
   $("revert").disabled = !edited();
 }
 
@@ -137,6 +139,10 @@ function renderEffects() {
   $("effects").replaceChildren(group("Effects", effectParams(synth.params), 0));
 }
 
+function renderModulation() {
+  $("modulation").replaceChildren(...modGroups(synth.params).map((g) => group(g.name, g.params, 0)));
+}
+
 function group(name, params, s) {
   const box = el("div", { class: "group" }, el("h3", {}, name));
   const envelope = ENVELOPES[name];
@@ -164,15 +170,43 @@ function group(name, params, s) {
   return box;
 }
 
+// A setting with named values: its name and a menu of them.
+function choiceControl(p, s) {
+  const id = `p-${p.key.replace(/\W/g, "-")}`;
+  const select = el("select", { id },
+    ...p.choices.map((c, i) => el("option", { value: String(i) }, c.label)));
+  const row = el("div", { class: "param menu" }, el("label", { htmlFor: id }, p.label), select);
+  const baseKey = p.scope === "patch" ? `${s}:${p.key}` : p.key;
+  const show = () => {
+    const v = synth.get(s, p.key);
+    select.value = String(Math.round(v));
+    row.classList.toggle("changed", baselineValues && baselineValues[baseKey] !== v);
+  };
+  select.addEventListener("change", () => {
+    synth.set(s, p.key, Number(select.value));
+    show();
+    push();
+  });
+  row.querySelector("label").addEventListener("dblclick", () => {
+    if (!baselineValues) return;
+    synth.set(s, p.key, baselineValues[baseKey]);
+    show();
+    push();
+  });
+  show();
+  return row;
+}
+
 // A setting: its name, a slider, and its value, which can be typed.
 function control(p, s, redraw) {
+  if (p.curve === "choice" && p.choices) return choiceControl(p, s);
   const id = `p-${p.key.replace(/\W/g, "-")}`;
   const slider = el("input", { type: "range", id, min: 0, max: SLIDER_STEPS, step: 1 });
   const text = el("input", { type: "text", spellcheck: false, "aria-label": `${p.label} value` });
   if (p.unit) text.title = `In ${p.unit}; or type with units, like 12 ms or 1.5k`;
   const row = el("div", { class: "param" }, el("label", { htmlFor: id }, p.label), slider, text);
 
-  const baseKey = p.scope === "fx" ? p.key : `${s}:${p.key}`;
+  const baseKey = p.scope === "patch" ? `${s}:${p.key}` : p.key;
   const show = () => {
     const v = synth.get(s, p.key);
     slider.value = toSlider(p, v);
@@ -357,7 +391,10 @@ function wireCard() {
 // ---------------------------------------------------------------------------------------
 // Playing it
 
-const audio = { ctx: null, node: null, starting: null, octave: 3, held: new Map(), midiInput: null };
+const audio = {
+  ctx: null, node: null, starting: null, octave: 3, held: new Map(), midiInput: null,
+  tilt: { x: 0, y: 0 },
+};
 
 async function startAudio() {
   if (audio.ctx) {
@@ -365,6 +402,8 @@ async function startAudio() {
     return;
   }
   if (audio.starting) return audio.starting;
+  // Safari on a phone only gives its tilt to a page that asks from a click.
+  window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
   audio.starting = (async () => {
     // The board's rate, so the synth does exactly what it does there.
     const ctx = new AudioContext({ sampleRate: 32000, latencyHint: "interactive" });
@@ -378,6 +417,7 @@ async function startAudio() {
     audio.ctx = ctx;
     audio.node = node;
     push(true);
+    node.port.postMessage({ type: "tilt", ...audio.tilt });
     $("audio").textContent = "Sound on";
     $("audio").classList.add("on");
   })();
@@ -396,6 +436,51 @@ async function note(s, n, on, velocity = 100) {
 }
 
 const keyString = () => Number($("key-string").value);
+
+// The tilt pad stands in for the board's motion: the dot is the edge that's tipped down.
+// On a phone, tilting the phone does it, from how it was held when the sound started.
+function wireMotion() {
+  const pad = $("tilt-pad");
+  const dot = $("tilt-dot");
+  const readout = $("tilt-value");
+  const send = (x, y) => {
+    audio.tilt = { x, y };
+    dot.style.left = `${(x + 1) * 50}%`;
+    dot.style.top = `${(1 - y) * 50}%`;
+    readout.textContent = `X ${x >= 0 ? "+" : ""}${x.toFixed(2)}  Y ${y >= 0 ? "+" : ""}${y.toFixed(2)}`;
+    audio.node?.port.postMessage({ type: "tilt", x, y });
+  };
+  const fromPointer = (e) => {
+    const r = pad.getBoundingClientRect();
+    const t = tiltFromPad(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+    send(t.x, t.y);
+  };
+  pad.addEventListener("pointerdown", (e) => {
+    pad.setPointerCapture(e.pointerId);
+    fromPointer(e);
+  });
+  pad.addEventListener("pointermove", (e) => {
+    if (pad.hasPointerCapture(e.pointerId)) fromPointer(e);
+  });
+  pad.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const { x, y } = audio.tilt;
+    const clamp = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 10) / 10;
+    send(clamp(x + step[0]), clamp(y + step[1]));
+  });
+  $("tilt-level").addEventListener("click", () => send(0, 0));
+  $("shake").addEventListener("click", () => audio.node?.port.postMessage({ type: "shake" }));
+  let zero = null;
+  window.addEventListener("deviceorientation", (e) => {
+    if (e.beta === null || e.gamma === null || !audio.node) return;
+    if (!zero) zero = { beta: e.beta, gamma: e.gamma };
+    const unit = (deg) => Math.max(-1, Math.min(1, deg / 40));  // the board's 40 degrees
+    send(unit(e.gamma - zero.gamma), unit(zero.beta - e.beta));
+  });
+  send(0, 0);
+}
 
 function wireAudio() {
   $("key-string").replaceChildren(...STRINGS.map((s, i) =>
@@ -547,6 +632,7 @@ async function main() {
   wirePreset();
   wireCard();
   wireAudio();
+  wireMotion();
 
   // Back where it was left, if this browser remembers.
   let saved = null;

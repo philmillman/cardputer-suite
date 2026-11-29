@@ -376,6 +376,109 @@ void SoundScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   drawList(canvas, body.inset(2), rows, n, selected_, scroll_);
 }
 
+// ---- Mod ----
+
+namespace {
+
+const char* const kModLabels[synth::kModParams] = {
+    "LFO 1 shape",    "LFO 1 restart", "LFO 1 rate",     "LFO 2 shape",    "LFO 2 restart",
+    "LFO 2 rate",     "Route 1 from",  "Route 1 to",     "Route 1 amount", "Route 2 from",
+    "Route 2 to",     "Route 2 amount", "Route 3 from",  "Route 3 to",     "Route 3 amount",
+    "Route 4 from",   "Route 4 to",    "Route 4 amount",
+};
+
+}  // namespace
+
+void formatModParam(synth::Param p, float value, char* out, int size) {
+  const synth::ParamInfo& info = synth::paramInfo(p);
+  if (info.curve == synth::ParamCurve::Choice) {
+    std::snprintf(out, static_cast<size_t>(size), "%s",
+                  synth::choiceLabel(p, static_cast<int>(value)));
+  } else if (info.unit[0]) {
+    std::snprintf(out, static_cast<size_t>(size), value < 10.0f ? "%.2f %s" : "%.1f %s",
+                  static_cast<double>(value), info.unit);
+  } else {
+    std::snprintf(out, static_cast<size_t>(size), "%+.2f", static_cast<double>(value));
+  }
+}
+
+float stepModParam(synth::Param p, float value, int direction, bool big) {
+  const synth::ParamInfo& info = synth::paramInfo(p);
+  if (info.curve == synth::ParamCurve::Choice) {
+    const int count = synth::choiceCount(p);
+    return static_cast<float>(((static_cast<int>(value) + direction) % count + count) % count);
+  }
+  if (info.curve == synth::ParamCurve::Log) {
+    // A semitone's ratio, or half an octave.
+    return value * std::exp2(static_cast<float>(direction) / (big ? 2.0f : 12.0f));
+  }
+  const float step = big ? 0.1f : 0.01f;
+  return std::round((value + static_cast<float>(direction) * step) * 100.0f) / 100.0f;
+}
+
+void ModScreen::build(ListRow* rows) {
+  for (int i = 0; i < kRows; ++i) rows[i] = ListRow{};
+  const SynthBackend::Motion m = synth_.backend().motion();
+  ListRow& tilt = rows[0];
+  tilt.label = "Tilt";
+  ListRow& shake = rows[1];
+  shake.label = "Shake";
+  shake.info = true;
+  if (m.present) {
+    std::snprintf(tilt.value, sizeof(tilt.value), "X %+.2f  Y %+.2f",
+                  static_cast<double>(m.tiltX), static_cast<double>(m.tiltY));
+    tilt.opens = true;  // Enter levels it
+    shake.bar = m.shake;
+  } else {
+    std::snprintf(tilt.value, sizeof(tilt.value), "no sensor");
+    tilt.valueColor = kTextDim;
+    tilt.info = true;
+    shake.valueColor = kTextDim;
+    std::snprintf(shake.value, sizeof(shake.value), "-");
+  }
+  for (int i = 0; i < synth::kModParams; ++i) {
+    const auto p = static_cast<synth::Param>(synth::kFirstModParam + i);
+    ListRow& r = rows[kMeterRows + i];
+    r.label = kModLabels[i];
+    const float value = synth_.modParam(p);
+    formatModParam(p, value, r.value, sizeof(r.value));
+    // A route that's off: its target and amount do nothing.
+    if (i >= 6 && (i - 6) % 3 != 0) {
+      const int route = (i - 6) / 3;
+      if (synth_.sound().mod.route[route].source == synth::ModSource::Off) {
+        r.valueColor = kTextDim;
+      }
+      if ((i - 6) % 3 == 2) r.bar = std::fabs(value);
+    }
+  }
+}
+
+bool ModScreen::onKey(const KeyAction& key, App& app) {
+  ListRow rows[kRows];
+  build(rows);
+  settleSelection(rows, kRows, selected_);
+  if (moveSelection(key, rows, kRows, selected_)) return true;
+  if (selected_ == 0) {
+    if (key.action != Action::Enter) return false;
+    synth_.backend().levelMotion();
+    app.toast("Level now");
+    return true;
+  }
+  const int direction = directionOf(key);
+  if (direction == 0) return false;
+  const auto p = static_cast<synth::Param>(synth::kFirstModParam + selected_ - kMeterRows);
+  synth_.setModParam(p, stepModParam(p, synth_.modParam(p), direction, key.big));
+  return true;
+}
+
+void ModScreen::draw(Canvas& canvas, const Rect& body, App& app) {
+  (void)app;
+  ListRow rows[kRows];
+  build(rows);
+  settleSelection(rows, kRows, selected_);
+  drawList(canvas, body.inset(2), rows, kRows, selected_, scroll_);
+}
+
 // ---- Guitar setup ----
 
 void GuitarSetupScreen::build(ListRow* rows) const {

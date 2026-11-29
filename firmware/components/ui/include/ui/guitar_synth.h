@@ -32,12 +32,14 @@ struct UserPreset {
   synth::Macros macros;
 };
 
-// The sound that's loaded: a factory preset or a user slot, with the macros as they are now.
+// The sound that's loaded: a factory preset or a user slot, with the macros and the
+// modulation as they are now.
 struct SoundState {
   bool user = false;
   uint8_t slot = 0;  // user slot, when `user`
   uint8_t base = 0;  // factory preset
   synth::Macros macros;
+  synth::ModSettings mod;
 };
 
 struct LearnBinding {
@@ -76,6 +78,16 @@ class SynthBackend {
   virtual void playNote(uint8_t note, bool on) = 0;
   virtual void readStrings(StringView* out) = 0;  // synth::kVoices entries
   virtual void readMonitor(synth::InputMonitor& out) = 0;
+  // The board's motion now, for the Mod page's meters. Not present without an IMU.
+  struct Motion {
+    bool present = false;
+    float tiltX = 0.0f;
+    float tiltY = 0.0f;
+    float shake = 0.0f;
+  };
+  virtual Motion motion() { return Motion{}; }
+  // Takes the way the board is held now as level.
+  virtual void levelMotion() {}
 
   // Presets on the SD card: kSdPresetsFolder/<name>.txt. Without a card these fail, as
   // they do here for a backend with no SD.
@@ -129,7 +141,7 @@ class GuitarSynth {
   const char* soundName() const;
   // The preset the macros apply to: the factory one, or the user slot's.
   const synth::Preset& basePreset() const;
-  // The macros differ from the saved preset.
+  // The macros or the modulation differ from the saved preset.
   bool edited() const;
   void selectFactory(int index);
   // Returns false if the slot is empty.
@@ -138,6 +150,9 @@ class GuitarSynth {
   void step(int direction);
   uint8_t macro(synth::Macro m) const { return sound_.macros[m]; }
   void setMacro(synth::Macro m, int value);
+  // One of the modulation settings (synth::ParamScope::Mod), clamped into its range.
+  float modParam(synth::Param p) const { return synth::getParam(sound_.mod, p); }
+  void setModParam(synth::Param p, float value);
   void revert();
   // Saves the current sound. Slot -1 takes the first free one. Returns the slot, or -1
   // if every slot is used.
@@ -180,7 +195,9 @@ class GuitarSynth {
 
   // ---- Saving. Each blob is versioned, and a bad one leaves the defaults.
   uint8_t takeDirty();
-  static constexpr int kSoundBlobSize = 5 + synth::kMacroCount;
+  // Then the modulation, which a sound saved before it existed goes without.
+  static constexpr int kSoundBlobSizeV1 = 5 + synth::kMacroCount;
+  static constexpr int kSoundBlobSize = kSoundBlobSizeV1 + synth::kModBytes;
   // Version 1 held only a factory preset and macros; it still reads.
   static constexpr int kUserRecordV1 = 3 + kPresetNameLength + synth::kMacroCount;
   static constexpr int kUserRecord = 3 + kPresetNameLength + synth::kMacroCount + synth::kPresetBytes;

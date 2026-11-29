@@ -85,6 +85,44 @@ select {
 }
 .param input[type="text"]:focus { border-color: var(--accent); outline: none; }
 .param.changed label { color: var(--accent); }
+.param.menu { grid-template-columns: 96px minmax(0, 1fr); }
+.param select {
+  width: 100%;
+  font: 13px ui-monospace, Menlo, monospace;
+  color: var(--mint-light);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 3px 6px;
+}
+
+/* The tilt pad: the dot is the board's edge that's tipped down. */
+.motion { display: flex; gap: 16px; align-items: flex-start; margin-top: 16px; flex-wrap: wrap; }
+.motion p { margin: 0 0 8px; max-width: 40ch; }
+.tilt-pad {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  flex: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  touch-action: none;
+  cursor: crosshair;
+}
+.tilt-pad:focus { border-color: var(--accent); outline: none; }
+.tilt-pad .axis { position: absolute; background: var(--line); }
+.tilt-pad .axis.x { left: 0; right: 0; top: 50%; height: 1px; }
+.tilt-pad .axis.y { top: 0; bottom: 0; left: 50%; width: 1px; }
+.tilt-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--accent);
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
 
 /* Playing it: pinned to the bottom of the window. */
 .audition {

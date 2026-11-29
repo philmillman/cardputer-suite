@@ -36,6 +36,7 @@ struct Rig {
   LearnScreen learn{guitar};
   MonitorScreen monitor{guitar};
   KeysScreen keys{guitar};
+  ModScreen mod{guitar};
   uint32_t now = 1000;
 
   Rig() {
@@ -45,6 +46,7 @@ struct Rig {
     app.addPage(&learn);
     app.addPage(&monitor);
     app.addPage(&keys);
+    app.addPage(&mod);
     guitar.begin();
     app.tick(now);
   }
@@ -387,6 +389,75 @@ TEST(guitar_sound_page_save_as_new_names_preset) {
   CHECK_EQ(r.app.stackDepth(), 0);
   CHECK(r.guitar.sound().user);
   CHECK(std::strcmp(r.guitar.soundName(), "Mud") == 0);
+}
+
+// ---- Mod page ----
+
+TEST(guitar_mod_page_routes_tilt_to_cutoff) {
+  Rig r;
+  // Page 7, then down to Route 1's source: past the six LFO rows.
+  r.keys_("fn+7 down down down down down down");
+  r.keys_("inc inc inc");  // Off -> LFO 1 -> LFO 2 -> Tilt X
+  CHECK(r.guitar.sound().mod.route[0].source == synth::ModSource::TiltX);
+  r.keys_("down");  // target, Cutoff by default
+  r.keys_("down binc binc dec");  // amount 0.19
+  CHECK(std::fabs(r.guitar.sound().mod.route[0].amount - 0.19f) < 1e-6f);
+  // The engine hears it, and it's an edit of the preset.
+  CHECK(r.backend.lastPreset.mod.route[0].source == synth::ModSource::TiltX);
+  CHECK(r.backend.lastPreset.mod.route[0].amount == r.guitar.sound().mod.route[0].amount);
+  CHECK(r.guitar.edited());
+  // Saving keeps it with the sound; reverting goes back to the preset's.
+  const int slot = r.guitar.saveUser(-1, "Tilted");
+  CHECK(r.guitar.user(slot).preset.mod.route[0].source == synth::ModSource::TiltX);
+  CHECK(!r.guitar.edited());
+  r.guitar.selectFactory(0);
+  CHECK(!r.guitar.sound().mod.active());
+  r.guitar.selectUser(slot);
+  CHECK(r.guitar.sound().mod.route[0].source == synth::ModSource::TiltX);
+}
+
+TEST(guitar_mod_page_choices_wrap_and_rates_step) {
+  Rig r;
+  r.keys_("fn+7");
+  r.keys_("dec");  // LFO 1 shape: Sine back round to Smooth
+  CHECK(r.guitar.sound().mod.lfo[0].shape == synth::LfoShape::Smooth);
+  r.keys_("down down");  // rate, 1Hz
+  r.keys_("binc");       // half an octave up
+  CHECK(std::fabs(r.guitar.sound().mod.lfo[0].rateHz - 1.41421f) < 1e-3f);
+  for (int i = 0; i < 40; ++i) r.keys_("binc");
+  CHECK(r.guitar.sound().mod.lfo[0].rateHz == 20.0f);  // its top
+  r.guitar.revert();
+  CHECK(r.guitar.sound().mod.lfo[0].shape == synth::LfoShape::Sine);
+  CHECK(!r.guitar.edited());
+}
+
+TEST(guitar_mod_page_levels_the_board) {
+  Rig r;
+  r.keys_("fn+7 up");  // the meters are info without a sensor, so this stays on LFO 1
+  r.keys_("enter");
+  CHECK_EQ(r.backend.levels, 0);
+  r.backend.motionNow.present = true;
+  r.backend.motionNow.tiltX = 0.5f;
+  r.keys_("up enter");  // past the shake meter, to tilt
+  CHECK_EQ(r.backend.levels, 1);
+}
+
+TEST(guitar_sound_keeps_its_modulation_across_a_restart) {
+  Rig a;
+  a.guitar.selectFactory(4);
+  a.guitar.setModParam(synth::Param::Mod2Source, static_cast<float>(synth::ModSource::Shake));
+  a.guitar.setModParam(synth::Param::Mod2Amount, -0.5f);
+  uint8_t blob[GuitarSynth::kSoundBlobSize];
+  CHECK_EQ(a.guitar.encodeSound(blob, sizeof(blob)), GuitarSynth::kSoundBlobSize);
+  Rig b;
+  CHECK(b.guitar.decodeSound(blob, sizeof(blob)));
+  CHECK(b.guitar.sound().mod.route[1].source == synth::ModSource::Shake);
+  CHECK(b.guitar.sound().mod.route[1].amount == -0.5f);
+  // A sound saved before modulation takes the preset's.
+  Rig c;
+  CHECK(c.guitar.decodeSound(blob, GuitarSynth::kSoundBlobSizeV1));
+  CHECK_EQ(c.guitar.sound().base, 4);
+  CHECK(!c.guitar.sound().mod.active());
 }
 
 TEST(guitar_setup_page_changes_config) {

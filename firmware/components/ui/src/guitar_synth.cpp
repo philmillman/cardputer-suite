@@ -34,6 +34,7 @@ void noteName(uint8_t note, char* out, int size) {
 
 GuitarSynth::GuitarSynth(SynthBackend& backend) : backend_(backend) {
   sound_.macros = synth::presetMacros(synth::factoryPreset(0));
+  sound_.mod = synth::factoryPreset(0).mod;
 }
 
 void GuitarSynth::begin() {
@@ -41,7 +42,16 @@ void GuitarSynth::begin() {
   backend_.configureGuitar(guitar_);
 }
 
-void GuitarSynth::load(bool fresh) { backend_.loadSound(basePreset(), sound_.macros, fresh); }
+void GuitarSynth::load(bool fresh) {
+  // The preset with the modulation as it's been edited.
+  std::unique_ptr<synth::Preset> heard(new (std::nothrow) synth::Preset(basePreset()));
+  if (!heard) {
+    backend_.loadSound(basePreset(), sound_.macros, fresh);
+    return;
+  }
+  heard->mod = sound_.mod;
+  backend_.loadSound(*heard, sound_.macros, fresh);
+}
 
 const synth::Preset& GuitarSynth::basePreset() const {
   if (sound_.user) return users_[sound_.slot].preset;
@@ -58,7 +68,9 @@ synth::Macros GuitarSynth::savedMacros() const {
   return synth::presetMacros(basePreset());
 }
 
-bool GuitarSynth::edited() const { return sound_.macros != savedMacros(); }
+bool GuitarSynth::edited() const {
+  return sound_.macros != savedMacros() || !synth::sameMod(sound_.mod, basePreset().mod);
+}
 
 void GuitarSynth::selectFactory(int index) {
   if (index < 0 || index >= synth::kFactoryPresets) return;
@@ -66,6 +78,7 @@ void GuitarSynth::selectFactory(int index) {
   sound_.slot = 0;
   sound_.base = static_cast<uint8_t>(index);
   sound_.macros = savedMacros();
+  sound_.mod = basePreset().mod;
   dirty_ |= kDirtySound;
   load(true);
 }
@@ -76,6 +89,7 @@ bool GuitarSynth::selectUser(int slot) {
   sound_.slot = static_cast<uint8_t>(slot);
   sound_.base = users_[slot].base;
   sound_.macros = users_[slot].macros;
+  sound_.mod = users_[slot].preset.mod;
   dirty_ |= kDirtySound;
   load(true);
   return true;
@@ -111,8 +125,18 @@ void GuitarSynth::setMacro(synth::Macro m, int value) {
   load(false);
 }
 
+void GuitarSynth::setModParam(synth::Param p, float value) {
+  if (synth::paramInfo(p).scope != synth::ParamScope::Mod) return;
+  const float before = synth::getParam(sound_.mod, p);
+  synth::setParam(sound_.mod, p, value);
+  if (synth::getParam(sound_.mod, p) == before) return;
+  dirty_ |= kDirtySound;
+  load(false);
+}
+
 void GuitarSynth::revert() {
   sound_.macros = savedMacros();
+  sound_.mod = basePreset().mod;
   dirty_ |= kDirtySound;
   load(false);
 }
@@ -135,6 +159,7 @@ int GuitarSynth::saveUser(int slot, const char* name) {
   saved.imported = sound_.user && users_[sound_.slot].imported;
   saved.preset = basePreset();
   saved.preset.name = "";
+  saved.preset.mod = sound_.mod;
   saved.macros = sound_.macros;
   users_[slot] = saved;
   sound_.user = true;
@@ -155,7 +180,10 @@ void GuitarSynth::deleteUser(int slot) {
     sound_.user = false;
     sound_.slot = 0;
     sound_.base = base;
-    if (imported) sound_.macros = savedMacros();
+    if (imported) {
+      sound_.macros = savedMacros();
+      sound_.mod = basePreset().mod;
+    }
     dirty_ |= kDirtySound;
     if (imported) load(true);
   }
@@ -190,6 +218,7 @@ int GuitarSynth::importUser(const char* name, const synth::Preset& preset) {
   // Importing over the sound that's playing plays the new one.
   if (sound_.user && sound_.slot == slot) {
     sound_.macros = u.macros;
+    sound_.mod = u.preset.mod;
     dirty_ |= kDirtySound;
     load(true);
   }
@@ -221,6 +250,7 @@ GuitarSynth::SdResult GuitarSynth::exportSd(const char* name) {
   std::unique_ptr<synth::Preset> heard(new (std::nothrow) synth::Preset);
   if (!text || !heard) return SdResult::NoMemory;
   synth::applyMacros(basePreset(), sound_.macros, *heard);
+  heard->mod = sound_.mod;
   const int n = synth::writePresetText(*heard, name, text.get(), synth::kPresetTextMax);
   if (n <= 0) return SdResult::NoMemory;
   if (backend_.writeSdPreset(name, text.get(), n)) return SdResult::Ok;
@@ -331,11 +361,12 @@ int GuitarSynth::encodeSound(uint8_t* out, int size) const {
   out[3] = sound_.slot;
   out[4] = sound_.base;
   std::memcpy(out + 5, sound_.macros.value, synth::kMacroCount);
+  synth::encodeMod(sound_.mod, out + kSoundBlobSizeV1, size - kSoundBlobSizeV1);
   return kSoundBlobSize;
 }
 
 bool GuitarSynth::decodeSound(const uint8_t* data, int size) {
-  if (!header(data, size, 'S', kSoundBlobSize)) return false;
+  if (!header(data, size, 'S', kSoundBlobSizeV1)) return false;
   const bool user = data[2] != 0;
   const uint8_t slot = data[3];
   const uint8_t base = data[4];
@@ -346,6 +377,11 @@ bool GuitarSynth::decodeSound(const uint8_t* data, int size) {
   sound_.base = base;
   for (int i = 0; i < synth::kMacroCount; ++i) {
     sound_.macros.value[i] = std::min<uint8_t>(data[5 + i], 100);
+  }
+  // Saved before modulation, the sound has the preset's.
+  if (size <= kSoundBlobSizeV1 ||
+      !synth::decodeMod(data + kSoundBlobSizeV1, size - kSoundBlobSizeV1, sound_.mod)) {
+    sound_.mod = basePreset().mod;
   }
   return true;
 }

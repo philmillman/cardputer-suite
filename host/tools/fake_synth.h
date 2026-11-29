@@ -32,6 +32,8 @@ class FakeSynth : public ui::SynthBackend {
     for (int i = 0; i < synth::kVoices; ++i) out[i] = strings[i];
   }
   void readMonitor(synth::InputMonitor& out) override { out = monitor; }
+  Motion motion() override { return motionNow; }
+  void levelMotion() override { ++levels; }
 
   // The SD card's preset folder, by name.
   int listSdPresets(SdPresetName* out, int max) override {
@@ -85,6 +87,8 @@ class FakeSynth : public ui::SynthBackend {
   std::vector<Note> notes;
   ui::StringView strings[synth::kVoices];
   synth::InputMonitor monitor;
+  Motion motionNow;
+  int levels = 0;
   bool card = true;
   std::map<std::string, std::string> sdPresets;
 };

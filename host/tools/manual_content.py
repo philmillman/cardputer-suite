@@ -183,7 +183,10 @@ def bay_mud():
         ["<m>5 Monitor</m>", "Incoming MIDI, newest first, and the last note on each channel"],
         ["<m>6 Keys</m>", "Play the synth from the keyboard, <k>a</k> as C. <k>-</k> and "
          "<k>=</k> change octave"],
-        ["<m>7 System</m>", "Settings shared by every mode"],
+        ["<m>7 Mod</m>", "Two LFOs and four routes from LFOs, tilt, shake, velocity, key, mod "
+         "wheel or pressure to pitch, filter, level and more. <k>Enter</k> on Tilt levels the "
+         "board"],
+        ["<m>8 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += h2("Presets")
     names = ["Tidal Strings", "Slow Whale", "Solina Dust", "Glass Fog", "Mud Bloom", "Tine EP",

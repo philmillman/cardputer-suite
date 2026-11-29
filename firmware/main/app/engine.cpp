@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "motion_task.h"
 #include "motion/motion.h"
 #include "platform/din_midi.h"
 #include "platform/sd_card.h"
@@ -319,6 +320,16 @@ class FirmwareSynth : public ui::SynthBackend {
     out = gMonitorCopy;
     taskEXIT_CRITICAL(&gMonitorLock);
   }
+  Motion motion() override {
+    const motion::Snapshot s = motion::current();
+    Motion out;
+    out.present = s.present;
+    out.tiltX = s.tiltX;
+    out.tiltY = s.tiltY;
+    out.shake = s.shake;
+    return out;
+  }
+  void levelMotion() override { motionLevel(); }
 
   // Presets on the SD card, in /sd/baymud/presets, as the web preset editor writes them.
   int listSdPresets(SdPresetName* out, int max) override {

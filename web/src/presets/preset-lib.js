@@ -27,6 +27,8 @@ export const ENGINES = [
 // The groups in the order the page shows them. Envelopes get a drawing.
 export const GROUP_ORDER = ["Output", "Amp envelope", "Filter", "Filter envelope", "Pad", "Mono",
   "FM", "Vibrato"];
+// The modulation's groups, shared by every string.
+export const MOD_GROUP_ORDER = ["LFO 1", "LFO 2", "Routing"];
 export const ENVELOPES = {
   "Amp envelope": ["amp.attack", "amp.decay", "amp.sustain", "amp.release"],
   "Filter envelope": ["fenv.attack", "fenv.decay", "fenv.sustain", "fenv.release"],
@@ -91,7 +93,10 @@ export function tidy(v) {
 export function formatValue(param, v) {
   const { unit, max, curve, key } = param;
   if (curve === "integer") return String(Math.round(v));
-  if (curve === "choice") return ENGINES[Math.round(v)]?.label ?? String(v);
+  if (curve === "choice") {
+    const choices = param.choices ?? ENGINES;
+    return choices[Math.round(v)]?.label ?? String(v);
+  }
   switch (unit) {
     case "s":
       return v < 1 ? `${tidy(v * 1000)} ms` : `${tidy(v)} s`;
@@ -139,6 +144,24 @@ export function groupsFor(params, engineIndex) {
 }
 
 export const effectParams = (params) => params.filter((p) => p.scope === "fx");
+
+// The modulation settings in their groups: two LFOs, then the four routes.
+export function modGroups(params) {
+  const groups = new Map(MOD_GROUP_ORDER.map((g) => [g, []]));
+  for (const p of params) {
+    if (p.scope !== "mod") continue;
+    if (!groups.has(p.group)) groups.set(p.group, []);
+    groups.get(p.group).push(p);
+  }
+  return [...groups].filter(([, list]) => list.length).map(([name, list]) => ({ name, params: list }));
+}
+
+// Tilt from a point in a pad `w` by `h`: the point is the edge of the board that's tipped
+// down. Right is +X and top is +Y, as the board reads them; the middle is level.
+export function tiltFromPad(x, y, w, h) {
+  const unit = (v, size) => Math.min(1, Math.max(-1, size > 0 ? (2 * v) / size - 1 : 0));
+  return { x: tidy(unit(x, w)), y: tidy(-unit(y, h)) };
+}
 
 // An ADSR as points to draw, in a box `w` by `h`: attack, decay and release take room in
 // proportion to the cube root of their times, so a 5ms attack and a 3s release both show.

@@ -503,7 +503,6 @@ void SystemScreen::build(App& app, ListRow* rows) {
   formatMotion(s, motion.value, sizeof(motion.value));
   motion.valueColor = s.motionPresent ? kText : kTextDim;
   if (s.motionPresent) {
-    motion.bar = s.motionShake;
     motion.opens = true;  // Enter levels it
   } else {
     motion.info = true;

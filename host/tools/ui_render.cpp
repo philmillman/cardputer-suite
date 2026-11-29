@@ -70,6 +70,7 @@ struct ModePages {
   ui::LearnScreen learn{guitar};
   ui::MonitorScreen monitor{guitar};
   ui::KeysScreen keys{guitar};
+  ui::ModScreen mod{guitar};
   seq::Project project;
   FakeSeq seqBackend;
   seq::Sequencer sequencer{project, seqBackend};
@@ -110,6 +111,7 @@ struct ModePages {
         app.addPage(&learn);
         app.addPage(&monitor);
         app.addPage(&keys);
+        app.addPage(&mod);
         break;
     }
     app.addPage(&system);
@@ -257,6 +259,23 @@ std::vector<Scenario> scenarios() {
   });
   addSynth("synth_monitor_empty", "fn+5", nullptr);
   addSynth("synth_keys", "fn+6 a d g", nullptr);
+  // Tilt routed to the cutoff and an LFO to pitch, with the board tipped and shaken.
+  const auto tilted = [](FakeSynth& b, ui::GuitarSynth& g) {
+    b.motionNow.present = true;
+    b.motionNow.tiltX = 0.42f;
+    b.motionNow.tiltY = -0.1f;
+    b.motionNow.shake = 0.6f;
+    g.setModParam(synth::Param::Lfo1Shape, static_cast<float>(synth::LfoShape::Triangle));
+    g.setModParam(synth::Param::Lfo1Rate, 4.0f);
+    g.setModParam(synth::Param::Mod1Source, static_cast<float>(synth::ModSource::TiltX));
+    g.setModParam(synth::Param::Mod1Amount, -0.5f);
+    g.setModParam(synth::Param::Mod2Source, static_cast<float>(synth::ModSource::Lfo1));
+    g.setModParam(synth::Param::Mod2Target, static_cast<float>(synth::ModTarget::Pitch));
+    g.setModParam(synth::Param::Mod2Amount, 0.02f);
+  };
+  addSynth("synth_mod", "fn+7", tilted);
+  addSynth("synth_mod_routes", "fn+7 down down down down down down down down down", tilted);
+  addSynth("synth_mod_no_sensor", "fn+7", nullptr);
   auto addSeq = [&](const char* name, const char* keys, std::function<void(ui::SeqMode&)> setUp) {
     add(name, Mode::Sequencer, keys);
     list.back().setUpSeq = std::move(setUp);
@@ -408,36 +427,36 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_scope_env", "down down fn+3", rig);
   addLfo("lfo_scope_off", "down down down down fn+3", rig);
   addLfo("lfo_clock", "fn+4", rig);
-  add("system", Mode::GuitarSynth, "fn+7");
+  add("system", Mode::GuitarSynth, "fn+8");
   add("manual", Mode::GuitarSynth, "fn+h");
-  add("system_volume", Mode::GuitarSynth, "fn+7 down inc inc binc", nullptr);
+  add("system_volume", Mode::GuitarSynth, "fn+8 down inc inc binc", nullptr);
   // Scrolled down to the Battery row, charging and low.
   add("system_battery_charging", Mode::GuitarSynth,
-      "fn+7 down down down down down down down down down down down", [](FakeSystem& f) {
+      "fn+8 down down down down down down down down down down down", [](FakeSystem& f) {
         f.s.batteryState = ui::BatteryState::Charging;
         f.s.batteryPercent = 12;
         f.s.batteryMv = 3610;
       });
   add("system_battery_switched_off", Mode::GuitarSynth,
-      "fn+7 down down down down down down down down down down down", [](FakeSystem& f) {
+      "fn+8 down down down down down down down down down down down", [](FakeSystem& f) {
         f.s.batteryState = ui::BatteryState::SwitchedOff;
         f.s.batteryPercent = 100;
         f.s.batteryMv = 4620;
       });
-  add("system_host_minichord", Mode::GuitarSynth, "fn+7",
+  add("system_host_minichord", Mode::GuitarSynth, "fn+8",
       [](FakeSystem& f) { f.useHost(true, true); });
-  add("system_host_not_midi", Mode::GuitarSynth, "fn+7",
+  add("system_host_not_midi", Mode::GuitarSynth, "fn+8",
       [](FakeSystem& f) { f.useHost(true, false); });
   add("system_host_none", Mode::Lfo, "tab", [](FakeSystem& f) {
     f.useHost(false, false);
     f.s.audioRunning = false;
   });
-  add("system_scrolled", Mode::GuitarSynth, "fn+7 down down down down down");
-  add("diagnostics", Mode::GuitarSynth, "fn+7 down down down down enter");
+  add("system_scrolled", Mode::GuitarSynth, "fn+8 down down down down down");
+  add("diagnostics", Mode::GuitarSynth, "fn+8 down down down down enter");
   add("diagnostics_no_audio", Mode::Lfo, "tab down down down down enter",
       [](FakeSystem& f) { f.s.audioRunning = false; });
-  add("confirm_usb_role", Mode::GuitarSynth, "fn+7 enter");
-  add("confirm_usb_role_yes", Mode::GuitarSynth, "fn+7 enter right");
+  add("confirm_usb_role", Mode::GuitarSynth, "fn+8 enter");
+  add("confirm_usb_role_yes", Mode::GuitarSynth, "fn+8 enter right");
   add("mode_menu", Mode::Sequencer, "fn+`");
   add("mode_menu_confirm", Mode::GuitarSynth, "fn+` down enter");
   // With Workshop Cardputer in the board's other slot.

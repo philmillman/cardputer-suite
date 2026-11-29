@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   presetName, presetFileName, presetFiles, toSlider, fromSlider, formatValue, parseValue,
   groupsFor, effectParams, envelopePoints, keyNote, noteName, isChannelMessage, tidy,
+  modGroups, tiltFromPad,
   SLIDER_STEPS, STRINGS,
 } from "../src/presets/preset-lib.js";
 import { loadSynth } from "../src/presets/synth.js";
@@ -108,6 +109,13 @@ test("only channel messages go to the synth", () => {
   assert.ok(!isChannelMessage([]));
 });
 
+test("the tilt pad reads as the board's tilt", () => {
+  assert.deepEqual(tiltFromPad(80, 80, 160, 160), { x: 0, y: 0 });
+  assert.deepEqual(tiltFromPad(160, 0, 160, 160), { x: 1, y: 1 });     // right edge, top edge down
+  assert.deepEqual(tiltFromPad(-20, 200, 160, 160), { x: -1, y: -1 });  // past the pad, clamped
+  assert.deepEqual(tiltFromPad(120, 80, 160, 160), { x: 0.5, y: 0 });
+});
+
 // ---- The synth itself, when it's been built (make -C host synth-web)
 
 const wasm = fileURLToPath(new URL("../../host/out/synth-web/synth.wasm", import.meta.url));
@@ -126,7 +134,34 @@ test("the synth describes every setting, grouped per engine", { skip: !built && 
   assert.equal(effectParams(synth.params).length, 6);
   for (const p of synth.params) {
     if (p.curve === "log") assert.ok(p.min > 0, p.key);
+    // Every choice names each of its values.
+    if (p.curve === "choice") assert.equal(p.choices.length, p.max + 1, p.key);
   }
+  const mod = modGroups(synth.params);
+  assert.deepEqual(mod.map((g) => g.name), ["LFO 1", "LFO 2", "Routing"]);
+  assert.equal(mod[2].params.length, 12);
+  const source = synth.param("mod1.source");
+  assert.equal(formatValue(source, 3), "Tilt X");
+  assert.equal(formatValue(synth.param("engine"), 1), "FM");
+  assert.equal(formatValue(synth.param("mod1.amount"), -0.5), "-50%");
+});
+
+test("modulation goes through the preset file and the worklet's bytes", { skip: !built && "no synth.wasm" }, async () => {
+  const synth = await loadSynth(readFileSync(wasm));
+  synth.loadFactory(0);
+  assert.ok(!synth.saveText().includes("mod1."));  // nothing routed, nothing written
+  synth.set(0, "mod1.source", 4);  // Tilt Y
+  synth.set(0, "mod1.target", 0);  // Pitch
+  synth.set(0, "mod1.amount", 0.25);
+  // The same on every string: modulation is shared, like the effects.
+  assert.equal(synth.get(5, "mod1.source"), 4);
+  const text = synth.saveText();
+  assert.ok(text.includes("mod1.source = tilt_y"));
+  assert.ok(text.includes("mod1.target = pitch"));
+  synth.loadFactory(1);
+  assert.ok(synth.loadText(text));
+  assert.equal(synth.get(0, "mod1.amount"), 0.25);
+  assert.equal(synth.bytes().length, synth.info.presetBytes);
 });
 
 test("presets go through the synth's own file format", { skip: !built && "no synth.wasm" }, async () => {

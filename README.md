@@ -18,8 +18,9 @@ built on the same drivers and the same UI, and flashed from a browser at
 A synth, sequencer and LFO firmware, with three modes used one at a time:
 
 - **Guitar Synth:** a six-voice synth played from a Fishman TriplePlay, one voice per
-  string. It has factory and user presets, macro knobs and effects, MIDI learn, and program
-  change. A [preset editor](https://cardputer.philmill.dev/presets/) on the website changes
+  string. It has factory and user presets, macro knobs and effects, two LFOs and four
+  modulation routes per preset (tilt the board or shake it to play them), MIDI learn, and
+  program change. A [preset editor](https://cardputer.philmill.dev/presets/) on the website changes
   every setting and plays it in the browser; presets reach the board on the SD card.
 - **Sequencer:** an 8-track polyphonic MIDI sequencer with arps, MIDI effects, step entry
   and live recording, playing the internal synth or external gear through synth profiles.

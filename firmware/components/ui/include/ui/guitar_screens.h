@@ -82,6 +82,31 @@ class SoundScreen : public Screen {
   int scroll_ = 0;
 };
 
+// A modulation setting's value as the Mod page shows it, and the next one up or down.
+void formatModParam(synth::Param p, float value, char* out, int size);
+float stepModParam(synth::Param p, float value, int direction, bool big);
+
+// The sound's modulation: its two LFOs and four routes, and the board's tilt to try them
+// with. Edits are part of the sound, saved with it as the macros are.
+class ModScreen : public Screen {
+ public:
+  explicit ModScreen(GuitarSynth& synth) : synth_(synth) {}
+  const char* title() const override { return "Mod"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+
+  // Rows 0 and 1 are the tilt and shake meters; the rest are the modulation settings in
+  // table order.
+  static constexpr int kMeterRows = 2;
+  static constexpr int kRows = kMeterRows + synth::kModParams;
+
+ private:
+  void build(ListRow* rows);
+  GuitarSynth& synth_;
+  int selected_ = kMeterRows;
+  int scroll_ = 0;
+};
+
 // The TriplePlay settings in synth::GuitarConfig.
 class GuitarSetupScreen : public Screen {
  public:

@@ -60,6 +60,7 @@ ui::GuitarSetupScreen gGuitarPage(gGuitar);
 ui::LearnScreen gLearnPage(gGuitar);
 ui::MonitorScreen gMonitorPage(gGuitar);
 ui::KeysScreen gKeysPage(gGuitar);
+ui::ModScreen gModPage(gGuitar);
 ui::PatternsScreen gPatternsPage(app::seqMode());
 ui::StepsScreen gStepsPage(app::seqMode());
 ui::TrackScreen gTrackPage(app::seqMode());
@@ -156,6 +157,7 @@ void addPages(ui::Mode mode) {
       gApp.addPage(&gLearnPage);
       gApp.addPage(&gMonitorPage);
       gApp.addPage(&gKeysPage);
+      gApp.addPage(&gModPage);
       break;
   }
   gApp.addPage(&gSystemPage);

@@ -3,6 +3,8 @@
 //   {type: "preset", bytes, fresh}  the preset (synth/preset_io.h); fresh for a new sound
 //   {type: "note", string, note, velocity, on}
 //   {type: "midi", data}           a channel message, through the board's guitar input
+//   {type: "tilt", x, y}           the board's tilt, -1..1 each way
+//   {type: "shake"}
 //   {type: "panic"}
 
 class BayMudSynth extends AudioWorkletProcessor {
@@ -27,6 +29,12 @@ class BayMudSynth extends AudioWorkletProcessor {
         break;
       case "midi":
         x.sw_audio_midi(m.data[0], m.data[1] ?? 0, m.data[2] ?? 0);
+        break;
+      case "tilt":
+        x.sw_audio_tilt(m.x, m.y);
+        break;
+      case "shake":
+        x.sw_audio_shake();
         break;
       case "panic":
         x.sw_audio_panic();

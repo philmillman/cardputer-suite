@@ -130,7 +130,8 @@ draws the text, and `BayMudSplash` the skull and logo. Workshop Cardputer's is
 | 4 MIDI learn | Program change on or off, and a CC for each macro |
 | 5 Monitor | Incoming MIDI, newest first, and the last note on each channel |
 | 6 Keys | The keyboard plays the synth, from `a` as C. `-` and `=` change octave |
-| 7 System | See below |
+| 7 Mod | The sound's two LFOs and four modulation routes, and the board's tilt and shake |
+| 8 System | See below |
 
 **Presets.** There are 16 factory presets, F01 to F16, and 16 user slots, U01 to U16.
 Changing preset with left and right goes through the factory presets and then the saved
@@ -193,6 +194,40 @@ a TriplePlay's string channels play their own strings. It opens and downloads pr
 and reads and writes `/baymud/presets` on the SD card in Chrome and Edge. The synth module
 describes the settings to the page (`sw_params_json`) and reads and writes the files, so the
 page and the board can't disagree about the format.
+
+**Modulation.** Every preset has two LFOs and four routes, shared by its six strings, in
+`synth/mod.h`. A route takes a source, scales it by its amount (-1 to 1) and adds it to a
+target, once a block (2ms):
+
+| Sources | Targets, at amount 1 |
+|---|---|
+| LFO 1, LFO 2: sine, triangle, ramp, square, sample and hold, smooth random, 0.02 to 20Hz | Pitch ±12 semitones, cutoff ±4 octaves, resonance ±1 |
+| Tilt X, tilt Y: -1 to 1 over 40 degrees, from the IMU | Level ×0 to ×2, ramped across the block |
+| Shake: jumps to 1 and dies away over about 0.3s | FM index ×¼ to ×4, detune ±50 cents, sub octave ±1 |
+| Velocity, key (two octaves either side of middle C), mod wheel, channel pressure | Vibrato depth ±100 cents, LFO 1's rate ×⅛ to ×8 |
+| | Delay mix and reverb mix ±1 |
+
+An LFO's **restart** is Free (every note shares it, so they move together), Note (each
+note starts its own) or Shake (shared, and a shake starts it again). The delay and reverb
+mix targets, and LFO 1's rate on a shared LFO, only follow the shared sources: free and
+shake LFOs, tilt, shake and the mod wheel. A preset that routes nothing sounds exactly as
+it did before modulation.
+
+The Mod page edits the sound's modulation, and the edit is part of the sound, saved with it
+like the macros (a `*` shows it, and Revert undoes it). Its Tilt row shows the board's
+tilt, and Enter on it takes the way the board is held as level. Without an IMU, the motion
+sources stay at 0. In the web editor, the tilt pad and Shake button stand in for the board.
+
+In a preset file the modulation comes after the effects, only when something is routed:
+
+```
+lfo1.shape = triangle     # sine triangle ramp square sample_hold smooth
+lfo1.trigger = free       # free note shake
+lfo1.rate = 4
+mod1.source = tilt_x      # off lfo1 lfo2 tilt_x tilt_y shake velocity key mod_wheel pressure
+mod1.target = cutoff      # pitch cutoff resonance level fm_index detune sub_level vibrato
+mod1.amount = -0.5        #   lfo1_rate delay_mix reverb_mix
+```
 
 **Program change** 0 to 15 picks F01 to F16, and 16 to 31 picks U01 to U16. An empty user
 slot is ignored.

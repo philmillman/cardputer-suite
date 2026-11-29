@@ -77,7 +77,6 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   ui::formatMotion(s, motion.value, sizeof(motion.value));
   motion.valueColor = s.motionPresent ? ui::kText : ui::kTextDim;
   if (s.motionPresent) {
-    motion.bar = s.motionShake;
     motion.opens = true;  // Enter levels it
   } else {
     motion.info = true;

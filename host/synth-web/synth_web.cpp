@@ -9,6 +9,7 @@
 // The page hands the worklet the edited preset as bytes (synth/preset_io.h).
 #include <emscripten/emscripten.h>
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -67,6 +68,12 @@ Synth* gSynth = nullptr;
 GuitarInput* gInput = nullptr;
 Preset gPlaying;
 float gBlockMs = 2.0f;
+// The board's motion, as the page's tilt pad and Shake button play it.
+float gTiltX = 0.0f;
+float gTiltY = 0.0f;
+float gShake = 0.0f;
+uint32_t gShakes = 0;
+float gShakeDecay = 1.0f;  // per block
 constexpr int kMaxFrames = 1024;
 float gOut[kMaxFrames];
 
@@ -88,9 +95,20 @@ EMSCRIPTEN_KEEPALIVE const char* sw_params_json() {
   for (int i = 0; i < kParamCount; ++i) {
     const ParamInfo& p = paramInfo(i);
     json("%s{\"id\":%d,\"key\":\"%s\",\"label\":\"%s\",\"group\":\"%s\",\"unit\":\"%s\","
-         "\"min\":%.9g,\"max\":%.9g,\"scope\":\"%s\",\"curve\":\"%s\",\"engines\":%d}",
+         "\"min\":%.9g,\"max\":%.9g,\"scope\":\"%s\",\"curve\":\"%s\",\"engines\":%d",
          i ? "," : "", i, p.key, p.label, p.group, p.unit, static_cast<double>(p.min),
          static_cast<double>(p.max), scopeName(p.scope), curveName(p.curve), p.engines);
+    // A choice's values, in order: [{"key":"tilt_x","label":"Tilt X"}, ...]
+    const auto param = static_cast<Param>(i);
+    if (choiceCount(param) > 0) {
+      json(",\"choices\":[");
+      for (int c = 0; c < choiceCount(param); ++c) {
+        json("%s{\"key\":\"%s\",\"label\":\"%s\"}", c ? "," : "", choiceKey(param, c),
+             choiceLabel(param, c));
+      }
+      json("]");
+    }
+    json("}");
   }
   json("]}");
   return gJson;
@@ -170,6 +188,20 @@ EMSCRIPTEN_KEEPALIVE void sw_audio_init(float sampleRate) {
   GuitarConfig config;  // Auto: a TriplePlay's string channels, or any keyboard
   gInput->configure(config);
   gBlockMs = 1000.0f * kBlockSize / sampleRate;
+  // The board's shake dies away over about 0.3s (motion::Tracker).
+  gShakeDecay = std::exp(-gBlockMs / 300.0f);
+}
+
+// Tilt, -1..1 on each axis, as the board's motion sources read it.
+EMSCRIPTEN_KEEPALIVE void sw_audio_tilt(float x, float y) {
+  gTiltX = x < -1.0f ? -1.0f : (x > 1.0f ? 1.0f : x);
+  gTiltY = y < -1.0f ? -1.0f : (y > 1.0f ? 1.0f : y);
+}
+
+// A shake: full strength, dying away, and a restart for Shake LFOs.
+EMSCRIPTEN_KEEPALIVE void sw_audio_shake() {
+  gShake = 1.0f;
+  ++gShakes;
 }
 
 // Somewhere for the worklet to put a preset's bytes before sw_audio_preset.
@@ -216,6 +248,8 @@ EMSCRIPTEN_KEEPALIVE float* sw_audio_render(int frames) {
   if (frames > kMaxFrames) frames = kMaxFrames;
   for (int at = 0; at + kBlockSize <= frames; at += kBlockSize) {
     gInput->advance(gBlockMs);
+    gSynth->setMotion(gTiltX, gTiltY, gShake, gShakes);
+    gShake *= gShakeDecay;
     gSynth->renderBlock(gOut + at);
   }
   return gOut;

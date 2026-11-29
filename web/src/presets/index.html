@@ -84,7 +84,34 @@
     </section>
 
     <section class="step">
-      <div class="chapter-head"><span class="pill">5</span><h2>On the SD card</h2></div>
+      <div class="chapter-head"><span class="pill">5</span><h2>Modulation</h2></div>
+      <p class="dim">Two LFOs and four routes, shared by every string. A route takes a source
+        (an LFO, the board's tilt or a shake, velocity, the key played, the mod wheel or
+        channel pressure), scales it by its amount and adds it to a target. A Free LFO keeps
+        every note in step, a Note one starts again with each note, and a Shake one starts
+        again when the board is shaken. In the Sequencer, a track's sound brings these
+        along, but the delay and reverb mix targets only follow the Synth FX preset's.</p>
+      <div id="modulation" class="groups"></div>
+      <div class="motion">
+        <div id="tilt-pad" class="tilt-pad" tabindex="0" role="slider"
+          aria-label="Tilt: drag the dot, or use the arrow keys">
+          <span class="axis x"></span><span class="axis y"></span>
+          <span id="tilt-dot" class="tilt-dot"></span>
+        </div>
+        <div>
+          <p>Drag the dot to tilt the board: it's the edge that's tipped down. On a phone,
+            tilting the phone does it once the sound is on.</p>
+          <p id="tilt-value" class="m"></p>
+          <div class="buttons">
+            <button id="shake" type="button" class="quiet small">Shake</button>
+            <button id="tilt-level" type="button" class="quiet small">Level</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">6</span><h2>On the SD card</h2></div>
       <p>Presets go in <span class="m">/baymud/presets</span>. On the board, open Guitar
         Synth's Sound page (or the preset list) and choose
         <span class="m">Import from SD card</span>; the preset becomes a user preset and
