@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bay Mud Preset Editor</title>
+  <meta name="description" content="Make Bay Mud synth presets in the browser, with every setting, heard through the board's own synth, and put them on the SD card.">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="presets.css">
+</head>
+<body>
+  <nav class="bar" aria-label="Site">
+    <a class="home" href="../">Flasher</a>
+    <a class="tool" href="../sd/">SD tools</a>
+    <a class="tool" href="./" aria-current="page">Presets</a>
+    <a class="tool" href="../sim/">Simulator</a>
+    <span class="books"><span class="label">Manuals</span><a href="../manual/bay-mud/">Bay Mud</a><a href="../manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="../manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
+  </nav>
+
+  <main class="editor">
+    <header class="cover">
+      <h1><span class="name">Bay Mud</span> Preset Editor</h1>
+      <p class="tagline">Every setting of the Guitar Synth's sounds</p>
+      <p class="lede">Start from a factory preset or a file, change anything, and hear it
+        through the board's own synth, running in this page. Save it to the SD card and
+        import it on the board, where it plays in Guitar Synth mode and on Sequencer
+        tracks.</p>
+    </header>
+
+    <p id="load-error" class="notice error" hidden></p>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">1</span><h2>The preset</h2></div>
+      <div class="preset-row">
+        <label class="field">Name
+          <input id="name" type="text" maxlength="16" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">Start from
+          <select id="factory"></select>
+        </label>
+      </div>
+      <p class="hint">Names keep letters, numbers, spaces, - and _, up to 16 characters: the
+        board shows the name, and it's the file's name on the card. Importing a preset with
+        the name of one already on the board replaces it.</p>
+      <div class="buttons">
+        <label class="pickbtn">Open a file
+          <input id="open-file" type="file" accept=".txt,text/plain" hidden>
+        </label>
+        <button id="download" type="button" class="quiet">Download</button>
+        <button id="revert" type="button" class="quiet" disabled>Undo all changes</button>
+      </div>
+      <div id="preset-status" class="notice" hidden></div>
+    </section>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">2</span><h2>Strings</h2></div>
+      <fieldset class="layout">
+        <label class="row"><input type="radio" name="layout" value="one" checked> One sound on every string</label>
+        <label class="row"><input type="radio" name="layout" value="each"> A sound for each string</label>
+      </fieldset>
+      <div id="string-tabs" class="tabs" role="tablist" hidden></div>
+      <div id="copy-row" class="buttons" hidden>
+        <button id="copy-all" type="button" class="quiet small">Copy this string to all</button>
+        <label class="copy-to">Copy to
+          <select id="copy-to"></select>
+        </label>
+      </div>
+    </section>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">3</span><h2 id="patch-title">The sound</h2></div>
+      <div id="engines" class="engines" role="radiogroup" aria-label="Engine"></div>
+      <div id="groups" class="groups"></div>
+    </section>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">4</span><h2>Effects</h2></div>
+      <p class="dim">Shared by every string. In the Sequencer they're the project's Synth FX.</p>
+      <div id="effects" class="groups"></div>
+    </section>
+
+    <section class="step">
+      <div class="chapter-head"><span class="pill">5</span><h2>On the SD card</h2></div>
+      <p>Presets go in <span class="m">/baymud/presets</span>. On the board, open Guitar
+        Synth's Sound page (or the preset list) and choose
+        <span class="m">Import from SD card</span>; the preset becomes a user preset and
+        plays. Its macros start where they change nothing. <span class="m">Export to SD
+        card</span> on the same page writes the sound as you hear it, macros and all, for
+        editing here.</p>
+      <p id="no-folders" class="notice error" hidden>This browser can't write to folders on this
+        computer, so use Download and copy the file into /baymud/presets yourself, or use
+        Chrome or Edge.</p>
+      <button id="pick" type="button">Choose the SD card</button>
+      <div id="card-status" class="notice" hidden></div>
+      <div class="needs-card">
+        <button id="save-card" type="button" disabled>Save to the card</button>
+        <div id="card-presets" class="picklist" hidden></div>
+      </div>
+    </section>
+
+    <section class="audition" aria-label="Play it">
+      <div class="audition-controls">
+        <button id="audio" type="button">Start sound</button>
+        <label>Keys play
+          <select id="key-string"></select>
+        </label>
+        <span class="octave">
+          <button id="octave-down" type="button" class="quiet small" aria-label="Octave down">z</button>
+          <span id="octave"></span>
+          <button id="octave-up" type="button" class="quiet small" aria-label="Octave up">x</button>
+        </span>
+        <button id="strum" type="button" class="quiet small">Strum</button>
+        <button id="panic" type="button" class="quiet small">Silence</button>
+        <label>MIDI in
+          <select id="midi-in"><option value="">Off</option></select>
+        </label>
+      </div>
+      <div id="keyboard" class="keyboard" aria-label="Keyboard"></div>
+      <p class="hint">Play with the mouse, the keys from <kbd>a</kbd> to <kbd>;</kbd>, or a
+        MIDI keyboard or guitar: a TriplePlay's string channels play their own strings, as
+        on the board.</p>
+    </section>
+  </main>
+
+  <footer><p class="version">The synth on this page is built from the same code as the board's.</p></footer>
+
+  <script type="module" src="presets.js"></script>
+</body>
+</html>

@@ -12,6 +12,7 @@ import {
   poolSeconds, poolBytesFor,
   catalogueCards, knownHashes, cardOnCard, cardMatches, hex, sameBytes,
 } from "./sd-lib.js";
+import { canPickFolders, pickCard as askForCard, folderIn, files, readBytes, writeBytes, remove } from "./sd-fs.js";
 
 const $ = (id) => document.getElementById(id);
 let root = null;  // the SD card's top folder
@@ -33,60 +34,7 @@ const demoFile = (path) =>
 // Files
 
 // The folder at `path` under the card ("midi/devices"), made if `create`. Null if missing.
-async function folder(path, create = false) {
-  let dir = root;
-  for (const part of path.split("/").filter(Boolean)) {
-    try {
-      dir = await dir.getDirectoryHandle(part, { create });
-    } catch (error) {
-      if (error.name === "NotFoundError" || error.name === "TypeMismatchError") return null;
-      throw error;
-    }
-  }
-  return dir;
-}
-
-// The files in a folder, by name, leaving out hidden ones (macOS's "._" files).
-async function files(dir) {
-  const out = new Map();
-  if (!dir) return out;
-  for await (const [name, handle] of dir.entries()) {
-    if (handle.kind === "file" && !name.startsWith(".")) out.set(name, handle);
-  }
-  return out;
-}
-
-async function readBytes(dir, name) {
-  try {
-    const file = await (await dir.getFileHandle(name)).getFile();
-    return new Uint8Array(await file.arrayBuffer());
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-}
-
-// createWritable() writes to a copy and swaps it in on close(), so a card pulled halfway
-// never leaves half a file under the real name.
-async function writeBytes(dir, name, bytes) {
-  const handle = await dir.getFileHandle(name, { create: true });
-  const out = await handle.createWritable();
-  try {
-    await out.write(bytes);
-    await out.close();
-  } catch (error) {
-    await out.abort().catch(() => {});
-    throw error;
-  }
-}
-
-async function remove(dir, name) {
-  try {
-    await dir.removeEntry(name);
-  } catch (error) {
-    if (error.name !== "NotFoundError") throw error;
-  }
-}
+const folder = (path, create = false) => folderIn(root, path, create);
 
 async function fetchBytes(url) {
   const response = await fetch(url, { cache: "no-store" });
@@ -174,23 +122,13 @@ async function exclusive(job) {
 // 1. The card
 
 async function pickCard() {
-  let dir;
-  try {
-    dir = await window.showDirectoryPicker({ id: "cardputer-sd", mode: "readwrite" });
-  } catch (error) {
-    if (error.name !== "AbortError") status("card-status", `Couldn't open it: ${error.message}`, "error");
-    return;
-  }
-  if ((await dir.requestPermission({ mode: "readwrite" })) !== "granted") {
-    status("card-status", "The page needs to be allowed to edit the card.", "error");
+  const { dir, warning, error } = await askForCard();
+  if (!dir) {
+    if (error) status("card-status", error, "error");
     return;
   }
   root = dir;
   document.body.classList.add("has-card");
-  const lower = dir.name.toLowerCase();
-  const inside = ["midi", "devices", "setups", "samples", "wscards", "uf2", "sistra", "profiles"];
-  const warning = inside.includes(lower)
-    ? ` That looks like a folder on the card, not the card itself; choose its top folder.` : "";
   status("card-status", `Writing to "${dir.name}".` + warning, warning ? "error" : "ok");
   await Promise.all([
     has.midi && midiScan(),
@@ -936,7 +874,7 @@ function startCards() {
 }
 
 function start() {
-  if (!("showDirectoryPicker" in window)) {
+  if (!canPickFolders()) {
     $("unsupported").hidden = false;
     $("pick").disabled = true;
     return;

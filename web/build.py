@@ -1,6 +1,7 @@
 """Builds the web flasher into web/dist: the page, the three firmwares, a manifest, the
-manuals under manual/, the SD card page under sd/ with the repo's midi/ beside it, and the
-simulator under sim/ (host/sim/README.md).
+manuals under manual/, the SD card page under sd/ with the repo's midi/ beside it, the
+simulator under sim/ (host/sim/README.md), and the preset editor under presets/ with the
+synth built for it.
 
 Run from anywhere:
 
@@ -8,6 +9,7 @@ Run from anywhere:
     python3 -I web/build.py --skip-build   # packages what's already in firmware/.pio/build
     python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
+    python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -39,6 +41,8 @@ HOST = os.path.join(ROOT, "host")
 MANUALS = os.path.join(HOST, "out", "manual", "site")
 # `make sim-web` in host/ builds Bay Mud and Sistra Cardputer for the browser here.
 SIM = os.path.join(HOST, "out", "sim-web")
+# `make synth-web` in host/ builds the synth alone for the preset editor here.
+SYNTH_WASM = os.path.join(HOST, "out", "synth-web", "synth.wasm")
 # The LFO device charts and setups, offered ready-made on the SD card page.
 MIDI = os.path.join(ROOT, "midi")
 # The demo projects and the Sistra demo's samples, offered on the SD card page.
@@ -152,6 +156,8 @@ def main():
                         help="package the manuals last made by host/tools/make_manual.py")
     parser.add_argument("--skip-sim", action="store_true",
                         help="package the simulator last made by make sim-web in host/")
+    parser.add_argument("--skip-synth", action="store_true",
+                        help="package the synth last made by make synth-web in host/")
     args = parser.parse_args()
 
     if not args.skip_build:
@@ -219,6 +225,13 @@ def main():
     if not os.path.isfile(os.path.join(SIM, "index.html")):
         raise SystemExit("build.py: %s is missing; run without --skip-sim" % SIM)
     shutil.copytree(SIM, os.path.join(DIST, "sim"))
+
+    # The preset editor plays and reads presets with the board's synth (Emscripten too).
+    if not args.skip_synth:
+        subprocess.run(["make", "synth-web"], cwd=HOST, check=True)
+    if not os.path.isfile(SYNTH_WASM):
+        raise SystemExit("build.py: %s is missing; run without --skip-synth" % SYNTH_WASM)
+    shutil.copyfile(SYNTH_WASM, os.path.join(DIST, "presets", "synth.wasm"))
 
     parts = {}
     for path, (data, offset) in files.items():
