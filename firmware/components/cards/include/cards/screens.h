@@ -5,6 +5,7 @@
 #include "cards/model.h"
 #include "cards/net_model.h"
 #include "ui/screen.h"
+#include "ui/version.h"
 #include "ui/widgets.h"
 
 namespace cards {
@@ -12,7 +13,7 @@ namespace cards {
 class NetJobScreen;
 
 constexpr const char* kProductName = "Workshop Cardputer";
-constexpr const char* kVersion = "0.1.0-dev";
+constexpr const char* kVersion = ui::kSuiteVersion;
 // The word in the header's pill.
 constexpr const char* kBadge = "WS";
 

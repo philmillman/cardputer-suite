@@ -3,6 +3,7 @@
 
 #include "ui/screen.h"
 #include "ui/screens.h"
+#include "ui/version.h"
 #include "ui/widgets.h"
 
 namespace sistra {
@@ -10,7 +11,7 @@ namespace sistra {
 // The word in the header's pill.
 constexpr const char* kBadge = "SISTRA";
 constexpr const char* kName = "Sistra Cardputer";
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = ui::kSuiteVersion;
 
 // How full the sample pool in flash is, for the System page.
 struct PoolSummary {

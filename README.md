@@ -152,8 +152,11 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 
 `web/` is the flasher's page, the SD card page in `web/src/sd/`, Bay Mud's preset
 editor in `web/src/presets/`, which plays presets with the board's synth built for the
-browser (`make -C host synth-web`), and the changelog in `web/src/changes/`. A new build
-gets a section at the top of the changelog, and the flasher's "New:" line points to it. The flasher writes the same images to the same places as the uploads
+browser (`make -C host synth-web`), and the changelog in `web/src/changes/`. All three firmwares share one version, in
+`firmware/components/ui/include/ui/version.h`, which their System pages, the flasher and
+the manuals show. A new build changes it, adds its section at the top of the changelog
+(`id="v0.3.0"` and so on), and points the flasher's "New in" line there; a desktop test
+checks the three agree. The flasher writes the same images to the same places as the uploads
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 

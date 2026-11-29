@@ -5,11 +5,12 @@
 #include "ui/settings.h"
 #include "ui/system_model.h"
 #include "ui/theme.h"
+#include "ui/version.h"
 #include "ui/widgets.h"
 
 namespace ui {
 
-constexpr const char* kFirmwareVersion = "0.1.0-dev";
+constexpr const char* kFirmwareVersion = kSuiteVersion;
 
 // Shown while the board starts: the firmware's own animation, with status and any errors
 // underneath. Each firmware subclasses it for its art and gives its own kAnimationMs: how

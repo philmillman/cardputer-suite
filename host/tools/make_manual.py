@@ -713,7 +713,11 @@ def main():
     ST = styles()
     commit = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=format:%B %Y"],
                             cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    version = f"Firmware {commit}" if commit else "Firmware"
+    # The version the System page shows (firmware/components/ui/include/ui/version.h), so a
+    # manual can be matched to a board and to the site's changelog.
+    header = (ROOT / "firmware/components/ui/include/ui/version.h").read_text()
+    suite = re.search(r'kSuiteVersion = "([^"]+)"', header).group(1)
+    version = f"Firmware {suite}" + (f", {commit}" if commit else "")
 
     if SITE.exists():
         shutil.rmtree(SITE)

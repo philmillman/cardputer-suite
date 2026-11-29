@@ -24,6 +24,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -148,6 +149,16 @@ def bundle_demos(out):
         json.dump(files, fp, indent=2)
 
 
+def suite_version():
+    """The version all three firmwares show, from firmware/components/ui/include/ui/version.h."""
+    path = os.path.join(FIRMWARE, "components", "ui", "include", "ui", "version.h")
+    with open(path) as fp:
+        m = re.search(r'kSuiteVersion = "([^"]+)"', fp.read())
+    if not m:
+        raise SystemExit("build.py: no kSuiteVersion in %s" % path)
+    return m.group(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skip-build", action="store_true",
@@ -243,6 +254,7 @@ def main():
         parts[key] = describe(data, "firmware/" + path, offset)
 
     manifest = {
+        "version": suite_version(),
         "commit": git("rev-parse", "--short", "HEAD"),
         "dirty": bool(git("status", "--porcelain", "--", "firmware")),
         "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
