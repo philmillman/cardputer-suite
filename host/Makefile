@@ -103,3 +103,4 @@ manual: $(BUILD)/ui_render
 # The desktop simulator.
 include sim/sim.mk
 include sim/web.mk
+include synth-web/synth-web.mk
