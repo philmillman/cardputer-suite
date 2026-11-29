@@ -3,7 +3,7 @@
 namespace synth {
 namespace {
 
-Patch pad(float attack, float release, float cutoff, float detune, float sustain = 0.85f) {
+constexpr Patch pad(float attack, float release, float cutoff, float detune, float sustain = 0.85f) {
   Patch p;
   p.engine = Engine::Pad;
   p.gain = 0.42f;
@@ -21,7 +21,7 @@ Patch pad(float attack, float release, float cutoff, float detune, float sustain
   return p;
 }
 
-Patch fm(float ratio, float index, float indexDecay, float decay, float sustain, float release) {
+constexpr Patch fm(float ratio, float index, float indexDecay, float decay, float sustain, float release) {
   Patch p;
   p.engine = Engine::Fm;
   p.gain = 0.5f;
@@ -34,7 +34,7 @@ Patch fm(float ratio, float index, float indexDecay, float decay, float sustain,
   return p;
 }
 
-Patch mono(float cutoff, float reso, float envOctaves, float sub, float glide) {
+constexpr Patch mono(float cutoff, float reso, float envOctaves, float sub, float glide) {
   Patch p;
   p.engine = Engine::Mono;
   p.gain = 0.5f;
@@ -52,16 +52,17 @@ Patch mono(float cutoff, float reso, float envOctaves, float sub, float glide) {
   return p;
 }
 
-// These fill the table in place. Returning whole presets put about 12KB of
-// temporaries on the stack of whichever task first asked for a preset, which
-// overflowed the audio task on the device.
-void single(Preset& preset, const char* name, const Patch& patch, const FxSettings& fx) {
+// These fill the table in place. The whole table is worked out when the firmware is
+// compiled, so it sits in flash: built at start-up, it took 11KB of RAM, which Sequencer
+// mode couldn't spare once modulation came (it crashed starting up), and building it on
+// the fly put 12KB of temporaries on whichever task's stack first asked for a preset.
+constexpr void single(Preset& preset, const char* name, const Patch& patch, const FxSettings& fx) {
   preset.name = name;
   for (Patch& p : preset.patches) p = patch;
   preset.fx = fx;
 }
 
-Preset& layered(Preset& preset, const char* name, const FxSettings& fx) {
+constexpr Preset& layered(Preset& preset, const char* name, const FxSettings& fx) {
   preset.name = name;
   preset.perString = true;
   preset.fx = fx;
@@ -71,7 +72,7 @@ Preset& layered(Preset& preset, const char* name, const FxSettings& fx) {
 struct Factory {
   Preset presets[kFactoryPresets];
 
-  Factory() {
+  constexpr Factory() {
     int i = 0;
     const FxSettings wash{0.8f, 0.35f, 0.5f, 0.55f, 0.5f, 0.9f};
     const FxSettings room{0.6f, 0.15f, 0.34f, 0.3f, 0.3f, 0.75f};
@@ -125,12 +126,15 @@ struct Factory {
   }
 };
 
+// constexpr, so a compiler that can't work it out at compile time fails the build
+// rather than quietly building it in RAM again.
+constexpr Factory kFactory;
+
 }  // namespace
 
 const Preset& factoryPreset(int index) {
-  static const Factory factory;
   if (index < 0 || index >= kFactoryPresets) index = 0;
-  return factory.presets[index];
+  return kFactory.presets[index];
 }
 
 }  // namespace synth
