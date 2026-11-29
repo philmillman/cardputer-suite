@@ -53,10 +53,11 @@ portMUX_TYPE gHandoffLock = portMUX_INITIALIZER_UNLOCKED;
 struct SoundHandoff {
   bool pending = false;
   bool fresh = false;
-  uint8_t base = 0;
+  synth::Preset preset;  // before the macros
   synth::Macros macros;
 };
 SoundHandoff gSoundHandoff;
+SoundHandoff gSoundTaken;  // audio task only; a preset is too big for its stack
 bool gGuitarPending = false;
 synth::GuitarConfig gGuitarHandoff;
 // Sequencer mode's sounds, one part per channel a synth track uses.
@@ -127,13 +128,19 @@ uint32_t gStingStartMs = 0;
 TaskHandle_t gSequencerTask = nullptr;
 
 void applyHandoffs() {
-  SoundHandoff sound;
+  SoundHandoff& sound = gSoundTaken;
   bool guitarPending = false;
   synth::GuitarConfig guitar;
   bool synthPending = false;
   ui::SynthSetup setup;
   taskENTER_CRITICAL(&gHandoffLock);
-  sound = gSoundHandoff;
+  sound.pending = gSoundHandoff.pending;
+  sound.fresh = gSoundHandoff.fresh;
+  // Copying the preset only when there's a new one keeps the critical section short.
+  if (sound.pending) {
+    sound.preset = gSoundHandoff.preset;
+    sound.macros = gSoundHandoff.macros;
+  }
   gSoundHandoff.pending = false;
   gSoundHandoff.fresh = false;
   guitarPending = gGuitarPending;
@@ -145,7 +152,7 @@ void applyHandoffs() {
   taskEXIT_CRITICAL(&gHandoffLock);
 
   if (sound.pending) {
-    synth::applyMacros(synth::factoryPreset(sound.base), sound.macros, gScratchPreset);
+    synth::applyMacros(sound.preset, sound.macros, gScratchPreset);
     if (sound.fresh) {
       gSound->synth.setPreset(gScratchPreset);
     } else {
@@ -192,12 +199,13 @@ void publishState() {
 
 class FirmwareSynth : public ui::SynthBackend {
  public:
-  void loadSound(uint8_t base, const synth::Macros& macros, bool fresh) override {
+  void loadSound(const synth::Preset& preset, const synth::Macros& macros,
+                 bool fresh) override {
     taskENTER_CRITICAL(&gHandoffLock);
     gSoundHandoff.pending = true;
     // A fresh load followed by an edit before the audio task looks is still fresh.
     gSoundHandoff.fresh = gSoundHandoff.fresh || fresh;
-    gSoundHandoff.base = base;
+    gSoundHandoff.preset = preset;
     gSoundHandoff.macros = macros;
     taskEXIT_CRITICAL(&gHandoffLock);
   }

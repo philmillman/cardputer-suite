@@ -161,7 +161,9 @@ void PerformScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   const int nameW = canvas.text(nameX, body.y + 4, synth_.soundName(), kWhite, Font::Medium,
                                 Canvas::kWidth - kMargin - nameX - 14);
   if (synth_.edited()) canvas.text(nameX + nameW + 2, body.y + 4, "*", kAccent, Font::Medium);
-  if (s.user) {
+  if (s.user && synth_.user(s.slot).imported) {
+    std::snprintf(text, sizeof(text), "from SD card");
+  } else if (s.user) {
     std::snprintf(text, sizeof(text), "from %s", synth::factoryPreset(s.base).name);
   } else {
     std::snprintf(text, sizeof(text), "factory");
@@ -210,7 +212,7 @@ void PerformScreen::draw(Canvas& canvas, const Rect& body, App& app) {
 
 int SoundScreen::build(ListRow* rows, int* commands) const {
   const SoundState& s = synth_.sound();
-  const synth::Preset& base = synth::factoryPreset(s.base);
+  const synth::Preset& base = synth_.basePreset();
   int n = 0;
   auto add = [&](const char* label, int command) -> ListRow& {
     rows[n] = ListRow{};

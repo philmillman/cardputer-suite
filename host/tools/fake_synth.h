@@ -12,8 +12,8 @@ class FakeSynth : public ui::SynthBackend {
     bool on;
   };
 
-  void loadSound(uint8_t base, const synth::Macros& macros, bool fresh) override {
-    lastBase = base;
+  void loadSound(const synth::Preset& preset, const synth::Macros& macros, bool fresh) override {
+    lastPreset = preset;
     lastMacros = macros;
     lastFresh = fresh;
     ++loads;
@@ -43,7 +43,7 @@ class FakeSynth : public ui::SynthBackend {
     }
   }
 
-  uint8_t lastBase = 0;
+  synth::Preset lastPreset;
   synth::Macros lastMacros;
   bool lastFresh = false;
   int loads = 0;

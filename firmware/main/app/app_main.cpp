@@ -1,6 +1,8 @@
 // The app: boots into the mode used last, with the shared System page in every mode.
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "board_system.h"
 #include "crash_log.h"
@@ -216,10 +218,24 @@ constexpr uint32_t kSoundSaveDelayMs = 2000;
 uint32_t gSoundChangedAt = 0;
 bool gSoundDirty = false;
 
+// The user presets are whole sounds, about 11KB saved, so their buffer only lives while
+// they're read or written.
+constexpr int kSmallBlobMax = 128;  // the sound, guitar and learn blobs
+static_assert(ui::GuitarSynth::kSoundBlobSize <= kSmallBlobMax &&
+              ui::GuitarSynth::kGuitarBlobSize <= kSmallBlobMax &&
+              ui::GuitarSynth::kLearnBlobSize <= kSmallBlobMax);
+
+std::unique_ptr<uint8_t[]> userPresetBuffer() {
+  return std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[ui::GuitarSynth::kUserBlobSize]);
+}
+
 void loadGuitarState() {
-  static uint8_t buffer[ui::GuitarSynth::kUserBlobSize];
-  int n = app::loadFile(kUserPresetsFile, buffer, sizeof(buffer));
-  if (n > 0) gGuitar.decodeUserPresets(buffer, n);
+  static uint8_t buffer[kSmallBlobMax];
+  int n = 0;
+  if (auto users = userPresetBuffer()) {
+    n = app::loadFile(kUserPresetsFile, users.get(), ui::GuitarSynth::kUserBlobSize);
+    if (n > 0) gGuitar.decodeUserPresets(users.get(), n);
+  }
   // After the user presets, since the sound may be one of them.
   if ((n = app::loadBlob(kSoundKey, buffer, sizeof(buffer))) > 0) gGuitar.decodeSound(buffer, n);
   if ((n = app::loadBlob(kGuitarKey, buffer, sizeof(buffer))) > 0) gGuitar.decodeGuitar(buffer, n);
@@ -228,11 +244,12 @@ void loadGuitarState() {
 }
 
 void saveGuitarState(uint32_t now) {
-  static uint8_t buffer[ui::GuitarSynth::kUserBlobSize];
+  static uint8_t buffer[kSmallBlobMax];
   const uint8_t dirty = gGuitar.takeDirty();
   if (dirty & ui::GuitarSynth::kDirtyUserPresets) {
-    const int n = gGuitar.encodeUserPresets(buffer, sizeof(buffer));
-    const esp_err_t err = app::saveFile(kUserPresetsFile, buffer, n);
+    auto users = userPresetBuffer();
+    const int n = users ? gGuitar.encodeUserPresets(users.get(), ui::GuitarSynth::kUserBlobSize) : 0;
+    const esp_err_t err = n > 0 ? app::saveFile(kUserPresetsFile, users.get(), n) : ESP_ERR_NO_MEM;
     if (err != ESP_OK) {
       ESP_LOGE(kTag, "saving user presets: %s", esp_err_to_name(err));
       gApp.toast("Couldn't save presets");

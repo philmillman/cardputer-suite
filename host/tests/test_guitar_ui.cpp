@@ -450,3 +450,82 @@ TEST(guitar_keys_page_arrows_need_fn) {
   CHECK_EQ(r.backend.notes.size(), 1u);
   CHECK_EQ(r.backend.notes[0].note, 76);
 }
+
+namespace {
+
+bool samePreset(const synth::Preset& a, const synth::Preset& b) {
+  if (a.perString != b.perString || !sameFx(a.fx, b.fx)) return false;
+  for (int i = 0; i < synth::kVoices; ++i) {
+    if (!samePatch(a.patches[i], b.patches[i])) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST(guitar_user_presets_hand_their_whole_sound_to_the_engine) {
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  g.selectFactory(13);
+  CHECK(samePreset(backend.lastPreset, synth::factoryPreset(13)));
+  g.setMacro(Macro::Brightness, 70);
+  const int slot = g.saveUser(-1, "Layers");
+  g.selectFactory(2);
+  CHECK(g.selectUser(slot));
+  CHECK(samePreset(backend.lastPreset, synth::factoryPreset(13)));
+  CHECK_EQ(backend.lastMacros[Macro::Brightness], 70);
+  CHECK(samePreset(g.user(slot).preset, synth::factoryPreset(13)));
+
+  // Saving a user sound as new copies its preset, not the factory one it came from.
+  const int copy = g.saveUser(-1, "Layers 2");
+  CHECK(samePreset(g.user(copy).preset, g.user(slot).preset));
+  CHECK_EQ(g.user(copy).base, 13);
+}
+
+TEST(guitar_user_presets_v2_keep_whole_sounds) {
+  FakeSynth backend;
+  GuitarSynth a(backend);
+  a.selectFactory(6);
+  a.saveUser(3, "Bells");
+  // Change the stored sound the way an import would, to see it survive the blob.
+  synth::Preset odd = synth::factoryPreset(6);
+  odd.patches[0].fmRatio = 7.25f;
+  odd.fx.reverbMix = 0.9f;
+  uint8_t users[GuitarSynth::kUserBlobSize];
+  CHECK_EQ(a.encodeUserPresets(users, sizeof(users)), GuitarSynth::kUserBlobSize);
+  // Patch slot 3's preset in the blob directly.
+  uint8_t* record = users + 2 + 3 * GuitarSynth::kUserRecord;
+  synth::encodePreset(odd, record + GuitarSynth::kUserRecordV1, synth::kPresetBytes);
+
+  GuitarSynth b(backend);
+  CHECK(b.decodeUserPresets(users, sizeof(users)));
+  CHECK(b.user(3).used);
+  CHECK(std::strcmp(b.user(3).name, "Bells") == 0);
+  CHECK(b.user(3).preset.patches[0].fmRatio == 7.25f);
+  CHECK(b.user(3).preset.fx.reverbMix == 0.9f);
+  CHECK(!b.user(2).used);
+  CHECK(!b.decodeUserPresets(users, sizeof(users) - 1));
+}
+
+TEST(guitar_user_presets_v1_become_their_factory_sound) {
+  // Version 1: 'U', 1, then per slot used, name[16], base, macros[12], spare.
+  constexpr int kRecord = GuitarSynth::kUserRecordV1;
+  uint8_t v1[2 + kUserPresets * kRecord] = {'U', 1};
+  uint8_t* r = v1 + 2 + 4 * kRecord;
+  r[0] = 1;
+  std::memcpy(r + 1, "Old Fog\0junk", 12);
+  r[1 + kPresetNameLength] = 3;
+  for (int i = 0; i < synth::kMacroCount; ++i) r[2 + kPresetNameLength + i] = 50;
+  r[2 + kPresetNameLength] = 90;  // brightness
+  FakeSynth backend;
+  GuitarSynth g(backend);
+  CHECK(g.decodeUserPresets(v1, sizeof(v1)));
+  CHECK(g.user(4).used);
+  CHECK(!g.user(4).imported);
+  CHECK(std::strcmp(g.user(4).name, "Old Fog") == 0);
+  CHECK_EQ(g.user(4).base, 3);
+  CHECK(samePreset(g.user(4).preset, synth::factoryPreset(3)));
+  CHECK(g.selectUser(4));
+  CHECK_EQ(backend.lastMacros[Macro::Brightness], 90);
+  CHECK(samePreset(backend.lastPreset, synth::factoryPreset(3)));
+}

@@ -5,6 +5,7 @@
 #include "synth/guitar_input.h"
 #include "synth/macros.h"
 #include "synth/patch.h"
+#include "synth/preset_io.h"
 
 namespace ui {
 
@@ -14,10 +15,14 @@ constexpr int kLearnSlots = 16;
 constexpr int kMidiLogSize = 64;
 constexpr uint8_t kAnyChannel = 0xFF;
 
+// A whole sound: the preset as designed (by saving a factory one, or in the web preset
+// editor and imported from SD), and the macros over it as they were saved.
 struct UserPreset {
   bool used = false;
   char name[kPresetNameLength + 1] = "";
-  uint8_t base = 0;  // the factory preset it starts from
+  uint8_t base = 0;       // the factory preset it was saved from
+  bool imported = false;  // came from a file, so `base` means nothing
+  synth::Preset preset;   // its name pointer isn't used; `name` is
   synth::Macros macros;
 };
 
@@ -57,8 +62,10 @@ struct LoggedEvent {
 class SynthBackend {
  public:
   virtual ~SynthBackend() = default;
-  // `fresh` is false when it's the same sound with changed macros, so held notes carry on.
-  virtual void loadSound(uint8_t base, const synth::Macros& macros, bool fresh) = 0;
+  // The sound is `preset` with `macros` applied. `fresh` is false when it's the same sound
+  // with changed macros, so held notes carry on.
+  virtual void loadSound(const synth::Preset& preset, const synth::Macros& macros,
+                         bool fresh) = 0;
   virtual void configureGuitar(const synth::GuitarConfig& config) = 0;
   virtual void playNote(uint8_t note, bool on) = 0;
   virtual void readStrings(StringView* out) = 0;  // synth::kVoices entries
@@ -86,6 +93,8 @@ class GuitarSynth {
   // ---- Sound
   const SoundState& sound() const { return sound_; }
   const char* soundName() const;
+  // The preset the macros apply to: the factory one, or the user slot's.
+  const synth::Preset& basePreset() const;
   // The macros differ from the saved preset.
   bool edited() const;
   void selectFactory(int index);
@@ -126,7 +135,10 @@ class GuitarSynth {
   // ---- Saving. Each blob is versioned, and a bad one leaves the defaults.
   uint8_t takeDirty();
   static constexpr int kSoundBlobSize = 5 + synth::kMacroCount;
-  static constexpr int kUserBlobSize = 2 + kUserPresets * (3 + kPresetNameLength + synth::kMacroCount);
+  // Version 1 held only a factory preset and macros; it still reads.
+  static constexpr int kUserRecordV1 = 3 + kPresetNameLength + synth::kMacroCount;
+  static constexpr int kUserRecord = 3 + kPresetNameLength + synth::kMacroCount + synth::kPresetBytes;
+  static constexpr int kUserBlobSize = 2 + kUserPresets * kUserRecord;
   static constexpr int kGuitarBlobSize = 9;
   static constexpr int kLearnBlobSize = 3 + kLearnSlots * 4;
   int encodeSound(uint8_t* out, int size) const;

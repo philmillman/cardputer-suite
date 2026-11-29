@@ -8,6 +8,7 @@ namespace ui {
 namespace {
 
 constexpr uint8_t kVersion = 1;
+constexpr uint8_t kUserVersion = 2;
 
 void copyName(char* out, const char* name) {
   std::snprintf(out, kPresetNameLength + 1, "%s", name ? name : "");
@@ -36,7 +37,12 @@ void GuitarSynth::begin() {
   backend_.configureGuitar(guitar_);
 }
 
-void GuitarSynth::load(bool fresh) { backend_.loadSound(sound_.base, sound_.macros, fresh); }
+void GuitarSynth::load(bool fresh) { backend_.loadSound(basePreset(), sound_.macros, fresh); }
+
+const synth::Preset& GuitarSynth::basePreset() const {
+  if (sound_.user) return users_[sound_.slot].preset;
+  return synth::factoryPreset(sound_.base);
+}
 
 const char* GuitarSynth::soundName() const {
   if (sound_.user) return users_[sound_.slot].name;
@@ -45,7 +51,7 @@ const char* GuitarSynth::soundName() const {
 
 synth::Macros GuitarSynth::savedMacros() const {
   if (sound_.user) return users_[sound_.slot].macros;
-  return synth::presetMacros(synth::factoryPreset(sound_.base));
+  return synth::presetMacros(basePreset());
 }
 
 bool GuitarSynth::edited() const { return sound_.macros != savedMacros(); }
@@ -117,11 +123,16 @@ int GuitarSynth::saveUser(int slot, const char* name) {
     }
   }
   if (slot < 0 || slot >= kUserPresets) return -1;
-  UserPreset& u = users_[slot];
-  u.used = true;
-  copyName(u.name, name && *name ? name : synth::factoryPreset(sound_.base).name);
-  u.base = sound_.base;
-  u.macros = sound_.macros;
+  // The source may be the slot being written, so copy it out first.
+  UserPreset saved;
+  saved.used = true;
+  copyName(saved.name, name && *name ? name : soundName());
+  saved.base = sound_.base;
+  saved.imported = sound_.user && users_[sound_.slot].imported;
+  saved.preset = basePreset();
+  saved.preset.name = "";
+  saved.macros = sound_.macros;
+  users_[slot] = saved;
   sound_.user = true;
   sound_.slot = static_cast<uint8_t>(slot);
   dirty_ |= kDirtyUserPresets | kDirtySound;
@@ -131,14 +142,18 @@ int GuitarSynth::saveUser(int slot, const char* name) {
 void GuitarSynth::deleteUser(int slot) {
   if (slot < 0 || slot >= kUserPresets || !users_[slot].used) return;
   const uint8_t base = users_[slot].base;
+  const bool imported = users_[slot].imported;
   users_[slot] = UserPreset{};
   dirty_ |= kDirtyUserPresets;
-  // The sound keeps playing as an edit of the factory preset it came from.
+  // The sound keeps playing as an edit of the factory preset it came from, which sounds
+  // the same. One from a file has no factory preset, so the base one takes over.
   if (sound_.user && sound_.slot == slot) {
     sound_.user = false;
     sound_.slot = 0;
     sound_.base = base;
+    if (imported) sound_.macros = savedMacros();
     dirty_ |= kDirtySound;
+    if (imported) load(true);
   }
 }
 
@@ -274,34 +289,46 @@ bool GuitarSynth::decodeSound(const uint8_t* data, int size) {
 int GuitarSynth::encodeUserPresets(uint8_t* out, int size) const {
   if (size < kUserBlobSize) return 0;
   out[0] = 'U';
-  out[1] = kVersion;
+  out[1] = kUserVersion;
   uint8_t* p = out + 2;
   for (const UserPreset& u : users_) {
-    *p++ = u.used ? 1 : 0;
-    std::memcpy(p, u.name, kPresetNameLength);  // the terminator isn't stored
-    p += kPresetNameLength;
-    *p++ = u.base;
-    std::memcpy(p, u.macros.value, synth::kMacroCount);
-    p += synth::kMacroCount;
-    *p++ = 0;  // spare
+    p[0] = (u.used ? 1 : 0) | (u.imported ? 2 : 0);
+    std::memcpy(p + 1, u.name, kPresetNameLength);  // the terminator isn't stored
+    p[1 + kPresetNameLength] = u.base;
+    std::memcpy(p + 2 + kPresetNameLength, u.macros.value, synth::kMacroCount);
+    p[2 + kPresetNameLength + synth::kMacroCount] = 0;  // spare
+    synth::encodePreset(u.preset, p + kUserRecordV1, synth::kPresetBytes);
+    p += kUserRecord;
   }
   return static_cast<int>(p - out);
 }
 
 bool GuitarSynth::decodeUserPresets(const uint8_t* data, int size) {
-  if (!header(data, size, 'U', kUserBlobSize)) return false;
+  if (size < 2 || data[0] != 'U') return false;
+  const uint8_t version = data[1];
+  const int record = version == 1 ? kUserRecordV1 : kUserRecord;
+  if ((version != 1 && version != kUserVersion) || size < 2 + kUserPresets * record) return false;
   const uint8_t* p = data + 2;
   for (UserPreset& u : users_) {
     u = UserPreset{};
-    u.used = p[0] != 0;
+    u.used = (p[0] & 1) != 0;
+    u.imported = (p[0] & 2) != 0;
     std::memcpy(u.name, p + 1, kPresetNameLength);
     u.name[kPresetNameLength] = '\0';
     u.base = p[1 + kPresetNameLength];
     for (int i = 0; i < synth::kMacroCount; ++i) {
       u.macros.value[i] = std::min<uint8_t>(p[2 + kPresetNameLength + i], 100);
     }
-    if (u.base >= synth::kFactoryPresets) u = UserPreset{};
-    p += 3 + kPresetNameLength + synth::kMacroCount;
+    bool ok = u.base < synth::kFactoryPresets;
+    if (ok && version == 1) {
+      // Then a user preset was only ever a factory one with its macros.
+      u.preset = synth::factoryPreset(u.base);
+    } else if (ok) {
+      ok = synth::decodePreset(p + kUserRecordV1, synth::kPresetBytes, u.preset) > 0;
+    }
+    u.preset.name = "";
+    if (!ok || !u.used) u = UserPreset{};
+    p += record;
   }
   return true;
 }
