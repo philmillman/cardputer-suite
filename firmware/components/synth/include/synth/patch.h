@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "synth/mod.h"
+
 namespace synth {
 
 constexpr int kVoices = 6;
@@ -64,6 +66,7 @@ struct Preset {
   bool perString = false;  // false: every string uses patches[0]
   Patch patches[kVoices];
   FxSettings fx;
+  ModSettings mod;  // shared by every string
 };
 
 constexpr int kFactoryPresets = 16;

@@ -109,6 +109,11 @@ void Voice::trigger(const Patch& patch, uint8_t channel, uint8_t note, uint8_t v
     pitch_ = pitchTarget_;
     bend_ = bendSemis;
     filter_.reset();
+    gainFrom_ = gainTo_ = 1.0f;
+    fmIndexScale_ = 1.0f;
+    subMod_ = 0.0f;
+    detuneMod_ = 0.0f;
+    lfo1RateOctaves_ = 0.0f;
     vibratoPhase_ = static_cast<float>(nextRandom() >> 8) / 16777216.0f;
     // Random oscillator phases stop detuned saws starting in lockstep.
     for (uint32_t& p : phase_) p = nextRandom();
@@ -121,7 +126,13 @@ void Voice::trigger(const Patch& patch, uint8_t channel, uint8_t note, uint8_t v
 
   const int oscs = patch.oscCount < 1 ? 1 : (patch.oscCount > 3 ? 3 : patch.oscCount);
   patch_.oscCount = static_cast<uint8_t>(oscs);
-  const float cents = patch.detuneCents;
+  if (mod_) {
+    for (int i = 0; i < kModLfos; ++i) {
+      if (mod_->lfo[i].trigger == LfoTrigger::Note) noteLfo_[i].restart(rng_);
+    }
+  }
+
+  const float cents = patch.detuneCents + detuneMod_;
   detuneRatio_[0] = 1.0f;
   detuneRatio_[1] = std::pow(2.0f, cents / 1200.0f);
   detuneRatio_[2] = std::pow(2.0f, -cents / 1200.0f);
@@ -142,8 +153,8 @@ void Voice::updatePatch(const Patch& patch) {
   patch_.oscCount = oscs;
   patch_.amp = amp;
   patch_.filterEnv = filterEnv;
-  detuneRatio_[1] = std::pow(2.0f, patch.detuneCents / 1200.0f);
-  detuneRatio_[2] = std::pow(2.0f, -patch.detuneCents / 1200.0f);
+  detuneRatio_[1] = std::pow(2.0f, (patch.detuneCents + detuneMod_) / 1200.0f);
+  detuneRatio_[2] = std::pow(2.0f, -(patch.detuneCents + detuneMod_) / 1200.0f);
   glideCoef_ = patch.glideSeconds > 0.0f ? coefFor(patch.glideSeconds, blockRate_) : 1.0f;
   indexCoef_ = coefFor(patch.fmIndexDecay, sampleRate_);
 }
@@ -162,17 +173,67 @@ void Voice::silence() {
   filterEnv_.silence();
 }
 
-void Voice::updateBlockParams() {
+bool Voice::modulate(const ModInputs& in, ModSums& sums) {
+  if (!mod_ || !mod_->active()) return false;
+  ModSourceValues src;
+  for (int i = 0; i < kModLfos; ++i) {
+    const ModLfo& lfo = mod_->lfo[i];
+    float value = 0.0f;
+    if (lfo.trigger == LfoTrigger::Note) {
+      value = noteLfo_[i].value(lfo.shape);
+      float rate = lfo.rateHz;
+      if (i == 0 && lfo1RateOctaves_ != 0.0f) rate *= std::exp2(lfo1RateOctaves_);
+      noteLfo_[i].advance(rate / blockRate_, rng_);
+    } else if (sharedLfos_) {
+      value = sharedLfos_[i];
+    }
+    src.v[static_cast<int>(ModSource::Lfo1) + i] = value;
+  }
+  src.v[static_cast<int>(ModSource::TiltX)] = in.tiltX;
+  src.v[static_cast<int>(ModSource::TiltY)] = in.tiltY;
+  src.v[static_cast<int>(ModSource::Shake)] = in.shake;
+  src.v[static_cast<int>(ModSource::Velocity)] = velocity_;
+  const float key = (static_cast<float>(note_) - 60.0f) / 24.0f;
+  src.v[static_cast<int>(ModSource::Key)] = key < -1.0f ? -1.0f : (key > 1.0f ? 1.0f : key);
+  src.v[static_cast<int>(ModSource::ModWheel)] = in.wheel;
+  src.v[static_cast<int>(ModSource::Pressure)] = in.pressure[channel_ & 15];
+  sumRoutes(*mod_, src, sums);
+  lfo1RateOctaves_ = sums[ModTarget::Lfo1Rate] * kModRateOctaves;
+  return true;
+}
+
+void Voice::updateBlockParams(const ModInputs& inputs) {
+  ModSums m;
+  const bool modded = modulate(inputs, m);
+  gainFrom_ = gainTo_;
+  if (modded) {
+    const float g = 1.0f + m[ModTarget::Level];
+    gainTo_ = g < 0.0f ? 0.0f : (g > 2.0f ? 2.0f : g);
+    fmIndexScale_ = std::exp2(m[ModTarget::FmIndex] * kModFmOctaves);
+    subMod_ = m[ModTarget::SubLevel];
+  } else {
+    gainTo_ = 1.0f;
+    fmIndexScale_ = 1.0f;
+    subMod_ = 0.0f;
+  }
+  const float detune = m[ModTarget::Detune] * kModDetuneCents;
+  if (detune != detuneMod_) {
+    detuneMod_ = detune;
+    detuneRatio_[1] = std::pow(2.0f, (patch_.detuneCents + detune) / 1200.0f);
+    detuneRatio_[2] = std::pow(2.0f, -(patch_.detuneCents + detune) / 1200.0f);
+  }
+
   pitch_ += (pitchTarget_ - pitch_) * glideCoef_;
   // About 8ms of smoothing so TriplePlay's bend steps don't zipper.
   bend_ += (bendTarget_ - bend_) * 0.25f;
 
   vibratoPhase_ += patch_.vibratoHz / blockRate_;
   if (vibratoPhase_ >= 1.0f) vibratoPhase_ -= 1.0f;
-  const float vibCents = patch_.vibratoCents + modWheel_ * 40.0f;
+  const float vibCents =
+      patch_.vibratoCents + modWheel_ * 40.0f + m[ModTarget::VibratoDepth] * kModVibratoCents;
   const float vib = sineLookup(vibratoPhase_) * vibCents / 100.0f;
 
-  const float hz = semisToHz(pitch_ + bend_ + vib);
+  const float hz = semisToHz(pitch_ + bend_ + vib + m[ModTarget::Pitch] * kModPitchSemis);
   switch (patch_.engine) {
     case Engine::Pad:
       for (int i = 0; i < patch_.oscCount; ++i) {
@@ -193,14 +254,22 @@ void Voice::updateBlockParams() {
     const float fenv = filterEnv_.process();
     const float octaves = fenv * patch_.filterEnvOctaves +
                           patch_.keyTrack * (pitch_ - 60.0f) / 12.0f +
-                          velocity_ * patch_.velToCutoffOctaves + brightness_;
-    filter_.set(patch_.cutoffHz * std::pow(2.0f, octaves), patch_.resonance, sampleRate_);
+                          velocity_ * patch_.velToCutoffOctaves + brightness_ +
+                          m[ModTarget::Cutoff] * kModCutoffOctaves;
+    float resonance = patch_.resonance;
+    if (modded) {
+      resonance += m[ModTarget::Resonance];
+      resonance = resonance < 0.0f ? 0.0f : (resonance > 0.98f ? 0.98f : resonance);
+    }
+    filter_.set(patch_.cutoffHz * std::pow(2.0f, octaves), resonance, sampleRate_);
   }
 }
 
 void Voice::renderPad(float* out) {
   const int oscs = patch_.oscCount;
   const float scale = patch_.gain * velGain_ / (oscs == 1 ? 1.0f : (oscs == 2 ? 1.4f : 1.7f));
+  float g = gainFrom_;
+  const float dg = (gainTo_ - gainFrom_) * (1.0f / kBlockSize);
   for (int n = 0; n < kBlockSize; ++n) {
     float sum = 0.0f;
     for (int i = 0; i < oscs; ++i) {
@@ -209,14 +278,17 @@ void Voice::renderPad(float* out) {
       sum += 2.0f * t - 1.0f - polyBlep(t, dt);
       phase_[i] += inc_[i];
     }
-    out[n] += filter_.process(sum) * amp_.process() * scale;
+    out[n] += filter_.process(sum) * amp_.process() * (scale * g);
+    g += dg;
   }
 }
 
 void Voice::renderFm(float* out) {
   const float scale = patch_.gain * velGain_;
   const float sustain = patch_.fmIndexSustain;
-  const float peak = patch_.fmIndex * (0.4f + 0.6f * velocity_);
+  const float peak = patch_.fmIndex * (0.4f + 0.6f * velocity_) * fmIndexScale_;
+  float g = gainFrom_;
+  const float dg = (gainTo_ - gainFrom_) * (1.0f / kBlockSize);
   for (int n = 0; n < kBlockSize; ++n) {
     indexEnv_ += (sustain - indexEnv_) * indexCoef_;
     const float mod = sineLookup(static_cast<float>(modPhase_) * kPhaseToUnit);
@@ -226,13 +298,17 @@ void Voice::renderFm(float* out) {
               mod * indexEnv_ * peak * (1.0f / (2.0f * kPi));
     t -= std::floor(t);
     phase_[0] += inc_[0];
-    out[n] += sineLookup(t) * amp_.process() * scale;
+    out[n] += sineLookup(t) * amp_.process() * (scale * g);
+    g += dg;
   }
 }
 
 void Voice::renderMono(float* out) {
   const float scale = patch_.gain * velGain_;
-  const float sub = patch_.subLevel;
+  float sub = patch_.subLevel + subMod_;
+  sub = sub < 0.0f ? 0.0f : (sub > 1.0f ? 1.0f : sub);
+  float g = gainFrom_;
+  const float dg = (gainTo_ - gainFrom_) * (1.0f / kBlockSize);
   for (int n = 0; n < kBlockSize; ++n) {
     const float t = static_cast<float>(phase_[0]) * kPhaseToUnit;
     const float dt = static_cast<float>(inc_[0]) * kPhaseToUnit;
@@ -249,13 +325,14 @@ void Voice::renderMono(float* out) {
       x += square * sub;
       subPhase_ += subInc_;
     }
-    out[n] += filter_.process(x) * amp_.process() * scale;
+    out[n] += filter_.process(x) * amp_.process() * (scale * g);
+    g += dg;
   }
 }
 
-void Voice::render(float* out) {
+void Voice::render(float* out, const ModInputs& inputs) {
   if (!active()) return;
-  updateBlockParams();
+  updateBlockParams(inputs);
   switch (patch_.engine) {
     case Engine::Pad:
       renderPad(out);

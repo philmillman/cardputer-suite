@@ -184,6 +184,9 @@ class GuitarSynth {
   // Version 1 held only a factory preset and macros; it still reads.
   static constexpr int kUserRecordV1 = 3 + kPresetNameLength + synth::kMacroCount;
   static constexpr int kUserRecord = 3 + kPresetNameLength + synth::kMacroCount + synth::kPresetBytes;
+  // Version 2 held presets from before modulation, a little shorter.
+  static constexpr int kUserRecordV2 =
+      3 + kPresetNameLength + synth::kMacroCount + synth::kPresetBytesV1;
   static constexpr int kUserBlobSize = 2 + kUserPresets * kUserRecord;
   static constexpr int kGuitarBlobSize = 9;
   static constexpr int kLearnBlobSize = 3 + kLearnSlots * 4;

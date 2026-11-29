@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "synth/mod.h"
 #include "synth/patch.h"
 
 namespace synth {
@@ -72,6 +73,14 @@ class Voice {
  public:
   void prepare(float sampleRate, uint32_t seed);
 
+  // Which modulation the next trigger() plays: the preset's or its part's, which must
+  // outlive the note, and that set's shared LFOs' values (kModLfos of them), which Synth
+  // keeps up to date. Null for none.
+  void useMod(const ModSettings* mod, const float* sharedLfos) {
+    mod_ = mod;
+    sharedLfos_ = sharedLfos;
+  }
+
   // legato keeps the envelopes running and glides to the new note.
   void trigger(const Patch& patch, uint8_t channel, uint8_t note, uint8_t velocity,
                float bendSemis, bool legato, uint32_t age);
@@ -88,7 +97,7 @@ class Voice {
   }
 
   // Adds kBlockSize samples to `out`.
-  void render(float* out);
+  void render(float* out, const ModInputs& inputs);
 
   bool active() const { return !amp_.idle(); }
   bool gateOn() const { return gate_; }
@@ -103,7 +112,9 @@ class Voice {
 
  private:
   uint32_t nextRandom();
-  void updateBlockParams();
+  void updateBlockParams(const ModInputs& inputs);
+  // The routes' sums for this block. False, leaving `sums` at 0, when nothing's routed.
+  bool modulate(const ModInputs& inputs, ModSums& sums);
   void renderPad(float* out);
   void renderFm(float* out);
   void renderMono(float* out);
@@ -142,6 +153,18 @@ class Voice {
   uint32_t subInc_ = 0;
   uint32_t modPhase_ = 0;
   uint32_t modInc_ = 0;
+
+  // Modulation. The gain moves in a straight line across each block, from gainFrom_ to
+  // gainTo_, so a moving level doesn't click.
+  const ModSettings* mod_ = nullptr;
+  const float* sharedLfos_ = nullptr;
+  LfoState noteLfo_[kModLfos];
+  float lfo1RateOctaves_ = 0.0f;  // last block's, for this block's LFO 1
+  float gainFrom_ = 1.0f;
+  float gainTo_ = 1.0f;
+  float fmIndexScale_ = 1.0f;
+  float subMod_ = 0.0f;
+  float detuneMod_ = 0.0f;  // cents, as detuneRatio_ was last worked out with
 };
 
 }  // namespace synth

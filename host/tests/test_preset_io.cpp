@@ -24,13 +24,31 @@ bool samePreset(const Preset& a, const Preset& b, bool exact) {
       if (exact ? x != y : !near(x, y)) return false;
     }
   }
-  for (int i = kPatchParams; i < kParamCount; ++i) {
+  for (int i = kPatchParams; i < kFirstModParam; ++i) {
     const Param p = static_cast<Param>(i);
     const float x = getParam(a.fx, p);
     const float y = getParam(b.fx, p);
     if (exact ? x != y : !near(x, y)) return false;
   }
+  for (int i = kFirstModParam; i < kParamCount; ++i) {
+    const Param p = static_cast<Param>(i);
+    const float x = getParam(a.mod, p);
+    const float y = getParam(b.mod, p);
+    if (exact ? x != y : !near(x, y)) return false;
+  }
   return true;
+}
+
+// Every modulation setting moved off its default.
+Preset modulated(int factory) {
+  Preset p = factoryPreset(factory);
+  p.mod.lfo[0] = {LfoShape::SampleHold, LfoTrigger::Note, 3.5f};
+  p.mod.lfo[1] = {LfoShape::Smooth, LfoTrigger::Shake, 0.05f};
+  p.mod.route[0] = {ModSource::TiltX, ModTarget::Cutoff, 0.5f};
+  p.mod.route[1] = {ModSource::Lfo1, ModTarget::Pitch, -0.02f};
+  p.mod.route[2] = {ModSource::Shake, ModTarget::ReverbMix, 1.0f};
+  p.mod.route[3] = {ModSource::Pressure, ModTarget::Level, -0.25f};
+  return p;
 }
 
 }  // namespace
@@ -41,7 +59,22 @@ TEST(params_have_unique_keys_and_sane_ranges) {
     CHECK(info.min < info.max);
     CHECK_EQ(findParam(info.key), i);
     if (info.curve == ParamCurve::Log) CHECK(info.min > 0.0f);
-    CHECK((info.scope == ParamScope::Fx) == (i >= kPatchParams));
+    const ParamScope scope =
+        i < kPatchParams ? ParamScope::Patch
+                         : (i < kFirstModParam ? ParamScope::Fx : ParamScope::Mod);
+    CHECK(info.scope == scope);
+    // A choice covers exactly its named values, and each name reads back.
+    if (info.curve == ParamCurve::Choice) {
+      const Param p = static_cast<Param>(i);
+      CHECK_EQ(choiceCount(p), static_cast<int>(info.max) + 1);
+      CHECK(info.min == 0.0f);
+      for (int c = 0; c < choiceCount(p); ++c) {
+        CHECK_EQ(findChoice(p, choiceKey(p, c)), c);
+        CHECK(choiceLabel(p, c)[0] != '\0');
+      }
+    } else {
+      CHECK_EQ(choiceCount(static_cast<Param>(i)), 0);
+    }
   }
   CHECK_EQ(findParam("no.such"), -1);
 }
@@ -92,6 +125,58 @@ TEST(binary_presets_reject_short_or_foreign_data) {
   CHECK(samePreset(back, factoryPreset(9), true));  // untouched
   bytes[0] = 99;
   CHECK_EQ(decodePreset(bytes, sizeof(bytes), back), 0);
+}
+
+TEST(modulation_round_trips_through_binary_and_text) {
+  const Preset preset = modulated(4);
+  uint8_t bytes[kPresetBytes];
+  CHECK_EQ(encodePreset(preset, bytes, sizeof(bytes)), kPresetBytes);
+  Preset back;
+  CHECK_EQ(decodePreset(bytes, sizeof(bytes), back), kPresetBytes);
+  CHECK(samePreset(back, preset, true));
+
+  char text[kPresetTextMax];
+  const int length = writePresetText(preset, "Tilted", text, sizeof(text));
+  CHECK(length > 0);
+  CHECK(std::strstr(text, "mod1.source = tilt_x") != nullptr);
+  CHECK(std::strstr(text, "lfo1.shape = sample_hold") != nullptr);
+  Preset parsed;
+  char name[kPresetNameMax + 1];
+  CHECK(parsePresetText(text, length, parsed, name, sizeof(name)));
+  CHECK(samePreset(parsed, preset, false));
+}
+
+TEST(presets_without_modulation_leave_it_out_of_text) {
+  char text[kPresetTextMax];
+  const int length = writePresetText(factoryPreset(0), "Plain", text, sizeof(text));
+  CHECK(length > 0);
+  CHECK(std::strstr(text, "lfo1.") == nullptr);
+  CHECK(std::strstr(text, "mod1.") == nullptr);
+}
+
+TEST(version_1_binary_presets_read_with_no_modulation) {
+  // Version 1 stopped after the patches.
+  const Preset preset = modulated(2);
+  uint8_t bytes[kPresetBytes];
+  encodePreset(preset, bytes, sizeof(bytes));
+  bytes[0] = 1;
+  Preset back;
+  CHECK_EQ(decodePreset(bytes, kPresetBytesV1, back), kPresetBytesV1);
+  CHECK(!back.mod.active());
+  CHECK(sameMod(back.mod, ModSettings{}));
+  CHECK(back.patches[0].cutoffHz == preset.patches[0].cutoffHz);
+  // Version 2 needs its modulation block.
+  bytes[0] = 2;
+  CHECK_EQ(decodePreset(bytes, kPresetBytesV1, back), 0);
+}
+
+TEST(text_modulation_skips_unknown_choices) {
+  const char* text = "mod1.source = elbow\nmod1.target = cutoff\nmod1.amount = 0.5\n";
+  Preset back;
+  CHECK(parsePresetText(text, static_cast<int>(std::strlen(text)), back, nullptr, 0));
+  CHECK(back.mod.route[0].source == ModSource::Off);
+  CHECK(back.mod.route[0].target == ModTarget::Cutoff);
+  CHECK(back.mod.route[0].amount == 0.5f);
 }
 
 TEST(binary_patches_from_fewer_params_keep_defaults) {

@@ -12,7 +12,7 @@ namespace ui {
 namespace {
 
 constexpr uint8_t kVersion = 1;
-constexpr uint8_t kUserVersion = 2;
+constexpr uint8_t kUserVersion = 3;
 
 void copyName(char* out, const char* name) {
   std::snprintf(out, kPresetNameLength + 1, "%s", name ? name : "");
@@ -370,8 +370,9 @@ int GuitarSynth::encodeUserPresets(uint8_t* out, int size) const {
 bool GuitarSynth::decodeUserPresets(const uint8_t* data, int size) {
   if (size < 2 || data[0] != 'U') return false;
   const uint8_t version = data[1];
-  const int record = version == 1 ? kUserRecordV1 : kUserRecord;
-  if ((version != 1 && version != kUserVersion) || size < 2 + kUserPresets * record) return false;
+  const int record =
+      version == 1 ? kUserRecordV1 : (version == 2 ? kUserRecordV2 : kUserRecord);
+  if (version < 1 || version > kUserVersion || size < 2 + kUserPresets * record) return false;
   const uint8_t* p = data + 2;
   for (UserPreset& u : users_) {
     u = UserPreset{};
@@ -388,7 +389,7 @@ bool GuitarSynth::decodeUserPresets(const uint8_t* data, int size) {
       // Then a user preset was only ever a factory one with its macros.
       u.preset = synth::factoryPreset(u.base);
     } else if (ok) {
-      ok = synth::decodePreset(p + kUserRecordV1, synth::kPresetBytes, u.preset) > 0;
+      ok = synth::decodePreset(p + kUserRecordV1, record - kUserRecordV1, u.preset) > 0;
     }
     u.preset.name = "";
     if (!ok || !u.used) u = UserPreset{};

@@ -495,6 +495,50 @@ TEST(guitar_user_presets_v2_keep_whole_sounds) {
   CHECK(!b.decodeUserPresets(users, sizeof(users) - 1));
 }
 
+TEST(guitar_user_presets_keep_their_modulation) {
+  FakeSynth backend;
+  GuitarSynth a(backend);
+  a.selectFactory(2);
+  a.saveUser(4, "Tilt");
+  synth::Preset tilted = synth::factoryPreset(2);
+  tilted.mod.route[1] = {synth::ModSource::TiltY, synth::ModTarget::Pitch, 0.25f};
+  uint8_t users[GuitarSynth::kUserBlobSize];
+  a.encodeUserPresets(users, sizeof(users));
+  synth::encodePreset(tilted, users + 2 + 4 * GuitarSynth::kUserRecord + GuitarSynth::kUserRecordV1,
+                      synth::kPresetBytes);
+  GuitarSynth b(backend);
+  CHECK(b.decodeUserPresets(users, sizeof(users)));
+  CHECK(b.user(4).preset.mod.route[1].source == synth::ModSource::TiltY);
+  CHECK(b.user(4).preset.mod.route[1].amount == 0.25f);
+}
+
+TEST(guitar_user_presets_v2_read_without_modulation) {
+  // Version 2: records as now, holding a preset from before modulation (binary version 1).
+  constexpr int kRecord = GuitarSynth::kUserRecordV2;
+  uint8_t blob[2 + kUserPresets * kRecord] = {};
+  blob[0] = 'U';
+  blob[1] = 2;
+  synth::Preset odd = synth::factoryPreset(6);
+  odd.patches[0].fmRatio = 7.25f;
+  uint8_t preset[synth::kPresetBytes];
+  synth::encodePreset(odd, preset, sizeof(preset));
+  preset[0] = 1;  // the version before modulation, which stops after the patches
+  uint8_t* record = blob + 2 + 3 * kRecord;
+  record[0] = 1;
+  std::memcpy(record + 1, "Bells", 5);
+  record[1 + kPresetNameLength] = 6;
+  std::memcpy(record + GuitarSynth::kUserRecordV1, preset, synth::kPresetBytesV1);
+
+  FakeSynth backend;
+  GuitarSynth b(backend);
+  CHECK(b.decodeUserPresets(blob, sizeof(blob)));
+  CHECK(b.user(3).used);
+  CHECK(std::strcmp(b.user(3).name, "Bells") == 0);
+  CHECK(b.user(3).preset.patches[0].fmRatio == 7.25f);
+  CHECK(!b.user(3).preset.mod.active());
+  CHECK(!b.decodeUserPresets(blob, sizeof(blob) - 1));
+}
+
 TEST(guitar_user_presets_v1_become_their_factory_sound) {
   // Version 1: 'U', 1, then per slot used, name[16], base, macros[12], spare.
   constexpr int kRecord = GuitarSynth::kUserRecordV1;

@@ -18,10 +18,25 @@ using namespace synth;
 
 namespace {
 
-double benchPreset(int index) {
+// Four routes on every voice, the most a preset can have, each to a target that costs
+// something: the filter, pitch, level and the FM index or detune.
+Preset withModulation(Preset p) {
+  p.mod.lfo[0] = {LfoShape::Smooth, LfoTrigger::Note, 3.0f};
+  p.mod.lfo[1] = {LfoShape::Sine, LfoTrigger::Free, 5.0f};
+  p.mod.route[0] = {ModSource::Lfo1, ModTarget::Cutoff, 0.3f};
+  p.mod.route[1] = {ModSource::Lfo2, ModTarget::Pitch, 0.01f};
+  p.mod.route[2] = {ModSource::TiltX, ModTarget::Level, -0.5f};
+  p.mod.route[3] = {ModSource::TiltY, p.patches[0].engine == Engine::Fm ? ModTarget::FmIndex
+                                                                         : ModTarget::Detune,
+                    0.5f};
+  return p;
+}
+
+double benchPreset(int index, bool modulated = false) {
   auto s = std::make_unique<Synth>();
   s->prepare(kDefaultSampleRate);
-  s->setPreset(factoryPreset(index));
+  s->setPreset(modulated ? withModulation(factoryPreset(index)) : factoryPreset(index));
+  s->setMotion(0.3f, -0.4f, 0.0f, 0);
   for (uint8_t i = 0; i < kVoices; ++i) {
     s->noteOnString(i, i, static_cast<uint8_t>(40 + i * 5), 100);
   }
@@ -84,12 +99,15 @@ double benchSistra(bool filtered) {
 }  // namespace
 
 int main() {
-  std::printf("Six held voices, percent of real time on this machine (relative only):\n");
+  std::printf("Six held voices, percent of real time on this machine (relative only),\n"
+              "then with four modulation routes:\n");
   double base = 0.0;
   for (int i = 0; i < kFactoryPresets; ++i) {
     const double pct = benchPreset(i);
+    const double modded = benchPreset(i, true);
     if (i == 0) base = pct;
-    std::printf("  %-16s %6.2f%%   %.2fx first preset\n", factoryPreset(i).name, pct, pct / base);
+    std::printf("  %-16s %6.2f%%   %.2fx first preset   %6.2f%% modulated (+%.0f%%)\n",
+                factoryPreset(i).name, pct, pct / base, modded, 100.0 * (modded / pct - 1.0));
   }
   const double sistraPlain = benchSistra(false);
   const double sistraFiltered = benchSistra(true);

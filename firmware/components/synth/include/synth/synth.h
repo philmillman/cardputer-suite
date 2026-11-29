@@ -28,17 +28,29 @@ class Synth {
   // A channel with a part plays that part's patch, and steals from itself once it has
   // `maxVoices` sounding; any other channel plays the preset's first patch.
   void noteOnPoly(uint8_t channel, uint8_t note, uint8_t velocity, int preferredVoice = 0);
-  // Gives a channel its own patch for poly notes. Notes already sounding on it take the
-  // change, as updatePreset does.
+  // Gives a channel its own patch and modulation for poly notes. Notes already sounding on
+  // it take the change, as updatePreset does.
   void setPart(uint8_t channel, const Patch& patch, int maxVoices = kVoices);
+  void setPart(uint8_t channel, const Patch& patch, const ModSettings& mod,
+               int maxVoices = kVoices);
   void clearPart(uint8_t channel);
   void clearParts();
   bool hasPart(uint8_t channel) const { return parts_[channel & 15].used; }
   void noteOff(uint8_t channel, uint8_t note);
   void sustain(uint8_t channel, bool on);
   void bend(uint8_t channel, float semis);
-  void setModWheel(float wheel) { mod_ = wheel; }
+  void setModWheel(float wheel) { wheel_ = wheel; }
   void setBrightness(float octaves) { brightness_ = octaves; }
+  // Channel pressure, 0..1, for the Pressure source.
+  void setPressure(uint8_t channel, float pressure) { inputs_.pressure[channel & 15] = pressure; }
+  // The board's motion, for the next block: tilt -1..1, shake 0..1, and a count that goes
+  // up with every shake, which restarts Shake LFOs.
+  void setMotion(float tiltX, float tiltY, float shake, uint32_t shakes) {
+    inputs_.tiltX = tiltX;
+    inputs_.tiltY = tiltY;
+    inputs_.shake = shake;
+    shakes_ = shakes;
+  }
   void allNotesOff();
   void panic();  // immediate silence, including effects tails
 
@@ -56,12 +68,19 @@ class Synth {
   // `limit` sounding.
   int stealWithinChannel(uint8_t channel, int limit) const;
   void noteOnMonoPart(uint8_t channel, uint8_t note, uint8_t velocity, const Patch& patch);
+  // Points a voice at the modulation of the preset (no part) or of `channel`'s part.
+  void useModFor(Voice& v, uint8_t channel);
+  // Moves the shared LFOs of one set of modulation on a block. `owner` is 0 for the
+  // preset's, 1 + channel for a part's.
+  void runSharedLfos(int owner, const ModSettings& mod, bool shook);
 
   struct Part {
     bool used = false;
     uint8_t maxVoices = kVoices;
     Patch patch;
+    ModSettings mod;
   };
+  static constexpr int kModOwners = 17;
 
   Voice voices_[kVoices];
   Patch patches_[kVoices];
@@ -71,8 +90,20 @@ class Synth {
   float channelBend_[16] = {};
   uint16_t sustainMask_ = 0;
   uint32_t noteCounter_ = 0;
-  float mod_ = 0.0f;
+  float wheel_ = 0.0f;
   float brightness_ = 0.0f;
+
+  float sampleRate_ = kDefaultSampleRate;
+  ModSettings mod_;  // the preset's
+  ModInputs inputs_;
+  uint32_t shakes_ = 0;
+  uint32_t shakesSeen_ = 0;
+  uint32_t rng_ = 0x9E3779B9u;
+  LfoState sharedLfo_[kModOwners][kModLfos];
+  float sharedLfoValue_[kModOwners][kModLfos] = {};
+  float sharedRateOctaves_[kModOwners] = {};
+  float fxDelayMod_ = 0.0f;
+  float fxReverbMod_ = 0.0f;
 };
 
 }  // namespace synth

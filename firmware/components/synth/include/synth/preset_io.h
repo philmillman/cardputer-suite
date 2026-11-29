@@ -14,17 +14,22 @@ namespace synth {
 // count, then the floats.
 constexpr int kPatchBytes = 1 + kPatchParams * 4;
 constexpr int kFxBytes = 1 + kFxParams * 4;
-// version, perString, the effects, then all six patches.
-constexpr int kPresetBytes = 2 + kFxBytes + kVoices * kPatchBytes;
+constexpr int kModBytes = 1 + kModParams * 4;
+// version, perString, the effects, all six patches, then the modulation (version 2 on).
+constexpr int kPresetBytes = 2 + kFxBytes + kVoices * kPatchBytes + kModBytes;
+// What a preset took before it had modulation, as older saved user presets hold it.
+constexpr int kPresetBytesV1 = 2 + kFxBytes + kVoices * kPatchBytes;
 
 // Each returns the bytes written, or 0 if `size` is too small.
 int encodePatch(const Patch& patch, uint8_t* out, int size);
 int encodeFx(const FxSettings& fx, uint8_t* out, int size);
+int encodeMod(const ModSettings& mod, uint8_t* out, int size);
 int encodePreset(const Preset& preset, uint8_t* out, int size);
 // Each returns the bytes read, or 0 if the data is short or isn't one. `out` is only
 // written on success. The preset's name is left alone.
 int decodePatch(const uint8_t* data, int size, Patch& out);
 int decodeFx(const uint8_t* data, int size, FxSettings& out);
+int decodeMod(const uint8_t* data, int size, ModSettings& out);
 int decodePreset(const uint8_t* data, int size, Preset& out);
 
 // ---- Text, for the SD card and the web preset editor: "key = value" lines, # comments.
@@ -34,7 +39,8 @@ int decodePreset(const uint8_t* data, int size, Preset& out);
 //   name = Glass Fog 2
 //   per_string = no
 //   ensemble = 0.25
-//   ...                  effects, then the patch every string plays
+//   ...                  effects, the modulation (when it routes anything), then the patch
+//                        every string plays
 //
 // With per_string = yes the patch settings come in [string 1] .. [string 6] sections,
 // string 1 being the high string. Patch settings before the first section apply to every

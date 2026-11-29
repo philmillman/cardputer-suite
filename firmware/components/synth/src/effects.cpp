@@ -96,8 +96,7 @@ void Effects::processEnsemble(float* io) {
   }
 }
 
-void Effects::processDelay(float* io) {
-  const float mix = fx_.delayMix;
+void Effects::processDelay(float* io, float mix) {
   const float feedback = fx_.delayFeedback;
   for (int n = 0; n < kBlockSize; ++n) {
     int read = delayWrite_ - delayLength_;
@@ -110,9 +109,8 @@ void Effects::processDelay(float* io) {
   }
 }
 
-void Effects::processReverb(float* io) {
+void Effects::processReverb(float* io, float mix) {
   const float decay = fx_.reverbDecay;
-  const float mix = fx_.reverbMix;
   for (int n = 0; n < kBlockSize; ++n) {
     const float input = io[n] * 0.2f;
     float wet = 0.0f;
@@ -137,8 +135,11 @@ void Effects::processReverb(float* io) {
 
 void Effects::process(float* io) {
   if (fx_.ensembleMix > 0.0f) processEnsemble(io);
-  if (fx_.delayMix > 0.0f) processDelay(io);
-  if (fx_.reverbMix > 0.0f) processReverb(io);
+  const auto unit = [](float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
+  const float delayMix = unit(fx_.delayMix + delayMod_);
+  const float reverbMix = unit(fx_.reverbMix + reverbMod_);
+  if (delayMix > 0.0f || delayRouted_) processDelay(io, delayMix);
+  if (reverbMix > 0.0f || reverbRouted_) processReverb(io, reverbMix);
 }
 
 }  // namespace synth

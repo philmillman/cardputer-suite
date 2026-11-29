@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "motion/motion.h"
 #include "platform/din_midi.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
@@ -444,6 +445,8 @@ void audioTask(void*) {
     if (gPanic.exchange(false, std::memory_order_relaxed)) gSound->synth.panic();
 
     gSound->input.advance(kBlockMs);
+    const motion::Snapshot motion = motion::current();
+    gSound->synth.setMotion(motion.tiltX, motion.tiltY, motion.shake, motion.shakes);
     const uint32_t start = esp_cpu_get_cycle_count();
     gSound->synth.renderBlock(block);
     const uint32_t cycles = esp_cpu_get_cycle_count() - start;

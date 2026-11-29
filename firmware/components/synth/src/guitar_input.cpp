@@ -143,6 +143,8 @@ void GuitarInput::handle(const Event& e) {
     onCc(e);
   } else if (e.type() == midi::kPitchBend) {
     onBend(e);
+  } else if (e.type() == midi::kChannelPressure) {
+    synth_.setPressure(e.channel(), static_cast<float>(e.d1) / 127.0f);
   }
 }
 

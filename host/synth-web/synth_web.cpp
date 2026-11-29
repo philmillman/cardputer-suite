@@ -43,7 +43,13 @@ void json(const char* fmt, ...) {
   if (n > 0 && n < room) gJsonLength += n;
 }
 
-const char* scopeName(ParamScope s) { return s == ParamScope::Fx ? "fx" : "patch"; }
+const char* scopeName(ParamScope s) {
+  switch (s) {
+    case ParamScope::Fx: return "fx";
+    case ParamScope::Mod: return "mod";
+    default: return "patch";
+  }
+}
 
 const char* curveName(ParamCurve c) {
   switch (c) {

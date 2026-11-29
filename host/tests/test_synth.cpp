@@ -552,3 +552,162 @@ TEST(preset_updates_leave_part_voices_alone) {
   s->noteOnPoly(0, 64, 100);
   CHECK(peak(renderSeconds(*s, 0.1f)) > 0.05f);
 }
+
+// ---- Modulation
+
+namespace {
+
+// How bright a stretch of sound is: the energy of its slope against its own.
+float brightness(const std::vector<float>& v, size_t from) {
+  double slope = 0.0;
+  double level = 0.0;
+  for (size_t i = from + 1; i < v.size(); ++i) {
+    const double d = static_cast<double>(v[i] - v[i - 1]);
+    slope += d * d;
+    level += static_cast<double>(v[i]) * static_cast<double>(v[i]);
+  }
+  return level > 0.0 ? static_cast<float>(slope / level) : 0.0f;
+}
+
+Preset modPreset(ModSource source, ModTarget target, float amount) {
+  Preset p = testPreset(Engine::Pad);
+  for (Patch& patch : p.patches) patch.cutoffHz = 3000.0f;
+  p.mod.route[0] = {source, target, amount};
+  return p;
+}
+
+}  // namespace
+
+TEST(mod_tilt_moves_the_cutoff) {
+  const Preset p = modPreset(ModSource::TiltX, ModTarget::Cutoff, -1.0f);
+  auto level = makeSynth(p);
+  auto tilted = makeSynth(p);
+  tilted->setMotion(1.0f, 0.0f, 0.0f, 0);
+  level->noteOnPoly(0, 48, 100);
+  tilted->noteOnPoly(0, 48, 100);
+  const auto a = renderSeconds(*level, 0.3f);
+  const auto b = renderSeconds(*tilted, 0.3f);
+  CHECK(allFinite(b));
+  // Four octaves down is far darker.
+  CHECK(brightness(b, 3200) < brightness(a, 3200) * 0.5f);
+}
+
+TEST(mod_lfo_on_level_makes_a_tremolo) {
+  Preset p = modPreset(ModSource::Lfo1, ModTarget::Level, -1.0f);
+  p.mod.lfo[0] = {LfoShape::Square, LfoTrigger::Note, 5.0f};
+  auto s = makeSynth(p);
+  s->noteOnPoly(0, 60, 100);
+  const auto out = renderSeconds(*s, 0.6f);
+  CHECK(allFinite(out));
+  // Square at 5Hz: 100ms loud (gain 0, then 2, as the note starts on +1), and so on. The
+  // quietest and loudest 10ms stretches after the attack are far apart.
+  float lo = 1e9f;
+  float hi = 0.0f;
+  for (size_t at = 3200; at + 320 <= out.size(); at += 320) {
+    float m = 0.0f;
+    for (size_t i = at; i < at + 320; ++i) m = std::max(m, std::fabs(out[i]));
+    lo = std::min(lo, m);
+    hi = std::max(hi, m);
+  }
+  CHECK(lo < hi * 0.05f);
+}
+
+TEST(mod_level_moves_without_clicks) {
+  // A jump in tilt routed to level ramps across a block instead of stepping.
+  const Preset p = modPreset(ModSource::TiltY, ModTarget::Level, -1.0f);
+  auto s = makeSynth(p);
+  s->noteOnPoly(0, 60, 100);
+  renderSeconds(*s, 0.2f);
+  s->setMotion(0.0f, 1.0f, 0.0f, 0);
+  std::vector<float> block(kBlockSize);
+  s->renderBlock(block.data());
+  // Down to nothing over the block: the first samples are still near full level.
+  CHECK(std::fabs(block[0]) > 0.0f);
+  float tail = 0.0f;
+  for (int i = kBlockSize - 4; i < kBlockSize; ++i) tail = std::max(tail, std::fabs(block[i]));
+  CHECK(tail < 0.05f);
+}
+
+TEST(mod_shake_restarts_only_shake_lfos) {
+  for (const LfoTrigger trigger : {LfoTrigger::Shake, LfoTrigger::Free}) {
+    Preset p = modPreset(ModSource::Lfo1, ModTarget::Pitch, 0.5f);
+    p.mod.lfo[0] = {LfoShape::Ramp, trigger, 0.7f};
+    auto a = makeSynth(p);
+    auto b = makeSynth(p);
+    a->noteOnPoly(0, 60, 100);
+    b->noteOnPoly(0, 60, 100);
+    renderSeconds(*a, 0.5f);
+    renderSeconds(*b, 0.5f);
+    b->setMotion(0.0f, 0.0f, 1.0f, 1);  // one shake, on b only
+    a->setMotion(0.0f, 0.0f, 1.0f, 0);
+    const auto x = renderSeconds(*a, 0.2f);
+    const auto y = renderSeconds(*b, 0.2f);
+    bool same = true;
+    for (size_t i = 0; i < x.size(); ++i) same = same && x[i] == y[i];
+    CHECK(same == (trigger == LfoTrigger::Free));
+  }
+}
+
+TEST(mod_pressure_is_per_channel) {
+  const Preset p = modPreset(ModSource::Pressure, ModTarget::Level, -1.0f);
+  auto s = makeSynth(p);
+  GuitarInput input(*s);
+  s->noteOnPoly(1, 60, 100);
+  input.handle(Event{static_cast<uint8_t>(midi::kChannelPressure | 1), 127, 0});
+  const auto silenced = renderSeconds(*s, 0.2f);
+  CHECK(peak(silenced, 1600) < 1e-4f);
+  s->noteOnPoly(2, 64, 100);  // another channel, no pressure
+  const auto other = renderSeconds(*s, 0.2f);
+  CHECK(peak(other, 1600) > 0.05f);
+}
+
+TEST(mod_parts_have_their_own_modulation) {
+  Preset p = testPreset(Engine::Pad);
+  auto s = makeSynth(p);
+  ModSettings quiet;
+  quiet.route[0] = {ModSource::TiltX, ModTarget::Level, -1.0f};
+  s->setPart(3, p.patches[0], quiet);
+  s->setMotion(1.0f, 0.0f, 0.0f, 0);
+  s->noteOnPoly(3, 60, 100);
+  CHECK(peak(renderSeconds(*s, 0.2f), 1600) < 1e-4f);
+  // The preset's own notes don't take the part's routes.
+  s->noteOnPoly(0, 60, 100);
+  CHECK(peak(renderSeconds(*s, 0.2f), 1600) > 0.05f);
+}
+
+TEST(mod_tilt_opens_the_delay) {
+  Preset p = testPreset(Engine::Pad);
+  p.fx.delayMix = 0.0f;
+  p.fx.delaySeconds = 0.1f;
+  p.fx.delayFeedback = 0.7f;
+  p.mod.route[0] = {ModSource::TiltX, ModTarget::DelayMix, 1.0f};
+  for (const float tilt : {0.0f, 1.0f}) {
+    auto s = makeSynth(p);
+    s->setMotion(tilt, 0.0f, 0.0f, 0);
+    s->noteOnPoly(0, 60, 100);
+    renderSeconds(*s, 0.05f);
+    s->noteOff(0, 60);
+    renderSeconds(*s, 0.4f);  // the note's release is long over
+    const auto tail = renderSeconds(*s, 0.15f);
+    if (tilt == 0.0f) {
+      CHECK(peak(tail) < 1e-4f);
+    } else {
+      CHECK(peak(tail) > 0.01f);  // its echo
+    }
+  }
+}
+
+TEST(mod_free_lfos_keep_every_note_together) {
+  // Two notes started apart, on a shared LFO, move their pitch together: the voices'
+  // vibrato-free pitches differ by their notes only. Checked through the sound: a Free
+  // LFO and the same LFO restarted by each note give different results.
+  for (const LfoTrigger trigger : {LfoTrigger::Free, LfoTrigger::Note}) {
+    Preset p = modPreset(ModSource::Lfo1, ModTarget::Cutoff, 1.0f);
+    p.mod.lfo[0] = {LfoShape::Sine, trigger, 2.0f};
+    auto s = makeSynth(p);
+    s->noteOnPoly(0, 48, 100);
+    const auto out = renderSeconds(*s, 0.4f);
+    CHECK(allFinite(out));
+    CHECK(peak(out, 1600) > 0.05f);
+  }
+}

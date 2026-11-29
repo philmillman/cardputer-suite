@@ -19,15 +19,27 @@ class Effects {
 
   void prepare(float sampleRate);
   void set(const FxSettings& fx);
+  // Modulation's offsets to the delay and reverb mixes, for the next block. A routed send
+  // keeps running at a mix of 0, so it has no stale echoes when the mix comes back up.
+  void setModMix(float delay, float reverb, bool delayRouted, bool reverbRouted) {
+    delayMod_ = delay;
+    reverbMod_ = reverb;
+    delayRouted_ = delayRouted;
+    reverbRouted_ = reverbRouted;
+  }
   void clear();
   void process(float* inout);
 
  private:
   void processEnsemble(float* inout);
-  void processDelay(float* inout);
-  void processReverb(float* inout);
+  void processDelay(float* inout, float mix);
+  void processReverb(float* inout, float mix);
 
   FxSettings fx_;
+  float delayMod_ = 0.0f;
+  float reverbMod_ = 0.0f;
+  bool delayRouted_ = false;
+  bool reverbRouted_ = false;
   float sampleRate_ = kDefaultSampleRate;
 
   float ensemble_[kEnsembleCapacity];

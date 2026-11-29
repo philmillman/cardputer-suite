@@ -9,7 +9,7 @@
 namespace synth {
 namespace {
 
-constexpr uint8_t kBinaryVersion = 1;
+constexpr uint8_t kBinaryVersion = 2;
 
 void putFloat(uint8_t* p, float v) {
   uint32_t bits;
@@ -54,8 +54,8 @@ void Out::line(const char* fmt, ...) {
 
 void writeValue(Out& out, const char* key, Param p, float value) {
   const ParamInfo& info = paramInfo(p);
-  if (p == Param::Engine) {
-    out.line("%s = %s\n", key, engineKey(static_cast<Engine>(static_cast<int>(value))));
+  if (info.curve == ParamCurve::Choice) {
+    out.line("%s = %s\n", key, choiceKey(p, static_cast<int>(value)));
   } else if (info.curve == ParamCurve::Integer) {
     out.line("%s = %d\n", key, static_cast<int>(value));
   } else {
@@ -128,6 +128,15 @@ int encodeFx(const FxSettings& fx, uint8_t* out, int size) {
   return kFxBytes;
 }
 
+int encodeMod(const ModSettings& mod, uint8_t* out, int size) {
+  if (size < kModBytes) return 0;
+  out[0] = kModParams;
+  for (int i = 0; i < kModParams; ++i) {
+    putFloat(out + 1 + i * 4, getParam(mod, static_cast<Param>(kFirstModParam + i)));
+  }
+  return kModBytes;
+}
+
 int encodePreset(const Preset& preset, uint8_t* out, int size) {
   if (size < kPresetBytes) return 0;
   out[0] = kBinaryVersion;
@@ -135,6 +144,7 @@ int encodePreset(const Preset& preset, uint8_t* out, int size) {
   int n = 2;
   n += encodeFx(preset.fx, out + n, size - n);
   for (const Patch& patch : preset.patches) n += encodePatch(patch, out + n, size - n);
+  n += encodeMod(preset.mod, out + n, size - n);
   return n;
 }
 
@@ -164,6 +174,19 @@ int decodeFx(const uint8_t* data, int size, FxSettings& out) {
   return bytes;
 }
 
+int decodeMod(const uint8_t* data, int size, ModSettings& out) {
+  if (size < 1 || data[0] == 0) return 0;
+  const int count = data[0];
+  const int bytes = 1 + count * 4;
+  if (size < bytes) return 0;
+  ModSettings mod;
+  for (int i = 0; i < count && i < kModParams; ++i) {
+    setParam(mod, static_cast<Param>(kFirstModParam + i), getFloat(data + 1 + i * 4));
+  }
+  out = mod;
+  return bytes;
+}
+
 int decodePreset(const uint8_t* data, int size, Preset& out) {
   if (size < 2 || data[0] == 0 || data[0] > kBinaryVersion) return 0;
   Preset preset;
@@ -175,6 +198,12 @@ int decodePreset(const uint8_t* data, int size, Preset& out) {
   n += used;
   for (Patch& patch : preset.patches) {
     used = decodePatch(data + n, size - n, patch);
+    if (!used) return 0;
+    n += used;
+  }
+  // Version 1 had no modulation, so it keeps the default: nothing routed.
+  if (data[0] >= 2) {
+    used = decodeMod(data + n, size - n, preset.mod);
     if (!used) return 0;
     n += used;
   }
@@ -192,9 +221,17 @@ int writePresetText(const Preset& preset, const char* name, char* out, int size)
   if (name && name[0]) o.line("name = %s\n", name);
   o.line("per_string = %s\n", preset.perString ? "yes" : "no");
   o.line("\n# Effects, shared by every string\n");
-  for (int i = kPatchParams; i < kParamCount; ++i) {
+  for (int i = kPatchParams; i < kFirstModParam; ++i) {
     const Param p = static_cast<Param>(i);
     writeValue(o, paramInfo(p).key, p, getParam(preset.fx, p));
+  }
+  // Only a preset that routes something says how; the rest keep the default.
+  if (preset.mod.active()) {
+    o.line("\n# Modulation, shared by every string\n");
+    for (int i = kFirstModParam; i < kParamCount; ++i) {
+      const Param p = static_cast<Param>(i);
+      writeValue(o, paramInfo(p).key, p, getParam(preset.mod, p));
+    }
   }
   if (preset.perString) {
     for (int s = 0; s < kVoices; ++s) {
@@ -272,16 +309,18 @@ bool parsePresetText(const char* text, int length, Preset& out, char* name, int 
     if (id < 0) continue;
     const Param p = static_cast<Param>(id);
     float v = 0.0f;
-    if (p == Param::Engine) {
-      Engine e;
-      if (!parseEngine(value, e)) continue;
-      v = static_cast<float>(e);
+    if (paramInfo(p).curve == ParamCurve::Choice) {
+      const int choice = findChoice(p, value);
+      if (choice < 0) continue;
+      v = static_cast<float>(choice);
     } else if (!parseFloat(value, v)) {
       continue;
     }
     any = true;
     if (paramInfo(p).scope == ParamScope::Fx) {
       setParam(preset.fx, p, v);
+    } else if (paramInfo(p).scope == ParamScope::Mod) {
+      setParam(preset.mod, p, v);
     } else if (section >= 0) {
       setParam(preset.patches[section], p, v);
     } else {

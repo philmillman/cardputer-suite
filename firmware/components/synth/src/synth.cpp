@@ -16,6 +16,7 @@ inline float softClip(float x) {
 }  // namespace
 
 void Synth::prepare(float sampleRate) {
+  sampleRate_ = sampleRate;
   for (int i = 0; i < kVoices; ++i) {
     voices_[i].prepare(sampleRate, static_cast<uint32_t>(i + 1));
   }
@@ -26,6 +27,16 @@ void Synth::setPreset(const Preset& preset) {
   perString_ = preset.perString;
   for (int i = 0; i < kVoices; ++i) patches_[i] = preset.patches[i];
   effects_.set(preset.fx);
+  mod_ = preset.mod;
+}
+
+void Synth::useModFor(Voice& v, uint8_t channel) {
+  const int c = channel & 15;
+  if (parts_[c].used) {
+    v.useMod(&parts_[c].mod, sharedLfoValue_[1 + c]);
+  } else {
+    v.useMod(&mod_, sharedLfoValue_[0]);
+  }
 }
 
 void Synth::updatePreset(const Preset& preset) {
@@ -47,6 +58,7 @@ void Synth::noteOnString(int string, uint8_t channel, uint8_t note, uint8_t velo
   // Hammer-ons and slides on a Mono patch glide rather than re-attack.
   const bool legato =
       patch.engine == Engine::Mono && patch.glideSeconds > 0.0f && v.active() && v.gateOn();
+  useModFor(v, channel);
   v.trigger(patch, channel, note, velocity, channelBend_[channel & 15], legato, ++noteCounter_);
 }
 
@@ -102,6 +114,7 @@ void Synth::noteOnMonoPart(uint8_t channel, uint8_t note, uint8_t velocity,
   Voice& v = voices_[index];
   const bool legato = patch.glideSeconds > 0.0f && v.active() && v.gateOn() &&
                       v.channel() == channel;
+  useModFor(v, channel);
   v.trigger(patch, channel, note, velocity, channelBend_[channel & 15], legato, ++noteCounter_);
   // Anything else left on the channel, from before the part was Mono, stops.
   for (Voice& other : voices_) {
@@ -126,6 +139,7 @@ void Synth::noteOnPoly(uint8_t channel, uint8_t note, uint8_t velocity, int pref
     }
     if (index < 0) index = stealWithinChannel(channel, part.maxVoices);
     if (index < 0) index = pickPolyVoice(channel, note, preferredVoice);
+    useModFor(voices_[index], channel);
     voices_[index].trigger(part.patch, channel, note, velocity, channelBend_[channel & 15],
                            false, ++noteCounter_);
     return;
@@ -137,17 +151,27 @@ void Synth::noteOnPoly(uint8_t channel, uint8_t note, uint8_t velocity, int pref
     return;
   }
   Voice& v = voices_[pickPolyVoice(channel, note, preferredVoice)];
+  useModFor(v, channel);
   v.trigger(patch, channel, note, velocity, channelBend_[channel & 15], false, ++noteCounter_);
 }
 
 void Synth::setPart(uint8_t channel, const Patch& patch, int maxVoices) {
+  setPart(channel, patch, ModSettings(), maxVoices);
+}
+
+void Synth::setPart(uint8_t channel, const Patch& patch, const ModSettings& mod,
+                    int maxVoices) {
   Part& part = parts_[channel & 15];
   part.used = true;
   part.patch = patch;
+  part.mod = mod;
   part.maxVoices = static_cast<uint8_t>(maxVoices < 1 ? 1 : (maxVoices > kVoices ? kVoices
                                                                                   : maxVoices));
   for (Voice& v : voices_) {
-    if (v.active() && v.channel() == (channel & 15)) v.updatePatch(patch);
+    if (v.active() && v.channel() == (channel & 15)) {
+      useModFor(v, channel);
+      v.updatePatch(patch);
+    }
   }
 }
 
@@ -198,15 +222,60 @@ void Synth::allNotesOff() {
 void Synth::panic() {
   sustainMask_ = 0;
   for (float& b : channelBend_) b = 0.0f;
+  for (float& p : inputs_.pressure) p = 0.0f;
   for (Voice& v : voices_) v.silence();
   effects_.clear();
 }
 
+void Synth::runSharedLfos(int owner, const ModSettings& mod, bool shook) {
+  const float blockRate = sampleRate_ / static_cast<float>(kBlockSize);
+  ModSourceValues src;
+  for (int i = 0; i < kModLfos; ++i) {
+    const ModLfo& lfo = mod.lfo[i];
+    LfoState& state = sharedLfo_[owner][i];
+    if (shook && lfo.trigger == LfoTrigger::Shake) state.restart(rng_);
+    const float value = state.value(lfo.shape);
+    sharedLfoValue_[owner][i] = value;
+    src.v[static_cast<int>(ModSource::Lfo1) + i] = value;
+    float rate = lfo.rateHz;
+    if (i == 0 && sharedRateOctaves_[owner] != 0.0f) rate *= std::exp2(sharedRateOctaves_[owner]);
+    state.advance(rate / blockRate, rng_);
+  }
+  // What only the shared sources make of the shared targets: the LFOs' rates, and for the
+  // preset, the effects' mixes.
+  src.v[static_cast<int>(ModSource::TiltX)] = inputs_.tiltX;
+  src.v[static_cast<int>(ModSource::TiltY)] = inputs_.tiltY;
+  src.v[static_cast<int>(ModSource::Shake)] = inputs_.shake;
+  src.v[static_cast<int>(ModSource::ModWheel)] = inputs_.wheel;
+  ModSums sums;
+  sumRoutes(mod, src, sums);
+  sharedRateOctaves_[owner] = sums[ModTarget::Lfo1Rate] * kModRateOctaves;
+  if (owner == 0) {
+    fxDelayMod_ = sums[ModTarget::DelayMix];
+    fxReverbMod_ = sums[ModTarget::ReverbMix];
+  }
+}
+
 void Synth::renderBlock(float* out) {
+  inputs_.wheel = wheel_;
+  const bool shook = shakes_ != shakesSeen_;
+  shakesSeen_ = shakes_;
+  // Only sets of modulation that route something move their LFOs.
+  if (mod_.active()) {
+    runSharedLfos(0, mod_, shook);
+  } else {
+    fxDelayMod_ = fxReverbMod_ = 0.0f;
+  }
+  for (int c = 0; c < 16; ++c) {
+    if (parts_[c].used && parts_[c].mod.active()) runSharedLfos(1 + c, parts_[c].mod, shook);
+  }
+  effects_.setModMix(fxDelayMod_, fxReverbMod_, mod_.targets(ModTarget::DelayMix),
+                     mod_.targets(ModTarget::ReverbMix));
+
   for (int n = 0; n < kBlockSize; ++n) out[n] = 0.0f;
   for (Voice& v : voices_) {
-    v.setMod(mod_, brightness_);
-    v.render(out);
+    v.setMod(wheel_, brightness_);
+    v.render(out, inputs_);
   }
   effects_.process(out);
   for (int n = 0; n < kBlockSize; ++n) out[n] = softClip(out[n] * kMasterGain);

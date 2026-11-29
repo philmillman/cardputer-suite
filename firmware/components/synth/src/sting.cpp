@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "synth/dsp_tables.h"
+
 namespace synth {
 namespace {
-
-constexpr float kPi = 3.14159265f;
 
 // The voice at one moment. Between frames, everything glides in a straight line.
 struct Frame {

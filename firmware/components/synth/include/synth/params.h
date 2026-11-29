@@ -46,14 +46,35 @@ enum class Param : uint8_t {
   DelayFeedback,
   ReverbMix,
   ReverbDecay,
+  // Modulation, shared by every string.
+  Lfo1Shape,
+  Lfo1Trigger,
+  Lfo1Rate,
+  Lfo2Shape,
+  Lfo2Trigger,
+  Lfo2Rate,
+  Mod1Source,
+  Mod1Target,
+  Mod1Amount,
+  Mod2Source,
+  Mod2Target,
+  Mod2Amount,
+  Mod3Source,
+  Mod3Target,
+  Mod3Amount,
+  Mod4Source,
+  Mod4Target,
+  Mod4Amount,
   kCount,
 };
 
 constexpr int kParamCount = static_cast<int>(Param::kCount);
 constexpr int kPatchParams = static_cast<int>(Param::Ensemble);
-constexpr int kFxParams = kParamCount - kPatchParams;
+constexpr int kFirstModParam = static_cast<int>(Param::Lfo1Shape);
+constexpr int kFxParams = kFirstModParam - kPatchParams;
+constexpr int kModParams = kParamCount - kFirstModParam;
 
-enum class ParamScope : uint8_t { Patch, Fx };
+enum class ParamScope : uint8_t { Patch, Fx, Mod };
 
 // How an editor should lay the range along a slider. The value itself is always linear.
 enum class ParamCurve : uint8_t {
@@ -61,7 +82,7 @@ enum class ParamCurve : uint8_t {
   Log,      // min > 0; equal ratios take equal travel
   Squared,  // fine near min, for ranges that start at 0
   Integer,
-  Choice,  // Engine: 0 Pad, 1 FM, 2 Mono
+  Choice,  // one of choiceCount() named values, 0..count-1
 };
 
 // Which engines use a Patch setting.
@@ -97,6 +118,16 @@ float getParam(const Patch& patch, Param p);
 void setParam(Patch& patch, Param p, float value);
 float getParam(const FxSettings& fx, Param p);
 void setParam(FxSettings& fx, Param p, float value);
+float getParam(const ModSettings& mod, Param p);
+void setParam(ModSettings& mod, Param p, float value);
+
+// A Choice setting's values: a key for files ("tilt_x") and a label for screens
+// ("Tilt X"). Count 0 for any other setting.
+int choiceCount(Param p);
+const char* choiceKey(Param p, int value);
+const char* choiceLabel(Param p, int value);
+// -1 when `text` isn't one of the keys.
+int findChoice(Param p, const char* text);
 
 // Every setting into its range, in place.
 void clampPreset(Preset& preset);
@@ -104,6 +135,7 @@ void clampPreset(Preset& preset);
 // Every setting equal (padding and the name aside).
 bool samePatch(const Patch& a, const Patch& b);
 bool sameFx(const FxSettings& a, const FxSettings& b);
+bool sameMod(const ModSettings& a, const ModSettings& b);
 
 // "pad", "fm", "mono".
 const char* engineKey(Engine e);
