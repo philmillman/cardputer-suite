@@ -1020,6 +1020,8 @@ void MixerScreen::build(ui::ListRow* rows) {
   pct(kDecay, "Reverb decay", m.reverbDecay);
   pct(kDamping, "Damping", m.reverbDamp);
   pct(kReverbReturn, "Reverb level", m.reverbReturn);
+  pct(kDrive, "Drive", m.drive);
+  pct(kGrit, "Grit", m.grit);
 }
 
 bool MixerScreen::onKey(const ui::KeyAction& key, ui::App& app) {
@@ -1067,6 +1069,8 @@ bool MixerScreen::onKey(const ui::KeyAction& key, ui::App& app) {
         case kDecay: bump(m.reverbDecay); break;
         case kDamping: bump(m.reverbDamp); break;
         case kReverbReturn: bump(m.reverbReturn); break;
+        case kDrive: bump(m.drive); break;
+        case kGrit: bump(m.grit); break;
         default: break;
       }
       return true;

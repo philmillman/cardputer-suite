@@ -46,6 +46,8 @@ enum class Param : uint8_t {
   DelayFeedback,
   ReverbMix,
   ReverbDecay,
+  Drive,
+  Grit,
   // Modulation, shared by every string.
   Lfo1Shape,
   Lfo1Trigger,

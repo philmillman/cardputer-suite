@@ -153,6 +153,14 @@ The first five show 0 for the preset as designed. Glide and the effects start at
 preset's own values. Filter, detune, FM, glide and the effects change notes that are
 already sounding. Attack and release take effect from the next note.
 
+**Drive and grit.** Two more effects come before the ensemble, delay and reverb
+(`synth/drive.h`), set in the web preset editor (`drive`, `grit`). **Drive** pushes the
+synth up to 24dB into a soft clipper and brings the level back down. **Grit** then holds
+each sample for up to 24 (down to about 1.3kHz) and cuts it from 16 bits to 4. Both at 0
+leave the sound exactly as it was. On the board, a Mod page route to Drive moves it, from
+tilt, say. They cost no buffers; together they add about 6% to a preset's CPU on the
+desktop.
+
 **Saving.** On Sound, **Save as new** asks for a name and takes the first free user slot.
 On a user preset, **Save** overwrites it and **Delete** removes it, and the sound carries on
 as an edit of its factory preset (one imported from a file goes back to the first factory
@@ -205,11 +213,11 @@ target, once a block (2ms):
 | Tilt X, tilt Y: -1 to 1 over 40 degrees, from the IMU | Level ×0 to ×2, ramped across the block |
 | Shake: jumps to 1 and dies away over about 0.3s | FM index ×¼ to ×4, detune ±50 cents, sub octave ±1 |
 | Velocity, key (two octaves either side of middle C), mod wheel, channel pressure | Vibrato depth ±100 cents, LFO 1's rate ×⅛ to ×8 |
-| | Delay mix and reverb mix ±1 |
+| | Delay mix, reverb mix and drive ±1 |
 
 An LFO's **restart** is Free (every note shares it, so they move together), Note (each
-note starts its own) or Shake (shared, and a shake starts it again). The delay and reverb
-mix targets, and LFO 1's rate on a shared LFO, only follow the shared sources: free and
+note starts its own) or Shake (shared, and a shake starts it again). The delay mix, reverb
+mix and drive targets, and LFO 1's rate on a shared LFO, only follow the shared sources: free and
 shake LFOs, tilt, shake and the mod wheel. A preset that routes nothing sounds exactly as
 it did before modulation.
 
@@ -226,7 +234,7 @@ lfo1.trigger = free       # free note shake
 lfo1.rate = 4
 mod1.source = tilt_x      # off lfo1 lfo2 tilt_x tilt_y shake velocity key mod_wheel pressure
 mod1.target = cutoff      # pitch cutoff resonance level fm_index detune sub_level vibrato
-mod1.amount = -0.5        #   lfo1_rate delay_mix reverb_mix
+mod1.amount = -0.5        #   lfo1_rate delay_mix reverb_mix drive
 ```
 
 **Program change** 0 to 15 picks F01 to F16, and 16 to 31 picks U01 to U16. An empty user

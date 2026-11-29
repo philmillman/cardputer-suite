@@ -18,7 +18,8 @@ built on the same drivers and the same UI, and flashed from a browser at
 A synth, sequencer and LFO firmware, with three modes used one at a time:
 
 - **Guitar Synth:** a six-voice synth played from a Fishman TriplePlay, one voice per
-  string. It has factory and user presets, macro knobs and effects, two LFOs and four
+  string. It has factory and user presets, macro knobs and effects (drive and grit among
+  them), two LFOs and four
   modulation routes per preset (tilt the board or shake it to play them), MIDI learn, and
   program change. A [preset editor](https://cardputer.philmill.dev/presets/) on the website changes
   every setting and plays it in the browser; presets reach the board on the SD card.
@@ -81,7 +82,8 @@ colours of Sistra's records.
 - **Each sound** has trimming down to 5ms, cropping to a new file, loops, an envelope, a
   filter, choke groups, and sends to a delay and a reverb.
 - **Modulation:** an LFO per sound on pitch, cutoff, level or start, a filter envelope,
-  velocity to cutoff, and the board's tilt; a shake can stutter a track.
+  velocity to cutoff, and the board's tilt; a shake can stutter a track. Drive and grit on
+  the whole mix.
 - **Recording** from the mic or from Sistra's own output, for resampling.
 - **USB MIDI:** it follows MIDI clock, and notes play its tracks.
 

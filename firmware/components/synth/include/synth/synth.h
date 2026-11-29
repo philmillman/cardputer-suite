@@ -104,6 +104,7 @@ class Synth {
   float sharedRateOctaves_[kModOwners] = {};
   float fxDelayMod_ = 0.0f;
   float fxReverbMod_ = 0.0f;
+  float fxDriveMod_ = 0.0f;
 };
 
 }  // namespace synth

@@ -12,7 +12,8 @@ using seq::Reader;
 using seq::Writer;
 
 constexpr uint8_t kMagic[4] = {'S', 'I', 'S', 'T'};
-// Version 2 added each sound's modulation, the shake's track, and two lockable settings.
+// Version 2 added each sound's modulation, the shake's track, the mix's drive and grit, and
+// two lockable settings.
 constexpr uint8_t kFormat = 2;
 
 }  // namespace
@@ -159,7 +160,7 @@ void writeAll(const Project& p, Writer& w) {
   const Mix& m = p.mix;
   for (uint8_t v : {m.delaySync, m.delayFeedback, m.delayTone, m.delayReturn, m.reverbSize,
                     m.reverbDecay, m.reverbDamp, m.reverbReturn, m.master, m.shakeTrack,
-                    m.shakeRepeats}) {
+                    m.shakeRepeats, m.drive, m.grit}) {
     w.u8(v);
   }
   w.u8(p.chainLength);
@@ -240,9 +241,13 @@ bool readAll(Project& p, Reader& r) {
     m.shakeTrack = r.below(kTracks + 1);
     m.shakeRepeats = r.u8();
     if (m.shakeRepeats < 1 || m.shakeRepeats > kMaxShakeRepeats) return false;
+    m.drive = r.below(128);
+    m.grit = r.below(128);
   } else {
     m.shakeTrack = Mix{}.shakeTrack;
     m.shakeRepeats = Mix{}.shakeRepeats;
+    m.drive = Mix{}.drive;
+    m.grit = Mix{}.grit;
   }
   p.chainLength = r.u8();
   if (p.chainLength > kChainLength) return false;

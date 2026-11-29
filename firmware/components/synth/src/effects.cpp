@@ -44,6 +44,7 @@ void Effects::clear() {
   std::memset(allpass_, 0, sizeof(allpass_));
   std::memset(combDamp_, 0, sizeof(combDamp_));
   delayDamp_ = 0.0f;
+  drive_.clear();
 }
 
 void Effects::set(const FxSettings& fx) {
@@ -136,6 +137,9 @@ void Effects::processReverb(float* io, float mix) {
 void Effects::process(float* io) {
   if (fx_.ensembleMix > 0.0f) processEnsemble(io);
   const auto unit = [](float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
+  // Drive first, so the ensemble, echoes and room are of the driven sound.
+  const float drive = unit(fx_.drive + driveMod_);
+  if (drive > 0.0f || fx_.grit > 0.0f) drive_.process(io, kBlockSize, drive, fx_.grit);
   const float delayMix = unit(fx_.delayMix + delayMod_);
   const float reverbMix = unit(fx_.reverbMix + reverbMod_);
   if (delayMix > 0.0f || delayRouted_) processDelay(io, delayMix);

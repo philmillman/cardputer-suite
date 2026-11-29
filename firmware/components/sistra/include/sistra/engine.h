@@ -4,6 +4,7 @@
 #include "sistra/audio.h"
 #include "sistra/effects.h"
 #include "sistra/voice.h"
+#include "synth/drive.h"
 
 namespace sistra {
 
@@ -17,6 +18,8 @@ struct FxParams {
   float reverbDamp = 0.4f;
   float reverbReturn = 0.7f;
   float master = 0.8f;
+  float drive = 0.0f;  // 0..1, saturation on the whole mix (synth/drive.h)
+  float grit = 0.0f;   // 0..1, fewer samples and fewer bits after it
 };
 
 // The voices, the two send effects and the mix, run by the audio task one block at a time.
@@ -97,6 +100,7 @@ class Engine {
   FxParams fx_;
   Delay delay_;
   Reverb reverb_;
+  synth::Drive drive_;
   float peak_ = 0.0f;
 };
 

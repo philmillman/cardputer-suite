@@ -604,3 +604,13 @@ TEST(sistra_steps_lock_modulation_depth) {
   rig->keys("l l l l l l l l =");
   CHECK_EQ(rig->fake->project().locks.get(0, 0, 1, sistra::Param::LfoDepth), 101);
 }
+
+TEST(sistra_mixer_sets_drive_and_grit) {
+  auto rig = demoRig();
+  std::string downs;
+  for (int i = 0; i < 10; ++i) downs += "down ";
+  rig->keys(("fn+6 " + downs + "= =").c_str());  // Drive, two steps of 4
+  CHECK_EQ(rig->fake->project().mix.drive, 8);
+  rig->keys("down binc");  // Grit, a big step
+  CHECK_EQ(rig->fake->project().mix.grit, 16);
+}

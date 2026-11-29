@@ -347,6 +347,8 @@ void Player::applyMix() {
   fx.reverbReturn = static_cast<float>(m.reverbReturn) / 127.0f;
   const float master = static_cast<float>(m.master) / 127.0f;
   fx.master = master * master;
+  fx.drive = static_cast<float>(m.drive) / 127.0f;
+  fx.grit = static_cast<float>(m.grit) / 127.0f;
   engine_.setFx(fx);
 }
 

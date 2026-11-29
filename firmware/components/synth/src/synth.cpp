@@ -253,6 +253,7 @@ void Synth::runSharedLfos(int owner, const ModSettings& mod, bool shook) {
   if (owner == 0) {
     fxDelayMod_ = sums[ModTarget::DelayMix];
     fxReverbMod_ = sums[ModTarget::ReverbMix];
+    fxDriveMod_ = sums[ModTarget::Drive];
   }
 }
 
@@ -264,13 +265,14 @@ void Synth::renderBlock(float* out) {
   if (mod_.active()) {
     runSharedLfos(0, mod_, shook);
   } else {
-    fxDelayMod_ = fxReverbMod_ = 0.0f;
+    fxDelayMod_ = fxReverbMod_ = fxDriveMod_ = 0.0f;
   }
   for (int c = 0; c < 16; ++c) {
     if (parts_[c].used && parts_[c].mod.active()) runSharedLfos(1 + c, parts_[c].mod, shook);
   }
   effects_.setModMix(fxDelayMod_, fxReverbMod_, mod_.targets(ModTarget::DelayMix),
                      mod_.targets(ModTarget::ReverbMix));
+  effects_.setModDrive(fxDriveMod_);
 
   for (int n = 0; n < kBlockSize; ++n) out[n] = 0.0f;
   for (Voice& v : voices_) {

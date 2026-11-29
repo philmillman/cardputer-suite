@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "synth/drive.h"
 #include "synth/patch.h"
 
 namespace synth {
@@ -27,6 +28,7 @@ class Effects {
     delayRouted_ = delayRouted;
     reverbRouted_ = reverbRouted;
   }
+  void setModDrive(float drive) { driveMod_ = drive; }
   void clear();
   void process(float* inout);
 
@@ -37,6 +39,8 @@ class Effects {
 
   FxSettings fx_;
   float delayMod_ = 0.0f;
+  float driveMod_ = 0.0f;
+  Drive drive_;
   float reverbMod_ = 0.0f;
   bool delayRouted_ = false;
   bool reverbRouted_ = false;

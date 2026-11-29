@@ -7,6 +7,7 @@
 #include "synth/macros.h"
 #include "synth/patch.h"
 #include "synth/synth.h"
+#include "preset_v1.h"
 #include "test.h"
 #include "ui/app.h"
 #include "ui/guitar_screens.h"
@@ -592,8 +593,7 @@ TEST(guitar_user_presets_v2_read_without_modulation) {
   synth::Preset odd = synth::factoryPreset(6);
   odd.patches[0].fmRatio = 7.25f;
   uint8_t preset[synth::kPresetBytes];
-  synth::encodePreset(odd, preset, sizeof(preset));
-  preset[0] = 1;  // the version before modulation, which stops after the patches
+  encodeV1(odd, preset);  // the version before modulation, drive and grit
   uint8_t* record = blob + 2 + 3 * kRecord;
   record[0] = 1;
   std::memcpy(record + 1, "Bells", 5);

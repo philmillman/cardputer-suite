@@ -32,10 +32,15 @@ Preset withModulation(Preset p) {
   return p;
 }
 
-double benchPreset(int index, bool modulated = false) {
+double benchPreset(int index, bool modulated = false, bool driven = false) {
   auto s = std::make_unique<Synth>();
   s->prepare(kDefaultSampleRate);
-  s->setPreset(modulated ? withModulation(factoryPreset(index)) : factoryPreset(index));
+  Preset preset = modulated ? withModulation(factoryPreset(index)) : factoryPreset(index);
+  if (driven) {
+    preset.fx.drive = 0.6f;
+    preset.fx.grit = 0.3f;
+  }
+  s->setPreset(preset);
   s->setMotion(0.3f, -0.4f, 0.0f, 0);
   for (uint8_t i = 0; i < kVoices; ++i) {
     s->noteOnString(i, i, static_cast<uint8_t>(40 + i * 5), 100);
@@ -121,6 +126,10 @@ int main() {
     std::printf("  %-16s %6.2f%%   %.2fx first preset   %6.2f%% modulated (+%.0f%%)\n",
                 factoryPreset(i).name, pct, pct / base, modded, 100.0 * (modded / pct - 1.0));
   }
+  const double glass = benchPreset(3);
+  const double glassDriven = benchPreset(3, false, true);
+  std::printf("\n%s with drive and grit: %6.2f%% (+%.0f%%)\n", factoryPreset(3).name, glassDriven,
+              100.0 * (glassDriven / glass - 1.0));
   const double sistraPlain = benchSistra(false);
   const double sistraFiltered = benchSistra(true);
   std::printf("\nSistra Cardputer, all %d voices with both sends:\n", sistra::Engine::kVoices);

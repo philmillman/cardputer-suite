@@ -42,6 +42,7 @@ enum class ModTarget : uint8_t {
   Lfo1Rate,      // ×1/8..8
   DelayMix,      // ±1, from the shared sources only: free LFOs, tilt, shake, mod wheel
   ReverbMix,     // ±1, likewise
+  Drive,         // ±1, likewise
   kCount,
 };
 

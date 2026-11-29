@@ -544,6 +544,8 @@ TEST(sistra_project_file_keeps_modulation) {
   s.tiltYDepth = -100;
   p->mix.shakeTrack = 16;
   p->mix.shakeRepeats = 8;
+  p->mix.drive = 100;
+  p->mix.grit = 27;
   p->locks.set(1, 9, 3, Param::FenvAmount, 0);
   const int size = encodeProject(*p, nullptr, 0);
   std::vector<uint8_t> bytes(static_cast<size_t>(size));
@@ -565,29 +567,32 @@ TEST(sistra_project_file_keeps_modulation) {
   CHECK_EQ(t.tiltYDepth, -100);
   CHECK_EQ(q->mix.shakeTrack, 16);
   CHECK_EQ(q->mix.shakeRepeats, 8);
+  CHECK_EQ(q->mix.drive, 100);
+  CHECK_EQ(q->mix.grit, 27);
   CHECK_EQ(q->locks.get(1, 9, 3, Param::FenvAmount), 0);
 }
 
 TEST(sistra_project_file_reads_version_1) {
-  // A version 2 file of a project with no name, chain or samples, made version 1: no
-  // shake bytes after the mix, and each sound without its last 12 bytes.
+  // A version 2 file of a project with no name, chain or samples, made version 1: no shake,
+  // drive or grit bytes after the mix, and each sound without its last 12 bytes.
   auto p = std::make_unique<Project>();
   p->tracks[4].sound.pitch = 7;
   p->tracks[4].sound.lfoTarget = ModTarget::Pitch;  // dropped below
   p->tracks[4].sound.lfoDepth = 50;
   p->mix.master = 77;
+  p->mix.drive = 50;  // dropped below
   p->locks.set(0, 4, 2, Param::Cutoff, 30);
   const int size = encodeProject(*p, nullptr, 0);
   std::vector<uint8_t> bytes(static_cast<size_t>(size));
   encodeProject(*p, bytes.data(), size);
   constexpr int kMixAt = 13;
-  constexpr int kTracksAt = kMixAt + 11 + 1 + 1 + kPatterns * kTracks;
+  constexpr int kTracksAt = kMixAt + 13 + 1 + 1 + kPatterns * kTracks;
   constexpr int kTrackBytes = 24 + 12 + 4;
   for (int t = kTracks - 1; t >= 0; --t) {
     const auto at = bytes.begin() + kTracksAt + t * kTrackBytes + 24;
     bytes.erase(at, at + 12);
   }
-  bytes.erase(bytes.begin() + kMixAt + 9, bytes.begin() + kMixAt + 11);
+  bytes.erase(bytes.begin() + kMixAt + 9, bytes.begin() + kMixAt + 13);
   bytes[4] = 1;
   auto q = std::make_unique<Project>();
   q->tracks[4].sound.tiltXDepth = 99;  // nothing left behind
@@ -598,5 +603,6 @@ TEST(sistra_project_file_reads_version_1) {
   CHECK_EQ(q->tracks[4].sound.tiltXDepth, 0);
   CHECK_EQ(q->mix.master, 77);
   CHECK_EQ(q->mix.shakeTrack, 0);
+  CHECK_EQ(q->mix.drive, 0);
   CHECK_EQ(q->locks.get(0, 4, 2, Param::Cutoff), 30);
 }

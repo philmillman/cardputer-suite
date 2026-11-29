@@ -711,3 +711,61 @@ TEST(mod_free_lfos_keep_every_note_together) {
     CHECK(peak(out, 1600) > 0.05f);
   }
 }
+
+// ---- Drive and grit
+
+TEST(drive_shape_is_a_soft_clip) {
+  CHECK(Drive::shape(0.0f) == 0.0f);
+  CHECK(Drive::shape(2.95f) == 1.0f);
+  CHECK(Drive::shape(-5.0f) == -1.0f);
+  CHECK(std::fabs(Drive::shape(0.1f) - 0.1f) < 0.001f);  // all but linear when quiet
+  for (float x = -3.0f; x < 3.0f; x += 0.001f) {
+    CHECK(Drive::shape(x + 0.01f) >= Drive::shape(x));  // never folds back
+  }
+}
+
+TEST(drive_saturates_and_grit_steps) {
+  Preset p = testPreset(Engine::Pad);
+  for (Patch& patch : p.patches) patch.cutoffHz = 14000.0f;
+  auto clean = makeSynth(p);
+  p.fx.drive = 1.0f;
+  auto driven = makeSynth(p);
+  clean->noteOnPoly(0, 45, 127);
+  driven->noteOnPoly(0, 45, 127);
+  const auto a = renderSeconds(*clean, 0.3f);
+  const auto b = renderSeconds(*driven, 0.3f);
+  CHECK(allFinite(b));
+  CHECK(peak(b, 3200) <= 1.0f);
+  // Squashed: closer to its peak most of the time than the clean saw is.
+  auto meanAbs = [](const std::vector<float>& v) {
+    double s = 0.0;
+    for (size_t i = 3200; i < v.size(); ++i) s += std::fabs(static_cast<double>(v[i]));
+    return static_cast<float>(s / static_cast<double>(v.size() - 3200));
+  };
+  CHECK(meanAbs(b) / peak(b, 3200) > meanAbs(a) / peak(a, 3200) * 1.2f);
+
+  p.fx.drive = 0.0f;
+  p.fx.grit = 1.0f;
+  auto gritty = makeSynth(p);
+  gritty->noteOnPoly(0, 45, 127);
+  const auto c = renderSeconds(*gritty, 0.3f);
+  // Held for 24 samples at a time: long runs of the same value.
+  int same = 0;
+  for (size_t i = 3201; i < c.size(); ++i) same += c[i] == c[i - 1] ? 1 : 0;
+  CHECK(same > static_cast<int>(c.size() - 3200) * 9 / 10);
+}
+
+TEST(drive_follows_tilt) {
+  Preset p = testPreset(Engine::Pad);
+  p.mod.route[0] = {ModSource::TiltX, ModTarget::Drive, 1.0f};
+  auto level = makeSynth(p);
+  auto tilted = makeSynth(p);
+  tilted->setMotion(1.0f, 0.0f, 0.0f, 0);
+  level->noteOnPoly(0, 45, 127);
+  tilted->noteOnPoly(0, 45, 127);
+  const auto a = renderSeconds(*level, 0.2f);
+  const auto b = renderSeconds(*tilted, 0.2f);
+  bool same = true;
+  for (size_t i = 0; i < a.size(); ++i) same = same && a[i] == b[i];
+  CHECK(!same);
+}

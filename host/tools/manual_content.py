@@ -213,6 +213,10 @@ def bay_mud():
     ], [70, W - 70 - 62, 62])
     s += [P("The first five read 0 for the preset as designed. Filter, detune, FM, glide and the "
             "effects change notes already sounding; attack and release apply from the next note.")]
+    s += [P("<b>Drive and grit.</b> Two more effects come first: <b>Drive</b> saturates the sound, "
+            "and <b>Grit</b> crushes it to fewer samples and fewer bits. Set them in the web "
+            "preset editor; on the board, a route on the Mod page can move Drive, from tilt or "
+            "an LFO.")]
     s += screens([("synth_sound", "Sound: macros and effects"),
                   ("synth_save_as", "Save as new asks for a name")])
     s += h2("Saving")
@@ -889,7 +893,8 @@ def sistra():
          "filter, sends, choke group"],
         ["<m>Samples</m>", "<m>/samples</m> on the SD card: load, listen, put on a track"],
         ["<m>Record</m>", "The built-in mic, or Sistra's own output, to a new sample"],
-        ["<m>Mixer</m>", "Levels, mutes and solos, the delay, the reverb and the master"],
+        ["<m>Mixer</m>", "Levels, mutes and solos, the delay, the reverb, the master, and drive "
+         "and grit on the whole mix"],
         ["<m>Project</m>", "Tempo, swing, clock, MIDI, the chain, and saving and opening"],
         ["<m>System</m>", "Volume, brightness, the SD card, the sample pool, battery, the flasher"],
     ], [62, W - 62])

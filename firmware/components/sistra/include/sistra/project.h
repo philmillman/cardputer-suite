@@ -186,6 +186,9 @@ struct Mix {
   // 1/16 apart: a stutter.
   uint8_t shakeTrack = 0;
   uint8_t shakeRepeats = 4;
+  // Saturation and grit on the whole mix, 0..127.
+  uint8_t drive = 0;
+  uint8_t grit = 0;
 };
 
 struct Project {

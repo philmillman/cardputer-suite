@@ -29,6 +29,7 @@ void Engine::prepare() {
   }
   delay_.clear();
   reverb_.clear();
+  drive_.clear();
   setFx(fx_);
 }
 
@@ -207,9 +208,14 @@ void Engine::render(float* out) {
   // Echoes go into the reverb too, so they sit in the same room.
   for (int n = 0; n < kBlockFrames; ++n) reverbSend[n] += delayOut[n] * fx_.delayReturn * 0.3f;
   reverb_.process(reverbSend, reverbOut);
+  float mix[kBlockFrames];
   for (int n = 0; n < kBlockFrames; ++n) {
-    float y = (dry[n] + delayOut[n] * fx_.delayReturn + reverbOut[n] * fx_.reverbReturn) *
-              fx_.master;
+    mix[n] = dry[n] + delayOut[n] * fx_.delayReturn + reverbOut[n] * fx_.reverbReturn;
+  }
+  // The whole mix, echoes and room too, so a crushed reverb tail stays crushed.
+  if (fx_.drive > 0.0f || fx_.grit > 0.0f) drive_.process(mix, kBlockFrames, fx_.drive, fx_.grit);
+  for (int n = 0; n < kBlockFrames; ++n) {
+    float y = mix[n] * fx_.master;
     y = softClip(y);
     const float a = y < 0.0f ? -y : y;
     if (a > peak_) peak_ = a;

@@ -6,7 +6,7 @@ idf_component_register(
        "src/splash.cpp" "src/studio.cpp" "src/system_page.cpp" "src/theme.cpp" "src/voice.cpp"
        "src/wav.cpp"
   INCLUDE_DIRS "include"
-  REQUIRES midi seq ui
+  REQUIRES midi synth seq ui
   LDFRAGMENTS "linker.lf")
 # The S3's FPU is single precision, so a stray double in the audio path is very slow.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wdouble-promotion -Werror=double-promotion -O2)

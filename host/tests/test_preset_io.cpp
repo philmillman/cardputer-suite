@@ -4,6 +4,7 @@
 
 #include "synth/params.h"
 #include "synth/preset_io.h"
+#include "preset_v1.h"
 #include "test.h"
 
 using namespace synth;
@@ -155,18 +156,22 @@ TEST(presets_without_modulation_leave_it_out_of_text) {
 }
 
 TEST(version_1_binary_presets_read_with_no_modulation) {
-  // Version 1 stopped after the patches.
-  const Preset preset = modulated(2);
+  // Version 1 had six effect settings and stopped after the patches.
+  Preset preset = modulated(2);
+  preset.fx.reverbDecay = 0.5f;
+  preset.fx.drive = 0.7f;  // not in version 1
   uint8_t bytes[kPresetBytes];
-  encodePreset(preset, bytes, sizeof(bytes));
-  bytes[0] = 1;
+  encodeV1(preset, bytes);
   Preset back;
   CHECK_EQ(decodePreset(bytes, kPresetBytesV1, back), kPresetBytesV1);
   CHECK(!back.mod.active());
   CHECK(sameMod(back.mod, ModSettings{}));
   CHECK(back.patches[0].cutoffHz == preset.patches[0].cutoffHz);
+  CHECK(back.fx.reverbDecay == 0.5f);
+  CHECK(back.fx.drive == 0.0f);
+  CHECK(back.fx.grit == 0.0f);
   // Version 2 needs its modulation block.
-  bytes[0] = 2;
+  encodePreset(preset, bytes, sizeof(bytes));
   CHECK_EQ(decodePreset(bytes, kPresetBytesV1, back), 0);
 }
 

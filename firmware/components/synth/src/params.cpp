@@ -47,6 +47,8 @@ const ParamInfo kParams[kParamCount] = {
     {"delay.feedback", "Feedback", "Effects", "", 0.0f, 0.95f, S::Fx, C::Linear, kEngineAll},
     {"reverb.mix", "Reverb mix", "Effects", "", 0.0f, 1.0f, S::Fx, C::Linear, kEngineAll},
     {"reverb.decay", "Reverb decay", "Effects", "", 0.0f, 0.98f, S::Fx, C::Linear, kEngineAll},
+    {"drive", "Drive", "Effects", "", 0.0f, 1.0f, S::Fx, C::Linear, kEngineAll},
+    {"grit", "Grit", "Effects", "", 0.0f, 1.0f, S::Fx, C::Squared, kEngineAll},
     {"lfo1.shape", "Shape", "LFO 1", "", 0.0f, 5.0f, S::Mod, C::Choice, kEngineAll},
     {"lfo1.trigger", "Restart", "LFO 1", "", 0.0f, 2.0f, S::Mod, C::Choice, kEngineAll},
     {"lfo1.rate", "Rate", "LFO 1", "Hz", 0.02f, 20.0f, S::Mod, C::Log, kEngineAll},
@@ -54,23 +56,23 @@ const ParamInfo kParams[kParamCount] = {
     {"lfo2.trigger", "Restart", "LFO 2", "", 0.0f, 2.0f, S::Mod, C::Choice, kEngineAll},
     {"lfo2.rate", "Rate", "LFO 2", "Hz", 0.02f, 20.0f, S::Mod, C::Log, kEngineAll},
     {"mod1.source", "1 from", "Routing", "", 0.0f, 9.0f, S::Mod, C::Choice, kEngineAll},
-    {"mod1.target", "1 to", "Routing", "", 0.0f, 10.0f, S::Mod, C::Choice, kEngineAll},
+    {"mod1.target", "1 to", "Routing", "", 0.0f, 11.0f, S::Mod, C::Choice, kEngineAll},
     {"mod1.amount", "1 amount", "Routing", "", -1.0f, 1.0f, S::Mod, C::Linear, kEngineAll},
     {"mod2.source", "2 from", "Routing", "", 0.0f, 9.0f, S::Mod, C::Choice, kEngineAll},
-    {"mod2.target", "2 to", "Routing", "", 0.0f, 10.0f, S::Mod, C::Choice, kEngineAll},
+    {"mod2.target", "2 to", "Routing", "", 0.0f, 11.0f, S::Mod, C::Choice, kEngineAll},
     {"mod2.amount", "2 amount", "Routing", "", -1.0f, 1.0f, S::Mod, C::Linear, kEngineAll},
     {"mod3.source", "3 from", "Routing", "", 0.0f, 9.0f, S::Mod, C::Choice, kEngineAll},
-    {"mod3.target", "3 to", "Routing", "", 0.0f, 10.0f, S::Mod, C::Choice, kEngineAll},
+    {"mod3.target", "3 to", "Routing", "", 0.0f, 11.0f, S::Mod, C::Choice, kEngineAll},
     {"mod3.amount", "3 amount", "Routing", "", -1.0f, 1.0f, S::Mod, C::Linear, kEngineAll},
     {"mod4.source", "4 from", "Routing", "", 0.0f, 9.0f, S::Mod, C::Choice, kEngineAll},
-    {"mod4.target", "4 to", "Routing", "", 0.0f, 10.0f, S::Mod, C::Choice, kEngineAll},
+    {"mod4.target", "4 to", "Routing", "", 0.0f, 11.0f, S::Mod, C::Choice, kEngineAll},
     {"mod4.amount", "4 amount", "Routing", "", -1.0f, 1.0f, S::Mod, C::Linear, kEngineAll},
 };
 
 static_assert(static_cast<int>(LfoShape::kCount) == 6, "lfoN.shape's range");
 static_assert(static_cast<int>(LfoTrigger::kCount) == 3, "lfoN.trigger's range");
 static_assert(static_cast<int>(ModSource::kCount) == 10, "modN.source's range");
-static_assert(static_cast<int>(ModTarget::kCount) == 11, "modN.target's range");
+static_assert(static_cast<int>(ModTarget::kCount) == 12, "modN.target's range");
 
 struct Choice {
   const char* key;
@@ -91,7 +93,7 @@ const Choice kTargetChoices[] = {
     {"pitch", "Pitch"},          {"cutoff", "Cutoff"},       {"resonance", "Resonance"},
     {"level", "Level"},          {"fm_index", "FM index"},   {"detune", "Detune"},
     {"sub_level", "Sub octave"}, {"vibrato", "Vibrato"},     {"lfo1_rate", "LFO 1 rate"},
-    {"delay_mix", "Delay mix"},  {"reverb_mix", "Reverb mix"},
+    {"delay_mix", "Delay mix"},  {"reverb_mix", "Reverb mix"}, {"drive", "Drive"},
 };
 
 // The choices for `p`, and how many, or null.
@@ -118,7 +120,7 @@ const Choice* choicesFor(Param p, int& count) {
       return kSourceChoices;
     }
     if (field == 1) {
-      count = 11;
+      count = 12;
       return kTargetChoices;
     }
   }
@@ -164,6 +166,8 @@ float* fxField(FxSettings& fx, Param p) {
     case Param::DelayFeedback: return &fx.delayFeedback;
     case Param::ReverbMix: return &fx.reverbMix;
     case Param::ReverbDecay: return &fx.reverbDecay;
+    case Param::Drive: return &fx.drive;
+    case Param::Grit: return &fx.grit;
     default: return nullptr;
   }
 }

@@ -17,8 +17,9 @@ constexpr int kFxBytes = 1 + kFxParams * 4;
 constexpr int kModBytes = 1 + kModParams * 4;
 // version, perString, the effects, all six patches, then the modulation (version 2 on).
 constexpr int kPresetBytes = 2 + kFxBytes + kVoices * kPatchBytes + kModBytes;
-// What a preset took before it had modulation, as older saved user presets hold it.
-constexpr int kPresetBytesV1 = 2 + kFxBytes + kVoices * kPatchBytes;
+// What a preset took before it had modulation, as older saved user presets hold it: six
+// effect settings then, before drive and grit.
+constexpr int kPresetBytesV1 = 2 + (1 + 6 * 4) + kVoices * kPatchBytes;
 
 // Each returns the bytes written, or 0 if `size` is too small.
 int encodePatch(const Patch& patch, uint8_t* out, int size);

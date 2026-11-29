@@ -1016,3 +1016,42 @@ TEST(sistra_mod_shared_lfo_moves_every_hit_together) {
   r.engine->setTrackLfo(0, LfoShape::Ramp, LfoTrigger::Free, 0.0f);
   CHECK(r.engine->activeVoices() == 2);
 }
+
+TEST(sistra_drive_and_grit_on_the_mix) {
+  Clip clip = sineClip(32000, 220.0f);
+  VoiceParams p;
+  p.sample = clip.ref();
+  p.gain = 0.9f;
+  ModRig clean;
+  clean.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> a = clean.render(40);
+  ModRig driven;
+  FxParams fx;
+  fx.delayReturn = 0.0f;
+  fx.reverbReturn = 0.0f;
+  fx.master = 1.0f;
+  fx.drive = 1.0f;
+  driven.engine->setFx(fx);
+  driven.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> b = driven.render(40);
+  // A sine driven hard is nearly square: as loud on average as at its peak.
+  auto crest = [](const std::vector<float>& v) {
+    float peakValue = 0.0f;
+    double sum = 0.0;
+    for (size_t i = 640; i < v.size(); ++i) {
+      peakValue = std::max(peakValue, std::fabs(v[i]));
+      sum += std::fabs(static_cast<double>(v[i]));
+    }
+    return peakValue / static_cast<float>(sum / static_cast<double>(v.size() - 640));
+  };
+  CHECK(crest(b) < crest(a) * 0.8f);
+  fx.drive = 0.0f;
+  fx.grit = 1.0f;
+  ModRig gritty;
+  gritty.engine->setFx(fx);
+  gritty.engine->noteOn(0, p, 60, 0, 0, 1);
+  const std::vector<float> c = gritty.render(40);
+  int same = 0;
+  for (size_t i = 641; i < c.size(); ++i) same += c[i] == c[i - 1] ? 1 : 0;
+  CHECK(same > static_cast<int>(c.size() - 640) * 9 / 10);
+}

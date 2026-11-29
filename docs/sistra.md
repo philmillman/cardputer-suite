@@ -189,6 +189,9 @@ file is gone from the card still plays if the pool has it.
   allpasses with Bay Mud's tunings, its room scaled from half to one and a half times.
   Echoes go into the reverb too.
 - **The mix** is soft-clipped above -2.5dB, so a pile-up of hits rounds off.
+- **Drive and grit** on the whole mix, at the bottom of the Mixer page: Bay Mud's
+  saturation and crusher (`synth/drive.h`), after the delay and reverb return, before the
+  master level. They need no buffers, 8 bytes in all, and at 0 the mix is untouched.
 
 ### Modulation
 

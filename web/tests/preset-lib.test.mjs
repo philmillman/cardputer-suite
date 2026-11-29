@@ -131,7 +131,9 @@ test("the synth describes every setting, grouped per engine", { skip: !built && 
   assert.ok(!fm.includes("Filter"));
   const pad = groupsFor(synth.params, 0).map((g) => g.name);
   assert.deepEqual(pad, ["Output", "Amp envelope", "Filter", "Filter envelope", "Pad", "Vibrato"]);
-  assert.equal(effectParams(synth.params).length, 6);
+  assert.deepEqual(effectParams(synth.params).map((p) => p.key),
+    ["ensemble", "delay.mix", "delay.time", "delay.feedback", "reverb.mix", "reverb.decay",
+      "drive", "grit"]);
   for (const p of synth.params) {
     if (p.curve === "log") assert.ok(p.min > 0, p.key);
     // Every choice names each of its values.

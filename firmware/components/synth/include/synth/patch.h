@@ -59,6 +59,8 @@ struct FxSettings {
   float delayFeedback = 0.4f;  // 0..0.95
   float reverbMix = 0.0f;      // 0..1
   float reverbDecay = 0.8f;    // 0..0.98
+  float drive = 0.0f;  // 0..1, saturation before everything else (synth/drive.h)
+  float grit = 0.0f;   // 0..1, fewer samples and fewer bits after it
 };
 
 struct Preset {

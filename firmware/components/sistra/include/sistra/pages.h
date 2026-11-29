@@ -134,7 +134,7 @@ class MixerScreen : public ui::Screen {
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
 
   enum Row { kFaders, kMaster, kDelayTime, kFeedback, kTone, kDelayReturn, kSize, kDecay,
-             kDamping, kReverbReturn, kRowCount };
+             kDamping, kReverbReturn, kDrive, kGrit, kRowCount };
 
  private:
   void build(ui::ListRow* rows);
