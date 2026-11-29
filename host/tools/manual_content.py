@@ -218,6 +218,20 @@ def bay_mud():
         "On a user preset, <b>Save</b> overwrites it and <b>Delete</b> removes it.",
         "<b>Revert</b> goes back to the saved sound.",
     ])
+    s += h2("Presets from the web editor")
+    s += [P("The preset editor on the website, under <b>Presets</b>, changes every setting of a "
+            "sound, not only the macros: the engine, both envelopes, the filter, vibrato, FM and "
+            "the effects, with one sound for every string or a different one on each. It plays "
+            "through the board's own synth in the browser, from the computer's keys or a MIDI "
+            "keyboard or guitar.")]
+    s += bullets([
+        "Save it to the SD card from the editor. It goes in <m>/baymud/presets</m>.",
+        "On Sound, or at the end of the preset list, <b>Import from SD card</b> lists them. "
+        "Importing one makes it a user preset and plays it; one with the same name is "
+        "replaced. Its macros start where they change nothing.",
+        "<b>Export to SD card</b> on Sound writes the sound as you hear it, macros and all, so "
+        "it can be opened in the editor.",
+    ])
     s += h2("Guitar setup")
     s += [P("<b>Pickup mode</b> is <m>Auto</m>, <m>Mono</m> (one channel per string, for a "
             "TriplePlay) or <m>Poly</m> (one channel). <b>First channel</b> and <b>String order</b> "
@@ -264,8 +278,10 @@ def bay_mud():
     s += [P("Each track on the synth picks its own sound on Track, in the rows under "
             "<b>Channel</b>:")]
     s += bullets([
-        "<b>Sound</b> is one of the 16 factory presets. A preset with a different sound per "
-        "string plays its first string's sound here.",
+        "<b>Sound</b> is one of the 16 factory presets, then the user presets by name. Picking "
+        "a user preset copies its sound into the project, so the project keeps it even if the "
+        "preset changes or goes. A preset with a different sound per string plays its first "
+        "string's sound here.",
         "<b>Voices</b> is how many of the synth's six voices the track may use, 1 to 6. A track at "
         "its limit takes over its own oldest note, so a pad can't cut off the bass. The six are "
         "shared, so tracks that add up to more than six still take from each other once all six "
@@ -276,7 +292,7 @@ def bay_mud():
             "track's sound, and the upper one shows <m>T1's</m> (or whichever track) in orange. "
             "Switching a track to Synth moves it to its own channel when another synth track has "
             "its channel. The effects are shared by every track, and come from the preset chosen "
-            "as <b>Synth FX</b> on Project.")]
+            "as <b>Synth FX</b> on Project, factory or user.")]
     s += h2("Editing steps")
     s += screens([("seq_steps", "Steps: notes, velocity bars and ratchets"),
                   ("seq_steps_keys", "Key entry: the keys become a piano")])

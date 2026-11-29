@@ -19,7 +19,8 @@ A synth, sequencer and LFO firmware, with three modes used one at a time:
 
 - **Guitar Synth:** a six-voice synth played from a Fishman TriplePlay, one voice per
   string. It has factory and user presets, macro knobs and effects, MIDI learn, and program
-  change.
+  change. A [preset editor](https://cardputer.philmill.dev/presets/) on the website changes
+  every setting and plays it in the browser; presets reach the board on the SD card.
 - **Sequencer:** an 8-track polyphonic MIDI sequencer with arps, MIDI effects, step entry
   and live recording, playing the internal synth or external gear through synth profiles.
 - **LFO:** 16 LFOs and envelopes sent to CCs on external gear, free-running or synced to
@@ -39,7 +40,7 @@ flash; USB MIDI both ways, including with an H4MIDI and a minichord; six voices 
 preset at a 58% peak CPU load.
 
 **Still to check:** the device presets on real gear, DIN MIDI, a real TriplePlay, the
-battery states, and per-track synth sounds in the Sequencer. Bluetooth MIDI was tried and
+battery states, per-track synth sounds in the Sequencer, and presets from the web editor. Bluetooth MIDI was tried and
 taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md) has why.
 
 ## Workshop Cardputer
@@ -146,13 +147,15 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 
 ## The web flasher
 
-`web/` is the flasher's page, and the SD card page in `web/src/sd/`. The flasher writes the same images to the same places as the uploads
+`web/` is the flasher's page, the SD card page in `web/src/sd/`, and Bay Mud's preset
+editor in `web/src/presets/`, which plays presets with the board's synth built for the
+browser (`make -C host synth-web`). The flasher writes the same images to the same places as the uploads
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 
 To build it, which builds all three firmwares, the manuals and the simulator and puts
-everything in `web/dist/` (`--skip-build`, `--skip-manual` and `--skip-sim` package the
-last ones as they are):
+everything in `web/dist/` (`--skip-build`, `--skip-manual`, `--skip-sim` and `--skip-synth`
+package the last ones as they are):
 
 ```bash
 python3 -I web/build.py
@@ -164,7 +167,9 @@ To try it on this computer (Web Serial works on localhost):
 python3 -m http.server -d web/dist 8000
 ```
 
-The SD card page's rules (`web/src/sd/sd-lib.js`) have tests, run with Node 22:
+The SD card page's and the preset editor's rules (`web/src/sd/sd-lib.js`,
+`web/src/presets/preset-lib.js`) have tests, run with Node 22. The preset editor's also try
+the synth itself when `make -C host synth-web` has built it:
 
 ```bash
 node --test "web/tests/*.test.mjs"

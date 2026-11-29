@@ -136,7 +136,8 @@ draws the text, and `BayMudSplash` the skull and logo. Workshop Cardputer's is
 Changing preset with left and right goes through the factory presets and then the saved
 user ones. A `*` after the name means the sound has changed since it was saved.
 
-**Macros.** These adjust a factory preset without a full patch editor:
+**Macros.** These adjust the preset that's loaded, factory or user, on the board. Every
+setting under them can be changed in the web preset editor (below):
 
 | Macro | What it changes | Range |
 |---|---|---|
@@ -153,7 +154,45 @@ already sounding. Attack and release take effect from the next note.
 
 **Saving.** On Sound, **Save as new** asks for a name and takes the first free user slot.
 On a user preset, **Save** overwrites it and **Delete** removes it, and the sound carries on
-as an edit of its factory preset. **Revert** goes back to the saved sound.
+as an edit of its factory preset (one imported from a file goes back to the first factory
+preset). **Revert** goes back to the saved sound.
+
+A user preset is a whole sound: the preset it plays (`synth::Preset`, six per-string patches
+and the effects) and its macros over that. Saving a factory sound copies the factory preset
+in, so it sounds the same however the factory presets change later.
+
+**Presets on the SD card.** Sound and the preset list have **Import from SD card**, which
+lists `/baymud/presets/*.txt` and imports one as a user preset, over the one with the same
+name or in the first free slot, and plays it. Its macros start where they change nothing.
+Sound's **Export to SD card** asks for a name and writes the sound as it's heard, macros
+baked in, to `/baymud/presets/<name>.txt`. The files are text (`synth/preset_io.h`):
+
+```
+# Bay Mud preset
+format = 1
+name = Glass Fog 2
+per_string = no
+ensemble = 0.25
+delay.mix = 0.45
+...
+engine = pad
+cutoff = 5000
+...
+```
+
+The effects come first, then the patch every string plays. With `per_string = yes` the patch
+settings come in `[string 1]` (the high string) to `[string 6]` sections instead. Every key,
+its range and the engines that use it are in the table in `synth/params.h`; a value out of
+range is clamped, unknown keys are skipped, and missing ones keep their defaults.
+
+**The web preset editor.** `cardputer.philmill.dev/presets/` (`web/src/presets/`) edits every
+setting of a preset and plays it with the board's own synth, compiled to WebAssembly
+(`make -C host synth-web`, `host/synth-web/`) and run in an AudioWorklet at 32kHz. It plays
+from the mouse, the computer's keys or MIDI in, which goes through `synth::GuitarInput`, so
+a TriplePlay's string channels play their own strings. It opens and downloads preset files,
+and reads and writes `/baymud/presets` on the SD card in Chrome and Edge. The synth module
+describes the settings to the page (`sw_params_json`) and reads and writes the files, so the
+page and the board can't disagree about the format.
 
 **Program change** 0 to 15 picks F01 to F16, and 16 to 31 picks U01 to U16. An empty user
 slot is ignored.
@@ -196,6 +235,12 @@ goes out. A new project starts with track 1 on the synth, so it makes sound on h
   Mono preset always uses one voice and glides between held notes.
 - **Level** turns the track down against the others.
 
+**Sound** goes through the 16 factory presets and then the user presets, by name. Picking a
+user preset copies its sound into the project, with its macros applied: the first string's
+patch, as for factory presets. A `.mud` file carries it, so the project sounds the same on
+another board or after the user preset changes or goes. **Synth FX** on Project does the
+same for the effects. The Sequencer reads the user presets at start-up for this.
+
 The sound belongs to the channel, so two synth tracks on one channel share the lower
 track's sound, and the upper one shows `T1's` (or whichever track) in orange. Switching a
 track to Synth moves it to its own channel (its track number) when another synth track has
@@ -231,7 +276,7 @@ it's still there after a restart. Project has 8 save slots. Saving to a used slo
 and starting a new project all ask first.
 
 **On the SD card.** Save to SD card asks for a name and writes the project, in the same
-encoding as the slots (`seq/project_io.h`), to `/baymud/projects/<name>.mud`. It's written
+encoding as the slots (`seq/project_io.h`, version 3; 1 and 2 still load), to `/baymud/projects/<name>.mud`. It's written
 to `~saving.tmp` first and renamed, so a card pulled halfway doesn't leave half a project.
 Names keep letters, numbers, spaces, `-` and `_`, up to 24. Open from SD card lists the
 folder in name order and opens one after a yes, checking the whole file before it touches
@@ -398,7 +443,7 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 | Where | What |
 |---|---|
 | NVS | Settings, the Guitar Synth sound, guitar setup and MIDI learn, and LFO mode's clock and input settings |
-| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin`, the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
+| `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin` (version 2: whole sounds; version 1, factory presets and macros, still loads), the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
 | microSD at `/sd` | Synth profiles in `/profiles`, device charts and setups in `/midi`, and Sequencer projects in `/baymud/projects` |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
@@ -436,7 +481,10 @@ framebuffer holds palette indexes, and the display converts them as it sends.
 - `ui::GuitarSynth` holds Guitar Synth mode's state: the preset and macros, user presets,
   guitar setup, MIDI learn and the MIDI log. It reaches the audio engine only through
   `ui::SynthBackend`, so the same code runs in the desktop tests.
-- `synth/macros.h` turns a factory preset and its macros into the preset that plays.
+- `synth/macros.h` turns a preset and its macros into the preset that plays.
+- `synth/params.h` describes every setting of a preset, with its range; `synth/preset_io.h`
+  writes presets as bytes (the user presets, projects) and as text (the SD card, the web
+  editor).
   `Synth::updatePreset` takes an edit without cutting notes.
 - `firmware/main/app`: start-up, engines, storage and `BoardSystem`. The UI hands the
   latest sound to the audio task through a slot guarded by a spinlock, so a fast run of
@@ -551,6 +599,13 @@ Pick Sequencer from the mode menu (Fn+`` ` ``) first.
 - [ ] Save as new, type a name, then power off and on: the user preset is still there, and
       the board comes back on the same sound.
 - [ ] Delete a user preset: the sound keeps playing.
+- [ ] Import a preset made in the web editor from the SD card: it plays, and sounds as it
+      did in the browser. Import it again after changing it: it replaces the same slot.
+- [ ] Export to SD card, open the file in the web editor: it sounds the same.
+- [ ] A user preset from before this firmware still sounds as it did.
+- [ ] On a track, pick a user preset as Sound, save the project to SD, delete the user
+      preset, and open the project again: the track still plays it.
+- [ ] Free heap and the CPU peak with a six-string custom preset.
 - [ ] Program change from the Mac picks presets. Turning it off on MIDI learn stops that.
 - [ ] MIDI learn: bind a knob to Brightness, then turn it. The value follows, and it
       survives a power cycle.
