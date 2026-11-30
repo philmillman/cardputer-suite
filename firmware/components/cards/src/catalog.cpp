@@ -67,6 +67,8 @@ const char* mapCodePoint(uint32_t c) {
     case 0x2194: return "<->";
     case 0x21D0: return "<=";
     case 0x21D2: return "=>";
+    case 0x2248: return "~";
+    case 0x2260: return "!=";
     case 0x2264: return "<=";
     case 0x2265: return ">=";
     case 0xFB01: return "fi";
