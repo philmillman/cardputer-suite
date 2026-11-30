@@ -10,6 +10,12 @@ Run from anywhere:
     python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
+    python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
+
+`--release` is what the Release workflow (.github/workflows/release.yml) runs for a tag:
+a zip per firmware, each with its images, the esptool command that writes them, and the
+licences; SHA256SUMS.txt; and the release's title and notes, from the version's section of
+the changelog. It takes --skip-build too, and leaves web/dist alone.
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -22,6 +28,7 @@ import argparse
 import binascii
 import datetime
 import hashlib
+import html.parser
 import json
 import os
 import re
@@ -29,6 +36,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 
 WEB = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB)
@@ -165,24 +173,9 @@ def suite_version():
     return m.group(1)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--skip-build", action="store_true",
-                        help="package the existing firmware/.pio/build outputs")
-    parser.add_argument("--skip-manual", action="store_true",
-                        help="package the manuals last made by host/tools/make_manual.py")
-    parser.add_argument("--skip-sim", action="store_true",
-                        help="package the simulator last made by make sim-web in host/")
-    parser.add_argument("--skip-synth", action="store_true",
-                        help="package the synth last made by make synth-web in host/")
-    args = parser.parse_args()
-
-    if not args.skip_build:
-        # Clean first: an incremental build can miss source files added since the last one.
-        for env in ("app", "cards", "sistra"):
-            subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
-            subprocess.run(["pio", "run", "-e", env], cwd=FIRMWARE, check=True)
-
+def firmware_files():
+    """Every image the flasher can write, by its path under firmware/, with its offset:
+    {"baymud/firmware.bin": (data, 0x10000), ...}. Checks the builds fit their slots."""
     table = partitions()
     for name in ("otadata", "factory", "ota_0"):
         if name not in table:
@@ -204,7 +197,7 @@ def main():
         raise SystemExit("build.py: sistra's firmware.bin doesn't fit in its factory slot")
     sistra_otadata_offset, sistra_otadata_size = sistra_table["otadata"]
 
-    files = {
+    return {
         # app's bootloader is the one `pio run -e app -t upload` writes.
         "common/bootloader.bin": (read("app", "bootloader.bin"), 0x0),
         "common/partitions.bin": (read("app", "partitions.bin"), 0x8000),
@@ -219,6 +212,216 @@ def main():
         "sistra/otadata.bin": (b"\xff" * sistra_otadata_size, sistra_otadata_offset),
         "sistra/firmware.bin": (read("sistra", "firmware.bin"), sistra_table["factory"][0]),
     }
+
+
+# What goes in each release zip: its name, the firmware's name, the images under firmware/
+# with what they're called in the zip, and what flashing it does to the rest of the board.
+# The slots are fixed by firmware/partitions.csv (docs/cards.md, "Two firmwares on one
+# board"); the other firmware may or may not be there.
+RELEASES = [
+    ("bay-mud", "Bay Mud", [
+        ("common/bootloader.bin", "bootloader.bin"),
+        ("common/partitions.bin", "partitions.bin"),
+        ("common/otadata-factory.bin", "otadata.bin"),
+        ("baymud/firmware.bin", "bay-mud.bin"),
+    ], "It goes in the board's first app slot and starts there. If Workshop Cardputer is in the\n"
+       "second app slot, it stays, and Bay Mud's mode menu (Fn+`) restarts into it."),
+    ("workshop-cardputer", "Workshop Cardputer", [
+        ("common/bootloader.bin", "bootloader.bin"),
+        ("common/partitions.bin", "partitions.bin"),
+        ("common/otadata-ota0.bin", "otadata.bin"),
+        ("workshop/firmware.bin", "workshop-cardputer.bin"),
+    ], "It goes in the board's second app slot and starts there, on its own or next to Bay Mud.\n"
+       "If Bay Mud is in the first app slot, it stays, and Fn+` restarts into it."),
+    ("sistra-cardputer", "Sistra Cardputer", [
+        ("sistra/bootloader.bin", "bootloader.bin"),
+        ("sistra/partitions.bin", "partitions.bin"),
+        ("sistra/otadata.bin", "otadata.bin"),
+        ("sistra/firmware.bin", "sistra-cardputer.bin"),
+    ], "It has the board to itself, with its own partition table: it replaces Bay Mud and\n"
+       "Workshop Cardputer, and Bay Mud's presets and projects."),
+]
+
+SITE = "https://cardputer.philmill.dev/"
+
+
+class ChangelogSection(html.parser.HTMLParser):
+    """Turns one version's <section> of web/src/changes/index.html into Markdown: its h2 as
+    the title, and its paragraphs, headings and lists as the notes."""
+
+    BLOCKS = {"p", "h3", "li"}
+
+    def __init__(self, version):
+        super().__init__()
+        self.id = "v" + version
+        self.depth = 0  # how deep inside the section, 0 when outside it
+        self.title = ""
+        self.blocks = []  # (kind, text)
+        self.kind = None
+        self.text = ""
+        self.href = None
+
+    def flush(self):
+        text = " ".join(self.text.split())
+        if self.kind == "h2":
+            self.title = text
+        elif self.kind and text:
+            self.blocks.append((self.kind, text))
+        self.kind, self.text = None, ""
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if self.depth == 0:
+            if tag == "section" and attrs.get("id") == self.id:
+                self.depth = 1
+            return
+        if tag == "section":
+            self.depth += 1
+        if tag in self.BLOCKS or tag == "h2":
+            self.flush()
+            self.kind = "dim" if tag == "p" and "dim" in attrs.get("class", "") else tag
+        elif tag == "strong":
+            self.text += "**"
+        elif tag == "kbd":
+            self.text += "`"
+        elif tag == "a":
+            self.href = attrs.get("href", "")
+            self.text += "["
+
+    def handle_endtag(self, tag):
+        if self.depth == 0:
+            return
+        if tag == "section":
+            self.depth -= 1
+            if self.depth == 0:
+                self.flush()
+            return
+        if tag in self.BLOCKS or tag == "h2":
+            self.flush()
+        elif tag == "strong":
+            self.text += "**"
+        elif tag == "kbd":
+            self.text += "`"
+        elif tag == "a" and self.href is not None:
+            href = self.href
+            if not re.match(r"[a-z]+:", href):
+                href = SITE + "changes/" + href
+                href = re.sub(r"changes/\.\./", "", href)
+            self.text += "](%s)" % href
+            self.href = None
+
+    def handle_data(self, data):
+        if self.depth and self.kind:
+            self.text += data
+
+    def markdown(self):
+        out = []
+        for kind, text in self.blocks:
+            if kind == "h3":
+                out += ["", "### " + text, ""]
+            elif kind == "li":
+                out.append("- " + text)
+            elif kind == "dim":
+                out += ["", "_%s_" % text, ""]
+            else:
+                out += ["", text, ""]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
+
+
+def changelog_notes(version):
+    """The title and Markdown notes for a version, from its section of the changelog."""
+    with open(os.path.join(SRC, "changes", "index.html")) as fp:
+        page = fp.read()
+    section = ChangelogSection(version)
+    section.feed(page)
+    if not section.title or not section.blocks:
+        raise SystemExit('build.py: the changelog has no section id="v%s"' % version)
+    return section.title, section.markdown()
+
+
+def flash_readme(name, version, images, offsets, note):
+    args = " ".join("0x%x %s" % (offsets[source], inzip) for source, inzip in images)
+    return """{name} {version}, for the M5Stack Cardputer-ADV.
+
+The easiest way to flash it is the web flasher at {site}, in Chrome or Edge.
+
+To flash these files with esptool instead, put the board in download mode (Fn+b on a
+running board, or hold G0 while plugging in USB), then run this from this folder:
+
+    esptool.py --chip esp32s3 write_flash {args}
+
+{note}
+
+Settings (nvs) and everything on the SD card are left as they are.
+
+The firmware is under the MIT License (LICENSE.txt), and contains the libraries listed in
+THIRD_PARTY_NOTICES.md, under their own licences. Source:
+https://github.com/philmillman/cardputer-suite
+""".format(name=name, version=version, site=SITE, args=args, note=note)
+
+
+def release(out):
+    """Writes the release zips, SHA256SUMS.txt, title.txt and notes.md to `out`."""
+    version = suite_version()
+    files = firmware_files()
+    offsets = {path: offset for path, (_, offset) in files.items()}
+    title, notes = changelog_notes(version)
+    os.makedirs(out, exist_ok=True)
+
+    sums = []
+    for slug, name, images, note in RELEASES:
+        folder = "%s-%s" % (slug, version)
+        path = os.path.join(out, folder + ".zip")
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            for source, inzip in images:
+                zf.writestr(folder + "/" + inzip, files[source][0])
+            zf.writestr(folder + "/README.txt",
+                        flash_readme(name, version, images, offsets, note))
+            zf.write(os.path.join(ROOT, "LICENSE"), folder + "/LICENSE.txt")
+            zf.write(os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"),
+                     folder + "/THIRD_PARTY_NOTICES.md")
+        with open(path, "rb") as fp:
+            sums.append("%s  %s" % (hashlib.sha256(fp.read()).hexdigest(), folder + ".zip"))
+
+    with open(os.path.join(out, "SHA256SUMS.txt"), "w") as fp:
+        fp.write("\n".join(sums) + "\n")
+    with open(os.path.join(out, "title.txt"), "w") as fp:
+        fp.write("%s: %s\n" % (version, title))
+    with open(os.path.join(out, "notes.md"), "w") as fp:
+        fp.write(notes)
+        fp.write("\n## Flashing\n\n"
+                 "The easiest way is the web flasher at [cardputer.philmill.dev](%s), in Chrome "
+                 "or Edge. Each zip below holds one firmware's images and the esptool command "
+                 "that writes them, in its README.txt. Bay Mud and Workshop Cardputer can share "
+                 "a board; Sistra Cardputer has a board to itself.\n" % SITE)
+    print("%s is ready: %s %s" % (out, version, title))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--skip-build", action="store_true",
+                        help="package the existing firmware/.pio/build outputs")
+    parser.add_argument("--skip-manual", action="store_true",
+                        help="package the manuals last made by host/tools/make_manual.py")
+    parser.add_argument("--skip-sim", action="store_true",
+                        help="package the simulator last made by make sim-web in host/")
+    parser.add_argument("--skip-synth", action="store_true",
+                        help="package the synth last made by make synth-web in host/")
+    parser.add_argument("--release", metavar="DIR",
+                        help="write only the three firmwares, as release zips, to DIR")
+    args = parser.parse_args()
+
+    if not args.skip_build:
+        # Clean first: an incremental build can miss source files added since the last one.
+        for env in ("app", "cards", "sistra"):
+            subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
+            subprocess.run(["pio", "run", "-e", env], cwd=FIRMWARE, check=True)
+
+    if args.release:
+        release(args.release)
+        return
+
+    files = firmware_files()
 
     if os.path.exists(DIST):
         shutil.rmtree(DIST)

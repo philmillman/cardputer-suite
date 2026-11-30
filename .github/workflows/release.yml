@@ -1,0 +1,50 @@
+# Pushing a tag like v0.3.1 builds the three firmwares and publishes a GitHub release of
+# them: a zip each for Bay Mud, Workshop Cardputer and Sistra Cardputer, SHA256SUMS.txt,
+# and notes from the version's section of the changelog (web/src/changes/index.html).
+# The tag has to match kSuiteVersion in firmware/components/ui/include/ui/version.h.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the tag matches the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          version=$(sed -n 's/.*kSuiteVersion = "\(.*\)".*/\1/p' firmware/components/ui/include/ui/version.h)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but version.h says $version"
+            exit 1
+          fi
+
+  firmware:
+    needs: check
+    uses: ./.github/workflows/firmware.yml
+
+  publish:
+    name: Publish the release
+    needs: firmware
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out
+      - run: >
+          gh release create "$GITHUB_REF_NAME"
+          --repo "$GITHUB_REPOSITORY"
+          --verify-tag
+          --title "$(cat out/title.txt)"
+          --notes-file out/notes.md
+          out/*.zip out/SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,96 @@
+# Builds every firmware in firmware/platformio.ini with PlatformIO, then packages Bay Mud,
+# Workshop Cardputer and Sistra Cardputer as the release zips (web/build.py --release), so
+# a release can't be cut from something that doesn't build. The Release workflow calls this
+# one for a tag.
+name: Firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env:
+          - app
+          - app-release
+          - cards
+          - cards-diag
+          - sistra
+          - sistra-release
+          - sistra-bench
+          - bringup
+          - diag
+          - release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # PlatformIO downloads ESP-IDF and the compiler on its first build: about 1GB.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini', 'firmware/dependencies.lock') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - run: pip install platformio
+
+      - run: pio run -e ${{ matrix.env }}
+        working-directory: firmware
+
+      # The three the flasher and the releases carry. firmware.elf is for decoding the
+      # addresses in a crash report (firmware/main/app/crash_log.h).
+      - if: contains(fromJSON('["app", "cards", "sistra"]'), matrix.env)
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            firmware/.pio/build/${{ matrix.env }}/bootloader.bin
+            firmware/.pio/build/${{ matrix.env }}/partitions.bin
+            firmware/.pio/build/${{ matrix.env }}/firmware.bin
+            firmware/.pio/build/${{ matrix.env }}/firmware.elf
+
+  package:
+    name: Package the release zips
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-app
+          path: firmware/.pio/build/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-cards
+          path: firmware/.pio/build/cards
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-sistra
+          path: firmware/.pio/build/sistra
+
+      - run: python3 -I web/build.py --skip-build --release out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          if-no-files-found: error
+          path: out/

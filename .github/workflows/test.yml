@@ -1,5 +1,5 @@
-# The desktop tests of all three firmwares, and the web pages' tests. The firmware itself
-# isn't built here: build it with PlatformIO (README.md, "Building").
+# The desktop tests of all three firmwares, and the web pages' tests. firmware.yml builds
+# the firmware itself.
 name: Tests
 
 on:

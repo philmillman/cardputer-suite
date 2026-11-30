@@ -1,5 +1,11 @@
 # Cardputer Suite
 
+[![Firmware](https://github.com/philmillman/cardputer-suite/actions/workflows/firmware.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/firmware.yml)
+[![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/philmillman/cardputer-suite)](https://github.com/philmillman/cardputer-suite/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-e0433c)](https://cardputer.philmill.dev)
+
 *by øart*
 
 Three firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
@@ -120,6 +126,9 @@ mode, and flash. The manuals are there too, as web pages and PDFs.
 To put a board in download mode, press Fn+b on a running board, or switch it off and hold
 G0 while plugging in USB. [docs/bringup.md](docs/bringup.md#flashing) has the full steps.
 
+Each version is also a [GitHub release](https://github.com/philmillman/cardputer-suite/releases), with a zip per firmware: its
+images, a README with the `esptool.py` command that writes them, and the licences.
+
 ## The SD card
 
 Each firmware reads things off the microSD card: Bay Mud its LFO device charts in `/midi`,
@@ -149,6 +158,34 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 `bringup`, `diag` and `release` build the hardware test page from
 [docs/bringup.md](docs/bringup.md). After adding a source file, clean first
 (`pio run -e <build> -t clean`), or the link can miss it.
+
+GitHub Actions builds every one of them on each push to `main` and each pull request
+(`.github/workflows/firmware.yml`), keeping Bay Mud's, Workshop Cardputer's and Sistra
+Cardputer's images and `firmware.elf` as the run's artifacts, and runs the desktop and web
+tests (`test.yml`).
+
+## Releasing
+
+All three firmwares share one version, so a release carries all three. To make one:
+
+1. Set the new version in `firmware/components/ui/include/ui/version.h`, add its section to
+   the top of the changelog in `web/src/changes/index.html` (`id="v0.3.1"` and so on), and
+   point the flasher's "New in" line at it. `make -C host test` checks the three agree.
+2. Commit that to `main`, then tag it and push the tag:
+
+   ```bash
+   git tag v0.3.1
+   ```
+
+   ```bash
+   git push origin v0.3.1
+   ```
+
+The Release workflow (`.github/workflows/release.yml`) checks the tag matches `version.h`,
+builds the firmwares, and publishes the release: `bay-mud-0.3.1.zip`,
+`workshop-cardputer-0.3.1.zip`, `sistra-cardputer-0.3.1.zip` and `SHA256SUMS.txt`, with the
+changelog section as its notes. `python3 -I web/build.py --release out` makes the same files
+on this computer. The web flasher is deployed separately, as below.
 
 ## The web flasher
 
