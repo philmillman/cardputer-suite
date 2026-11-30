@@ -484,3 +484,18 @@ label.row { display: block; margin: 4px 0; }
   .step .chapter-head h2 { font-size: 16px; }
   .cover h1 { font-size: 32px; }
 }
+
+/* ---- The changelog ---- */
+
+/* Each build names its firmware first, in that firmware's colour, with its version beside
+   it and the build's own title on the line under them. */
+.release .chapter-head { flex-wrap: wrap; row-gap: 6px; }
+.release .chapter-head h2 { flex-basis: 100%; color: var(--text); }
+.release .firmware { font-family: var(--pixel); font-size: 24px; line-height: 1; color: var(--fw); }
+.release .pill { background: var(--fw); }
+.release.bay-mud { --fw: #ffb020; }
+.release.workshop-cardputer { --fw: #00ffc8; }
+.release.sistra-cardputer { --fw: #f29c8e; }
+@media (max-width: 560px) {
+  .release .firmware { font-size: 16px; }
+}

@@ -26,9 +26,13 @@ std::string readFile(const char* path) {
 // The section ids on the changelog page, in the order they're on it.
 std::vector<std::string> sectionIds(const std::string& page) {
   std::vector<std::string> ids;
-  const std::string tag = "<section class=\"step\" id=\"";
-  for (size_t at = page.find(tag); at != std::string::npos; at = page.find(tag, at + 1)) {
-    const size_t start = at + tag.size();
+  for (size_t at = page.find("<section "); at != std::string::npos;
+       at = page.find("<section ", at + 1)) {
+    const size_t close = page.find('>', at);
+    const size_t id = page.find(" id=\"", at);
+    if (close == std::string::npos) break;
+    if (id == std::string::npos || id > close) continue;
+    const size_t start = id + 5;
     const size_t end = page.find('"', start);
     if (end == std::string::npos) break;
     ids.push_back(page.substr(start, end - start));
