@@ -1,36 +1,61 @@
-# Pushing a tag like v0.3.1 builds the three firmwares and publishes a GitHub release of
-# them: a zip each for Bay Mud, Workshop Cardputer and Sistra Cardputer, SHA256SUMS.txt,
-# and notes from the version's section of the changelog (web/src/changes/index.html).
-# The tag has to match kSuiteVersion in firmware/components/ui/include/ui/version.h.
+# Publishes a GitHub release when a push to main brings a new version: when kSuiteVersion
+# in firmware/components/ui/include/ui/version.h has no release yet. It runs the tests,
+# builds the three firmwares (firmware.yml), and publishes vX.Y.Z at that commit: a zip
+# each for Bay Mud, Workshop Cardputer and Sistra Cardputer, SHA256SUMS.txt, and notes from
+# the version's section of the changelog (web/src/changes/index.html). A version that's
+# already released is left alone, so running it by hand is safe.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths:
+      - firmware/components/ui/include/ui/version.h
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   check:
-    name: Check the tag matches the version
+    name: Check for a new version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - id: version
+        run: |
           version=$(sed -n 's/.*kSuiteVersion = "\(.*\)".*/\1/p' firmware/components/ui/include/ui/version.h)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but version.h says $version"
+          if [ -z "$version" ]; then
+            echo "::error::No kSuiteVersion in version.h"
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "v$version is already released."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$version is new: releasing it."
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  tests:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    uses: ./.github/workflows/test.yml
 
   firmware:
     needs: check
+    if: needs.check.outputs.new == 'true'
     uses: ./.github/workflows/firmware.yml
 
   publish:
-    name: Publish the release
-    needs: firmware
+    name: Publish v${{ needs.check.outputs.version }}
+    needs: [check, tests, firmware]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,9 +65,9 @@ jobs:
           name: release
           path: out
       - run: >
-          gh release create "$GITHUB_REF_NAME"
+          gh release create "v${{ needs.check.outputs.version }}"
           --repo "$GITHUB_REPOSITORY"
-          --verify-tag
+          --target "$GITHUB_SHA"
           --title "$(cat out/title.txt)"
           --notes-file out/notes.md
           out/*.zip out/SHA256SUMS.txt

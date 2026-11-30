@@ -1,14 +1,10 @@
 # Builds the three firmwares the flasher and the releases carry (app, cards and sistra) with
-# PlatformIO, then packages them as the release zips (web/build.py --release), so a release
-# can't be cut from something that doesn't build. The Release workflow calls this one for a
-# tag. Run it by hand with "Every build" ticked to build the debug and bring-up builds in
-# firmware/platformio.ini too.
+# PlatformIO, and packages them as the release zips (web/build.py --release). The Release
+# workflow calls it. Run it by hand from the Actions tab to build without releasing, with
+# "Every build" ticked for the debug and bring-up builds in firmware/platformio.ini too.
 name: Firmware
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       all:

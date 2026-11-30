@@ -1,10 +1,9 @@
 # Cardputer Suite
 
-[![Firmware](https://github.com/philmillman/cardputer-suite/actions/workflows/firmware.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/firmware.yml)
 [![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/philmillman/cardputer-suite)](https://github.com/philmillman/cardputer-suite/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-e0433c)](https://cardputer.philmill.dev)
+[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-8a4baf)](https://cardputer.philmill.dev)
 
 *by øart*
 
@@ -159,10 +158,12 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 [docs/bringup.md](docs/bringup.md). After adding a source file, clean first
 (`pio run -e <build> -t clean`), or the link can miss it.
 
-GitHub Actions builds `app`, `cards` and `sistra` on each push to `main` and each pull
-request (`.github/workflows/firmware.yml`), keeping their images and `firmware.elf` as the
-run's artifacts, and runs the desktop and web tests (`test.yml`). Running the Firmware
-workflow by hand, with "Every build" ticked, builds the rest too.
+GitHub Actions runs the desktop and web tests on each pull request and push to `main`
+(`.github/workflows/test.yml`). The firmware is built when a release is made, below. To
+build it on GitHub without releasing, run the Firmware workflow
+(`.github/workflows/firmware.yml`) from the Actions tab: it keeps the images and
+`firmware.elf` as the run's artifacts, and "Every build" builds the debug and bring-up
+builds too.
 
 ## Releasing
 
@@ -171,20 +172,14 @@ All three firmwares share one version, so a release carries all three. To make o
 1. Set the new version in `firmware/components/ui/include/ui/version.h`, add its section to
    the top of the changelog in `web/src/changes/index.html` (`id="v0.3.1"` and so on), and
    point the flasher's "New in" line at it. `make -C host test` checks the three agree.
-2. Commit that to `main`, then tag it and push the tag:
+2. Merge it to `main`.
 
-   ```bash
-   git tag v0.3.1
-   ```
-
-   ```bash
-   git push origin v0.3.1
-   ```
-
-The Release workflow (`.github/workflows/release.yml`) checks the tag matches `version.h`,
-builds the firmwares, and publishes the release: `bay-mud-0.3.1.zip`,
-`workshop-cardputer-0.3.1.zip`, `sistra-cardputer-0.3.1.zip` and `SHA256SUMS.txt`, with the
-changelog section as its notes. `python3 -I web/build.py --release out` makes the same files
+When a push to `main` changes `version.h` to a version with no release yet, the Release
+workflow (`.github/workflows/release.yml`) runs the tests, builds the firmwares, and
+publishes `v0.3.1` at that commit: `bay-mud-0.3.1.zip`, `workshop-cardputer-0.3.1.zip`,
+`sistra-cardputer-0.3.1.zip` and `SHA256SUMS.txt`, with the changelog section as its notes.
+A version that's already released is skipped, so the workflow can also be run by hand, say
+to retry one that failed. `python3 -I web/build.py --release out` makes the same files
 on this computer. The web flasher is deployed separately, as below.
 
 ## The web flasher

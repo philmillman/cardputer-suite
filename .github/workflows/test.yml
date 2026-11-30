@@ -1,11 +1,12 @@
-# The desktop tests of all three firmwares, and the web pages' tests. firmware.yml builds
-# the firmware itself.
+# The desktop tests of all three firmwares, and the web pages' tests, on every pull request
+# and push to main. The Release workflow runs them too, before it builds a release.
 name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

@@ -12,10 +12,10 @@ Run from anywhere:
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
     python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
 
-`--release` is what the Release workflow (.github/workflows/release.yml) runs for a tag:
-a zip per firmware, each with its images, the esptool command that writes them, and the
-licences; SHA256SUMS.txt; and the release's title and notes, from the version's section of
-the changelog. It takes --skip-build too, and leaves web/dist alone.
+`--release` is what the Release workflow (.github/workflows/release.yml) runs for a new
+version: a zip per firmware, each with its images, the esptool command that writes them,
+and the licences; SHA256SUMS.txt; and the release's title and notes, from the version's
+section of the changelog. It takes --skip-build too, and leaves web/dist alone.
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
