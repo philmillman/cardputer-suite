@@ -61,6 +61,11 @@ uint32_t fileBytes(const char* path) {
   return static_cast<uint32_t>(info.st_size);
 }
 
+bool fileExists(const char* path) {
+  struct stat info;
+  return stat(path, &info) == 0 && S_ISREG(info.st_mode);
+}
+
 // The file's name without its extension, for the screen.
 void displayName(const char* file, char* out, size_t size) {
   std::snprintf(out, size, "%s", file);
@@ -207,8 +212,10 @@ void Worker::findFirmwareOnSd() {
 void Worker::loadCatalog() {
   char json[64];
   char index[64];
+  char panels[64];
   std::snprintf(json, sizeof(json), "%s/%s", platform::kSdMountPoint, cards::kCatalogFile);
   std::snprintf(index, sizeof(index), "%s/%s", platform::kSdMountPoint, cards::kIndexFile);
+  std::snprintf(panels, sizeof(panels), "%s/%s", platform::kSdMountPoint, cards::kPanelsFile);
 
   xSemaphoreTake(catalogLock_, portMAX_DELAY);
   index_.close();
@@ -221,10 +228,13 @@ void Worker::loadCatalog() {
   }
   setCatalog(cards::CatalogState::Building, 0, jsonBytes);
   bool built = false;
-  if (!cards::catalogIndexIsCurrent(index, jsonBytes)) {
-    const cards::CatalogBuild build = cards::buildCatalogIndex(json, index, onCatalogProgress, this);
-    ESP_LOGI(kTag, "built the index: ok %d, %d cards, %d firmwares, %d left out", build.ok,
-             build.cards, build.firmwares, build.skipped);
+  // The panels are made with the index, so one without the other is made again.
+  if (!cards::catalogIndexIsCurrent(index, jsonBytes) || !fileExists(panels)) {
+    const cards::CatalogBuild build =
+        cards::buildCatalogIndex(json, index, onCatalogProgress, this, panels);
+    ESP_LOGI(kTag, "built the index: ok %d, %d cards, %d firmwares, %d left out, %d panels, "
+             "%d READMEs", build.ok, build.cards, build.firmwares, build.skipped, build.panels,
+             build.readmes);
     if (!build.ok) {
       setCatalog(cards::CatalogState::Broken);
       return;
@@ -237,7 +247,7 @@ void Worker::loadCatalog() {
   xSemaphoreGive(catalogLock_);
   if (!open && !built) {
     // It looked whole from its first and last lines, and wasn't. Make it again.
-    if (cards::buildCatalogIndex(json, index, onCatalogProgress, this).ok) {
+    if (cards::buildCatalogIndex(json, index, onCatalogProgress, this, panels).ok) {
       xSemaphoreTake(catalogLock_, portMAX_DELAY);
       open = index_.open(index);
       xSemaphoreGive(catalogLock_);

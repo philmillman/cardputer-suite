@@ -336,9 +336,19 @@ struct Card {
   Field<96> creator;
   Field<48> license;
   Field<8> requires16;
+  Field<300> readmeUrl;
   Download downloads[kMaxFirmwares];
   int downloadCount = 0;
-  char scratch[kCardSummaryLength + 1];  // the folded text, on its way to the file
+  // One knob, jack, LED, switch position or view at a time, as it's read.
+  Field<120> itemLabel;
+  Field<1400> itemText;  // a description, or a switch position's text
+  Field<16> itemType;
+  Field<32> itemId;      // an LED's id
+  Field<32> viewId;
+  Field<64> viewName;
+  Field<48> defaultView;
+  // The folded text, on its way to the file.
+  char scratch[(kCardSummaryLength > kPanelTextLength ? kCardSummaryLength : kPanelTextLength) + 1];
 
   void clear() {
     id.clear();
@@ -351,13 +361,31 @@ struct Card {
     creator.clear();
     license.clear();
     requires16.clear();
+    readmeUrl.clear();
     downloadCount = 0;
   }
 };
 
+// FNV-1a, to tell whether a view's knob says the same as the one it would replace.
+uint32_t hashText(uint32_t hash, const char* text) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p) {
+    hash = (hash ^ *p) * 16777619u;
+  }
+  return (hash ^ 0xFFu) * 16777619u;  // so "a" + "bc" and "ab" + "c" differ
+}
+
+// The letter panels.txt uses for a part of the panel object, or 0.
+char sectionLetter(const char* key) {
+  if (std::strcmp(key, "controls") == 0) return 'c';
+  if (std::strcmp(key, "inputs") == 0) return 'i';
+  if (std::strcmp(key, "outputs") == 0) return 'o';
+  return 0;
+}
+
 class IndexSink : public JsonSink {
  public:
-  IndexSink(Card& card, std::FILE* out) : card_(card), out_(out) {}
+  IndexSink(Card& card, std::FILE* out, std::FILE* panels)
+      : card_(card), out_(out), panels_(panels) {}
 
   void onBegin(JsonType type, int depth, const char* key) override {
     if (depth < kPathDepth) {
@@ -375,9 +403,10 @@ class IndexSink : public JsonSink {
       if (inCards_ && type == JsonType::Object) {
         inCard_ = true;
         card_.clear();
+        startCardPanel();
       }
-    } else if (inCard_ && depth <= 5) {
-      select(type, depth, key);
+    } else if (inCard_ && depth < kPathDepth) {
+      if (!selectPanel(type, depth, key) && depth <= 5) select(type, depth, key);
     }
   }
 
@@ -387,6 +416,7 @@ class IndexSink : public JsonSink {
 
   void onEnd(JsonType type, int depth) override {
     target_ = nullptr;
+    if (inCard_ && depth >= 3 && depth < kPathDepth) endPanel(type, depth);
     if (depth == 1 && type == JsonType::Array && inCards_) {
       inCards_ = false;
       sawCards_ = true;
@@ -403,9 +433,178 @@ class IndexSink : public JsonSink {
   int cards() const { return cards_; }
   int firmwares() const { return firmwares_; }
   int skipped() const { return skipped_; }
+  int panels() const { return panels_written_; }
+  int readmes() const { return readmes_; }
 
  private:
-  static constexpr int kPathDepth = 6;
+  // Deep enough for cards[n].panel_views.items[n].panel.controls.x.label.
+  static constexpr int kPathDepth = 10;
+  static constexpr int kMaxHashes = 32;
+
+  bool at(int depth, const char* key, JsonType type) const {
+    return types_[depth] == type && std::strcmp(path_[depth], key) == 0;
+  }
+
+  // ---- the panel ----
+
+  void startCardPanel() {
+    cardStart_ = panelsBytes_;
+    records_ = 0;
+    hashCount_ = 0;
+    viewIndex_ = -1;
+    itemDepth_ = -1;
+    panelText_ = false;
+    card_.defaultView.clear();
+  }
+
+  // Where the value being begun sits, for what panels.txt wants. True when it was one of
+  // those, so select() needn't look.
+  bool selectPanel(JsonType type, int depth, const char* key) {
+    const bool text = type == JsonType::String;
+    const bool object = type == JsonType::Object;
+    // Inside a knob, jack or LED: its fields.
+    if (itemDepth_ >= 0 && depth == itemDepth_ + 1) {
+      if (text && std::strcmp(key, "label") == 0) target_ = &card_.itemLabel;
+      else if (text && std::strcmp(key, "description") == 0) target_ = &card_.itemText;
+      else if (text && std::strcmp(key, "type") == 0) target_ = &card_.itemType;
+      else if (text && itemSection_ == 'l' && std::strcmp(key, "id") == 0) target_ = &card_.itemId;
+      if (target_) target_->clear();
+      return true;
+    }
+    if (itemDepth_ >= 0 && depth > itemDepth_) return true;
+    if (depth == 3) {
+      if (text && std::strcmp(key, "readme_url") == 0) {
+        target_ = &card_.readmeUrl;
+        target_->clear();
+        return true;
+      }
+      return false;
+    }
+    // The panel as it always is.
+    if (depth == 5 && object && at(3, "panel", JsonType::Object) &&
+        types_[4] == JsonType::Object && sectionLetter(path_[4])) {
+      startItem(depth, -1, sectionLetter(path_[4]), key);
+      return true;
+    }
+    if (depth == 4 && object && at(3, "leds", JsonType::Array)) {
+      startItem(depth, -1, 'l', "");
+      return true;
+    }
+    if (depth == 4 && text && at(3, "switch_modes", JsonType::Object)) {
+      target_ = &card_.itemText;
+      target_->clear();
+      return true;
+    }
+    // The views.
+    if (depth >= 4 && at(3, "panel_views", JsonType::Object)) {
+      if (depth == 4 && text && std::strcmp(key, "default") == 0) {
+        target_ = &card_.defaultView;
+        target_->clear();
+      } else if (depth == 5 && object && at(4, "items", JsonType::Array)) {
+        ++viewIndex_;
+        viewHasPanel_ = false;
+        card_.viewId.clear();
+        card_.viewName.clear();
+      } else if (depth == 6 && types_[4] == JsonType::Array && viewIndex_ >= 0) {
+        if (text && std::strcmp(key, "id") == 0) target_ = &card_.viewId;
+        else if (text && std::strcmp(key, "name") == 0) target_ = &card_.viewName;
+        else if (object && std::strcmp(key, "panel") == 0) viewHasPanel_ = true;
+        if (target_) target_->clear();
+      } else if (depth == 8 && object && viewIndex_ >= 0 && at(6, "panel", JsonType::Object) &&
+                 types_[7] == JsonType::Object && sectionLetter(path_[7])) {
+        startItem(depth, viewIndex_, sectionLetter(path_[7]), key);
+      } else if (depth == 7 && object && viewIndex_ >= 0 && at(6, "leds", JsonType::Array)) {
+        startItem(depth, viewIndex_, 'l', "");
+      }
+      return true;
+    }
+    return false;
+  }
+
+  void startItem(int depth, int view, char section, const char* key) {
+    itemDepth_ = depth;
+    itemView_ = view;
+    itemSection_ = section;
+    std::snprintf(itemKey_, sizeof(itemKey_), "%s", key);
+    card_.itemLabel.clear();
+    card_.itemText.clear();
+    card_.itemType.clear();
+    card_.itemId.clear();
+  }
+
+  void endPanel(JsonType type, int depth) {
+    if (itemDepth_ >= 0) {
+      if (depth == itemDepth_ && type == JsonType::Object) {
+        itemDepth_ = -1;
+        endItem();
+      }
+      return;
+    }
+    if (depth == 4 && type == JsonType::String && at(3, "switch_modes", JsonType::Object)) {
+      char position[8];
+      foldToAscii(path_[4], position, sizeof(position));
+      const char* text = folded(card_.itemText, kPanelTextLength);
+      if (position[0] && text[0]) {
+        putPanel("S\t%s\t%s\n", position, text);
+        panelText_ = true;
+      }
+    } else if (depth == 4 && type == JsonType::String && at(3, "panel_views", JsonType::Object) &&
+               std::strcmp(path_[4], "default") == 0) {
+      const char* id = folded(card_.defaultView, kPanelViewLength);
+      if (id[0]) putPanel("W\t%s\n", id);
+    } else if (depth == 5 && type == JsonType::Object && at(3, "panel_views", JsonType::Object) &&
+               at(4, "items", JsonType::Array) && viewHasPanel_) {
+      char id[kPanelViewLength + 1];
+      std::snprintf(id, sizeof(id), "%s", folded(card_.viewId, kPanelViewLength));
+      const char* name = folded(card_.viewName, kPanelViewLength);
+      putPanel("V\t%d\t%s\t%s\n", viewIndex_, id, name[0] ? name : id);
+    }
+  }
+
+  // Writes the knob, jack or LED just read, unless it says nothing, or is a view's and
+  // says what the panel always does.
+  void endItem() {
+    char key[kPanelKeyLength + 1];
+    if (itemSection_ == 'l') {
+      foldToAscii(card_.itemId.done(), key, sizeof(key));
+    } else {
+      foldToAscii(itemKey_, key, sizeof(key));
+    }
+    for (char* p = key; *p; ++p) {
+      if (*p == ' ') *p = '_';
+    }
+    char label[kPanelLabelLength + 1];
+    std::snprintf(label, sizeof(label), "%s", folded(card_.itemLabel, kPanelLabelLength));
+    char type[9];
+    std::snprintf(type, sizeof(type), "%s", folded(card_.itemType, 8));
+    const char* text = folded(card_.itemText, kPanelTextLength);
+    if (!key[0] || (!label[0] && !text[0])) return;
+
+    uint32_t hash = hashText(hashText(hashText(2166136261u, label), text), type);
+    if (itemView_ < 0) {
+      panelText_ = true;
+      if (hashCount_ < kMaxHashes) {
+        Hash& h = hashes_[hashCount_++];
+        h.section = itemSection_;
+        std::snprintf(h.key, sizeof(h.key), "%s", key);
+        h.hash = hash;
+      }
+    } else {
+      for (int i = 0; i < hashCount_; ++i) {
+        const Hash& h = hashes_[i];
+        if (h.section == itemSection_ && std::strcmp(h.key, key) == 0 && h.hash == hash) return;
+      }
+    }
+    char view[8];
+    if (itemView_ < 0) {
+      std::snprintf(view, sizeof(view), "-");
+    } else {
+      std::snprintf(view, sizeof(view), "%d", itemView_);
+    }
+    putPanel("K\t%s\t%c\t%s\t%s\t%s\t%s\n", view, itemSection_, key, type, label, text);
+  }
+
+  bool putPanel(const char* format, ...) __attribute__((format(printf, 2, 3)));
 
   bool inDownloads() const {
     return types_[3] == JsonType::Array && std::strcmp(path_[3], "uf2_downloads") == 0;
@@ -515,6 +714,20 @@ class IndexSink : public JsonSink {
         dash(creator), dash(license));
     put("%s\n", folded(card_.shortDescription, kCardShortLength));
     put("D\t%s\n", folded(card_.summary, kCardSummaryLength, true));
+    if (panelText_) {
+      if (panels_ && records_ > 0) {
+        putPanel("N\t%s\n", id);
+        put("P\t%lu\t%lu\n", static_cast<unsigned long>(cardStart_),
+            static_cast<unsigned long>(panelsBytes_ - cardStart_));
+        ++panels_written_;
+      }
+    } else {
+      char url[kFirmwareUrlLength + 1];
+      if (readmeRawUrl(card_.readmeUrl.done(), url, sizeof(url))) {
+        put("R\t%s\n", url);
+        ++readmes_;
+      }
+    }
     for (int i = 0; i < card_.downloadCount; ++i) {
       Download& d = card_.downloads[i];
       char sha[65];
@@ -533,8 +746,29 @@ class IndexSink : public JsonSink {
 
   static const char* dash(const char* s) { return *s ? s : "-"; }
 
+  struct Hash {
+    char section;
+    char key[kPanelKeyLength + 1];
+    uint32_t hash;
+  };
+
   Card& card_;
   std::FILE* out_;
+  std::FILE* panels_;
+  uint32_t panelsBytes_ = 0;  // written to panels_ so far
+  uint32_t cardStart_ = 0;    // where this card's block began
+  int records_ = 0;           // lines in this card's block
+  bool panelText_ = false;    // its panel says something
+  int itemDepth_ = -1;        // the depth of the knob, jack or LED being read, or -1
+  int itemView_ = -1;
+  char itemSection_ = 0;
+  char itemKey_[JsonStream::kKeyLength + 1] = "";
+  int viewIndex_ = -1;
+  bool viewHasPanel_ = false;
+  Hash hashes_[kMaxHashes];
+  int hashCount_ = 0;
+  int panels_written_ = 0;
+  int readmes_ = 0;
   FieldBase* target_ = nullptr;
   Download* current_ = nullptr;
   char path_[kPathDepth][JsonStream::kKeyLength + 1] = {};
@@ -556,6 +790,21 @@ bool IndexSink::put(const char* format, ...) {
   va_end(args);
   if (n < 0) writeFailed_ = true;
   return n >= 0;
+}
+
+bool IndexSink::putPanel(const char* format, ...) {
+  if (!panels_) return true;
+  va_list args;
+  va_start(args, format);
+  const int n = std::vfprintf(panels_, format, args);
+  va_end(args);
+  if (n < 0) {
+    writeFailed_ = true;
+    return false;
+  }
+  panelsBytes_ += static_cast<uint32_t>(n);
+  ++records_;
+  return true;
 }
 
 }  // namespace
@@ -605,12 +854,29 @@ void foldToAscii(const char* utf8, char* out, int size, bool keepLines) {
   writer.finish();
 }
 
+namespace {
+
+// Closes both, and removes what was written of either.
+void abandon(std::FILE* out, const char* path, std::FILE* panels, const char* panelsTemp) {
+  if (out) std::fclose(out);
+  if (panels) std::fclose(panels);
+  if (path) std::remove(path);
+  if (panelsTemp) std::remove(panelsTemp);
+}
+
+}  // namespace
+
 CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
-                               CatalogProgress progress, void* context) {
+                               CatalogProgress progress, void* context, const char* panelsPath) {
   CatalogBuild result;
   char tempPath[200];
   if (std::snprintf(tempPath, sizeof(tempPath), "%s.new", indexPath) >=
       static_cast<int>(sizeof(tempPath))) {
+    return result;
+  }
+  char panelsTemp[200] = "";
+  if (panelsPath && std::snprintf(panelsTemp, sizeof(panelsTemp), "%s.new", panelsPath) >=
+                        static_cast<int>(sizeof(panelsTemp))) {
     return result;
   }
   std::FILE* in = std::fopen(jsonPath, "rb");
@@ -627,13 +893,23 @@ CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
   Card* card = new (std::nothrow) Card;
   std::FILE* out = card ? std::fopen(tempPath, "wb") : nullptr;
   if (out) std::setvbuf(out, nullptr, _IOFBF, 4096);
+  std::FILE* panels = nullptr;
+  if (out && panelsPath) {
+    panels = std::fopen(panelsTemp, "wb");
+    if (panels) {
+      std::setvbuf(panels, nullptr, _IOFBF, 2048);
+    } else {
+      abandon(out, tempPath, nullptr, nullptr);
+      out = nullptr;
+    }
+  }
   if (!out) {
     std::fclose(in);
     delete card;
     return result;
   }
 
-  IndexSink sink(*card, out);
+  IndexSink sink(*card, out, panels);
   JsonStream json(sink);
   bool good = std::fprintf(out, "%s\t%d\t%lu\n", kIndexMagic, kIndexVersion,
                            static_cast<unsigned long>(total)) > 0;
@@ -654,16 +930,22 @@ CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
   good = good && json.finish() && sink.sawCards() && !sink.writeFailed();
   if (good && std::fprintf(out, "E\t%d\n", sink.cards()) < 0) good = false;
   if (std::fclose(out) != 0) good = false;
+  if (panels && std::fclose(panels) != 0) good = false;
   std::fclose(in);
   delete card;
 
+  // The panels first: an index is only ever beside the panels it points into, or older
+  // ones its blocks' N lines won't match.
+  if (good && panelsPath) {
+    std::remove(panelsPath);  // FAT can't rename over a file that exists
+    good = std::rename(panelsTemp, panelsPath) == 0;
+  }
   if (good) {
-    // FAT can't rename over a file that exists.
     std::remove(indexPath);
     good = std::rename(tempPath, indexPath) == 0;
   }
   if (!good) {
-    std::remove(tempPath);
+    abandon(nullptr, tempPath, nullptr, panelsPath ? panelsTemp : nullptr);
     return result;
   }
   if (progress) progress(total, total, context);
@@ -671,6 +953,8 @@ CatalogBuild buildCatalogIndex(const char* jsonPath, const char* indexPath,
   result.cards = sink.cards();
   result.firmwares = sink.firmwares();
   result.skipped = sink.skipped();
+  result.panels = sink.panels();
+  result.readmes = sink.readmes();
   return result;
 }
 
@@ -810,6 +1094,17 @@ bool CatalogIndex::read(int index, CardDetail& out) {
       first = false;
     } else if (type == 'D' && line[1] == '\t') {
       unescapeLines(out.summary, sizeof(out.summary), line.get() + 2);
+    } else if (type == 'P' && line[1] == '\t') {
+      char* f[4];
+      uint32_t offset;
+      uint32_t length;
+      if (splitTabs(line.get(), f, 4) == 3 && parseNumber(f[1], offset) &&
+          parseNumber(f[2], length)) {
+        out.panelOffset = offset;
+        out.panelLength = length;
+      }
+    } else if (type == 'R' && line[1] == '\t') {
+      copyField(out.readmeUrl, sizeof(out.readmeUrl), line.get() + 2);
     } else if (type == 'U' && line[1] == '\t') {
       char* f[6];
       if (splitTabs(line.get(), f, 6) < 5 || out.firmwareCount >= kMaxFirmwares) continue;
@@ -844,6 +1139,54 @@ bool firmwarePath(const char* root, const char* sha256, char* out, int size) {
   const int n = std::snprintf(out, static_cast<size_t>(size), "%s/%s/%s.uf2", root,
                               kFirmwareFolder, sha256);
   return n > 0 && n < size;
+}
+
+bool readmeRawUrl(const char* pageUrl, char* out, int size) {
+  if (!pageUrl || !out || size <= 0) return false;
+  out[0] = '\0';
+  static const char kRaw[] = "https://raw.githubusercontent.com/";
+  static const char kPage[] = "https://github.com/";
+  int n = -1;
+  if (std::strncmp(pageUrl, kRaw, sizeof(kRaw) - 1) == 0) {
+    n = std::snprintf(out, static_cast<size_t>(size), "%s", pageUrl);
+  } else if (std::strncmp(pageUrl, kPage, sizeof(kPage) - 1) == 0) {
+    // <owner>/<repo>/blob/<ref>/<path>
+    const char* owner = pageUrl + sizeof(kPage) - 1;
+    const char* slash1 = std::strchr(owner, '/');
+    const char* slash2 = slash1 ? std::strchr(slash1 + 1, '/') : nullptr;
+    if (!slash1 || !slash2 || slash1 == owner || slash2 == slash1 + 1 ||
+        std::strncmp(slash2, "/blob/", 6) != 0 || slash2[6] == '\0' || slash2[6] == '/') {
+      return false;
+    }
+    const char* rest = slash2 + 6;
+    const char* file = std::strchr(rest, '/');
+    if (!file || file[1] == '\0') return false;  // a ref with no file after it
+    n = std::snprintf(out, static_cast<size_t>(size), "%s%.*s/%s", kRaw,
+                      static_cast<int>(slash2 - owner), owner, rest);
+  }
+  const int length = static_cast<int>(sizeof(kRaw) - 1);
+  bool good = n > length && n < size && n <= kFirmwareUrlLength;
+  for (int i = 0; good && i < n; ++i) {
+    if (out[i] <= ' ' || out[i] > '~') good = false;
+  }
+  if (!good) out[0] = '\0';
+  return good;
+}
+
+bool readmePath(const char* root, const char* cardId, char* out, int size) {
+  if (!root || !cardId || !cardId[0] || !out || size <= 0) return false;
+  char name[kCardIdLength + 1];
+  int n = 0;
+  for (const char* p = cardId; *p && n < kCardIdLength; ++p) {
+    const char c = *p;
+    const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                       (c >= '0' && c <= '9') || c == '-' || c == '_';
+    name[n++] = plain ? c : '_';
+  }
+  name[n] = '\0';
+  const int written = std::snprintf(out, static_cast<size_t>(size), "%s/%s/%s.md", root,
+                                    kReadmeFolder, name);
+  return written > 0 && written < size;
 }
 
 }  // namespace cards
