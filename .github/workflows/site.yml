@@ -1,0 +1,135 @@
+# Builds the site (web/build.py) and deploys it to Cloudflare at cardputer.philmill.dev.
+#
+# The flasher carries the released firmwares: the GitHub release zips of each version in
+# firmware/components/ui/include/ui/version.h, never images built from the branch, so a
+# change to the pages can't ship firmware that isn't released yet. The manuals, the
+# simulator and the preset editor's synth are built here from the checkout.
+#
+# It runs:
+#   - from the Release workflow, once the new versions are published;
+#   - on a push to main that changes the site but not the versions. A push that also
+#     changes a version waits for the Release workflow, which deploys once it's published;
+#   - by hand, from the Actions tab.
+#
+# The deploy needs two repository secrets: CLOUDFLARE_API_TOKEN, a token that can edit
+# Workers on the account (Workers Scripts: Edit; Workers Routes: Edit on the
+# philmill.dev zone, for the custom domain), and CLOUDFLARE_ACCOUNT_ID.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - web/**
+      - "!web/tests/**"
+      - host/sim/web/**
+      - host/synth-web/**
+      - host/tools/make_manual.py
+      - host/tools/manual_content.py
+      - docs/images/**
+      - midi/**
+      - demos/**
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
+  workflow_call:
+    inputs:
+      from-release:
+        description: Called by the Release workflow, which has run the tests already
+        type: boolean
+        default: false
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order: a later one waits rather than cancelling one mid-upload.
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the versions are released
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.released.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: released
+        run: |
+          versions=$(python3 -I web/build.py --versions)
+          ready=true
+          for slug in $(echo "$versions" | jq -r 'keys[]'); do
+            tag="$slug-v$(echo "$versions" | jq -r --arg s "$slug" '.[$s]')"
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "::notice::$tag isn't released yet, so the Release workflow deploys the site once it is."
+              ready=false
+            fi
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  tests:
+    needs: check
+    if: needs.check.outputs.ready == 'true' && !inputs.from-release
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    name: Build and deploy
+    needs: [check, tests]
+    # The tests are skipped when the Release workflow has run them.
+    if: >-
+      always() && needs.check.outputs.ready == 'true' &&
+      (needs.tests.result == 'success' || needs.tests.result == 'skipped')
+    # The manuals and the simulator are built as on the Mac they're made on: the manuals
+    # draw the screens with the desktop build (host/), the simulator and the synth need
+    # Emscripten.
+    runs-on: macos-latest
+    environment:
+      name: site
+      url: https://cardputer.philmill.dev/
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install reportlab fonttools pillow
+
+      - run: brew install emscripten
+
+      # cf needs Node 22.18 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+
+      - name: Download the released firmwares
+        run: |
+          versions=$(python3 -I web/build.py --versions)
+          mkdir -p releases
+          for slug in $(echo "$versions" | jq -r 'keys[]'); do
+            tag="$slug-v$(echo "$versions" | jq -r --arg s "$slug" '.[$s]')"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir releases
+          done
+          ls -l releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - run: python3 -I web/build.py --skip-build --from-releases releases
+
+      - run: npx cf deploy --message "${GITHUB_SHA::7}"
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_SEND_TELEMETRY: "false"

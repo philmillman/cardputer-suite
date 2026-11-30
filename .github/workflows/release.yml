@@ -4,6 +4,7 @@
 # workshop-cardputer-v0.4.0, sistra-cardputer-v0.3.1. It runs the tests, builds the
 # firmwares (firmware.yml), and publishes each new one at that commit: its zip,
 # SHA256SUMS.txt, and notes from its section of the changelog (web/src/changes/index.html).
+# Once every new one is published, it deploys the site with them (site.yml).
 #
 # A version that's already released is left alone, so running it by hand is safe.
 name: Release
@@ -86,3 +87,13 @@ jobs:
           out/${{ matrix.slug }}/*.zip out/${{ matrix.slug }}/SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
+
+  site:
+    name: Deploy the site
+    needs: publish
+    uses: ./.github/workflows/site.yml
+    with:
+      from-release: true
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

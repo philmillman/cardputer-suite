@@ -11,6 +11,9 @@ Run from anywhere:
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
     python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
+    python3 -I web/build.py --skip-build --from-releases DIR
+                                           # the site with the released firmwares: the zips
+                                           # of each version in version.h, from DIR
     python3 -I web/build.py --versions     # each firmware's version, as JSON, and nothing else
 
 Each firmware has its own version (firmware/components/ui/include/ui/version.h) and its
@@ -106,7 +109,36 @@ def otadata_for_ota0(size):
     return bytes(data)
 
 
+# With --from-releases, the images out of the release zips, by build: {"app": {"firmware.bin":
+# data, ...}, ...}. read() takes them from here instead of firmware/.pio/build.
+FROM_RELEASES = {}
+
+
+def load_releases(folder):
+    """Reads the images the site carries out of the release zips in `folder`, one for each
+    firmware's version in version.h (<release name>-<version>.zip, as release() writes and
+    the GitHub releases carry), so the site offers what was released, not what's on the
+    branch. Each zip has the bootloader and partition table its build was made with."""
+    versions = firmware_versions()
+    for slug, _, images, _ in RELEASES:
+        stem = "%s-%s" % (slug, versions[slug])
+        path = os.path.join(folder, stem + ".zip")
+        if not os.path.isfile(path):
+            raise SystemExit("build.py: %s is missing" % path)
+        env = RELEASE_BUILDS[slug]
+        with zipfile.ZipFile(path) as zf:
+            for source, inzip in images:
+                name = os.path.basename(source)  # bootloader.bin, partitions.bin, firmware.bin
+                if name.startswith("otadata"):
+                    continue  # made here, not built
+                FROM_RELEASES.setdefault(env, {})[name] = zf.read(stem + "/" + inzip)
+
+
 def read(env, name):
+    if FROM_RELEASES:
+        if name not in FROM_RELEASES.get(env, {}):
+            raise SystemExit("build.py: the release zips have no %s for %s" % (name, env))
+        return FROM_RELEASES[env][name]
     path = os.path.join(BUILD, env, name)
     if not os.path.exists(path):
         raise SystemExit("build.py: %s is missing; run without --skip-build" % path)
@@ -257,6 +289,9 @@ RELEASES = [
     ], "It has the board to itself, with its own partition table: it replaces Bay Mud and\n"
        "Workshop Cardputer, and Bay Mud's presets and projects."),
 ]
+
+# The PlatformIO build each release's images come from.
+RELEASE_BUILDS = {"bay-mud": "app", "workshop-cardputer": "cards", "sistra-cardputer": "sistra"}
 
 SITE = "https://cardputer.philmill.dev/"
 
@@ -426,6 +461,8 @@ def main():
                         help="package the synth last made by make synth-web in host/")
     parser.add_argument("--release", metavar="DIR",
                         help="write only the three firmwares, as release zips, to DIR")
+    parser.add_argument("--from-releases", metavar="DIR",
+                        help="take the firmwares from the release zips in DIR, with --skip-build")
     parser.add_argument("--versions", action="store_true",
                         help="print each firmware's version as JSON, and do nothing else")
     args = parser.parse_args()
@@ -434,7 +471,11 @@ def main():
         print(json.dumps(firmware_versions()))
         return
 
-    if not args.skip_build:
+    if args.from_releases:
+        if not args.skip_build or args.release:
+            raise SystemExit("build.py: --from-releases goes with --skip-build, for the site")
+        load_releases(args.from_releases)
+    elif not args.skip_build:
         # Clean first: an incremental build can miss source files added since the last one.
         for env in ("app", "cards", "sistra"):
             subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
@@ -494,7 +535,8 @@ def main():
                      (("baymud", "bay-mud"), ("workshop", "workshop-cardputer"),
                       ("sistra", "sistra-cardputer"))},
         "commit": git("rev-parse", "--short", "HEAD"),
-        "dirty": bool(git("status", "--porcelain", "--", "firmware")),
+        # Released firmware is as it was released, whatever the checkout has.
+        "dirty": not FROM_RELEASES and bool(git("status", "--porcelain", "--", "firmware")),
         "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "parts": parts,
     }
