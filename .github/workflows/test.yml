@@ -1,5 +1,10 @@
 # The desktop tests of all three firmwares, and the web pages' tests, on every pull request
-# and push to main. The Release workflow runs them too, before it builds a release.
+# and push to main. Each set runs only when something it reads has changed: the firmware
+# tests for the firmware's components, host/, the files the tests load (midi/, profiles/,
+# demos/) and the changelog and flasher pages the version tests check; the web tests for
+# web/. A change to this workflow runs both, and so does a run with nothing to compare
+# against (a new branch, or a run by hand). The Release workflow runs them all, before it
+# builds a release.
 name: Tests
 
 on:
@@ -7,13 +12,72 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    inputs:
+      all:
+        description: Run every test, whatever changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      host: ${{ steps.diff.outputs.host }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      # A pull request checks out its merge into the base, whose first parent is the base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          base=
+          if [ "$ALL" = "true" ]; then
+            echo "Running every test."
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            base=HEAD^1
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$BEFORE" ] &&
+               [ "$BEFORE" != "0000000000000000000000000000000000000000" ] &&
+               git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+          else
+            echo "Nothing to compare against, so running every test."
+          fi
+
+          host=false
+          web=false
+          if [ -z "$base" ]; then
+            host=true
+            web=true
+          else
+            echo "Changed since $base:"
+            while IFS= read -r path; do
+              echo "  $path"
+              case "$path" in
+                .github/workflows/test.yml) host=true; web=true ;;
+                firmware/components/* | host/* | midi/* | profiles/* | demos/* | \
+                web/src/index.html | web/src/changes/index.html) host=true ;;
+              esac
+              case "$path" in
+                web/*) web=true ;;
+              esac
+            done < <(git diff --name-only "$base" HEAD)
+          fi
+          echo "Firmware tests: $host. Web tests: $web."
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+        env:
+          ALL: ${{ inputs.all }}
+          BEFORE: ${{ github.event.before }}
+
   host:
     name: Firmware tests on a desktop
+    needs: changes
+    if: needs.changes.outputs.host == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +89,8 @@ jobs:
 
   web:
     name: Web page tests
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -20,6 +20,7 @@ built on the same drivers and the same UI, and flashed from a browser at
 
 ## Bay Mud
 
+
 ![Bay Mud's start-up: the red skull opens and the logo flies out](docs/images/splash.gif)
 
 A synth, sequencer and LFO firmware, with three modes used one at a time:
@@ -54,6 +55,7 @@ taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md) has why.
 
 ## Workshop Cardputer
 
+
 ![Workshop Cardputer's start-up: a program card drops into a Workshop Computer](docs/images/cards-splash.gif)
 
 Writes firmware to the program card in a Music Thing Modular
@@ -75,6 +77,7 @@ cable.
 voltage on the cable.
 
 ## Sistra Cardputer
+
 
 ![Sistra Cardputer's start-up: Sistra's logo, with rings rippling out](docs/images/sistra-splash.gif)
 
@@ -119,6 +122,7 @@ everything on the SD card survive either way.
 
 ## Flashing
 
+
 The easiest way is the web flasher at
 [cardputer.philmill.dev](https://cardputer.philmill.dev), in Chrome or Edge. Tick Bay Mud,
 Workshop Cardputer or both, or Sistra Cardputer on its own, put the board in download
@@ -149,6 +153,7 @@ them from a card reader, in Chrome or Edge, writing straight to the card:
 
 ## Building
 
+
 Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `firmware/`.
 
 | Firmware | Build | Upload |
@@ -162,10 +167,11 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 (`pio run -e <build> -t clean`), or the link can miss it.
 
 GitHub Actions runs the desktop and web tests on each pull request and push to `main`
-(`.github/workflows/test.yml`). The firmware is built when a release is made, below. To
-build it on GitHub without releasing, run the Firmware workflow
-(`.github/workflows/firmware.yml`) from the Actions tab: it keeps the images and
-`firmware.elf` as the run's artifacts, and "Every build" builds the debug and bring-up
+(`.github/workflows/test.yml`), each set only when something it reads has changed. The
+firmware is built when a release is made, below. To build it on GitHub without releasing,
+run the Firmware workflow (`.github/workflows/firmware.yml`) from the Actions tab: it
+keeps the images and `firmware.elf` as the run's artifacts, builds only the releases named
+in "Only these releases" if any are, and "Every build" builds the debug and bring-up
 builds too.
 
 ## Releasing
@@ -181,16 +187,19 @@ Each firmware has its own version, and its own releases. To release one:
 
 When a push to `main` changes `version.h`, the Release workflow
 (`.github/workflows/release.yml`) looks for each firmware's version among the releases. For
-each one that's new, it runs the tests, builds the firmwares, and publishes
+each one that's new, it runs the tests, builds that firmware, and publishes
 `workshop-cardputer-v0.4.1` (say) at that commit: `workshop-cardputer-0.4.1.zip` and
-`SHA256SUMS.txt`, with the changelog section as its notes. A version that's already
-released is skipped, so the workflow can also be run by hand, say to retry one that
-failed. `python3 -I web/build.py --release out` makes the same files on this computer, a
-folder per firmware, and `--versions` prints the three versions.
+`SHA256SUMS.txt`, with the changelog section as its notes. Only the new firmwares are
+built, though Workshop Cardputer needs Bay Mud's build too: its zip has Bay Mud's
+bootloader and partition table. A version that's already released is skipped, so the
+workflow can also be run by hand, say to retry one that failed.
+`python3 -I web/build.py --release out` makes the same files on this computer, a folder
+per firmware; `--only workshop-cardputer` makes just that one, `--builds` prints the
+builds a release needs, and `--versions` prints the three versions.
 
 Up to 0.3.0 the three firmwares were numbered together. Each has its own changelog section
 and release for each of those versions it was built in (`bay-mud-v0.3.0` and so on), so
-the badges at the top each show one firmware's latest. Once a release is published, the
+the badge in each firmware's section shows its latest. Once a release is published, the
 workflow deploys the web flasher with it, as below.
 
 ## The web flasher
@@ -250,7 +259,8 @@ workflow publishes a new version, and on a push to `main` that changes the site 
 version. Its flasher carries the released firmwares, the release zips of each version in
 `version.h`, rather than images built from the branch, so a page change never ships
 firmware that isn't released; `python3 -I web/build.py --skip-build --from-releases DIR`
-does the same with zips in `DIR`. It needs the repository secrets `CLOUDFLARE_API_TOKEN`
+does the same with zips in `DIR`. The manuals, the simulator and the synth are rebuilt only
+when something they're made from has changed, and come from the cache otherwise. It needs the repository secrets `CLOUDFLARE_API_TOKEN`
 (a token that can edit the account's Workers and the zone's Workers routes) and
 `CLOUDFLARE_ACCOUNT_ID`.
 
@@ -309,6 +319,7 @@ Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has how
 and test a change. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
+
 
 The code is under the [MIT License](LICENSE). Some files in the repo come from elsewhere
 and keep their own terms:

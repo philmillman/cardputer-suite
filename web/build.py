@@ -11,6 +11,10 @@ Run from anywhere:
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
     python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
+    python3 -I web/build.py --release out --only workshop-cardputer
+                                           # only that release, built from what it needs
+    python3 -I web/build.py --builds workshop-cardputer
+                                           # the builds it needs, as JSON: ["app", "cards"]
     python3 -I web/build.py --skip-build --from-releases DIR
                                            # the site with the released firmwares: the zips
                                            # of each version in version.h, from DIR
@@ -20,8 +24,9 @@ Each firmware has its own version (firmware/components/ui/include/ui/version.h) 
 own releases. `--release` is what the Release workflow (.github/workflows/release.yml)
 runs: a folder per firmware, out/<release name>/, each with the firmware's zip (its images,
 the esptool command that writes them, and the licences), SHA256SUMS.txt, and the release's
-title and notes, from the version's section of the changelog. The workflow publishes the
-ones whose version is new. It takes --skip-build too, and leaves web/dist alone.
+title and notes, from the version's section of the changelog. The workflow builds and
+publishes only the ones whose version is new, with --only. It takes --skip-build too, and
+leaves web/dist alone.
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -48,6 +53,8 @@ WEB = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB)
 FIRMWARE = os.path.join(ROOT, "firmware")
 BUILD = os.path.join(FIRMWARE, ".pio", "build")
+# The PlatformIO builds the flasher and the releases carry.
+BUILDS = ("app", "cards", "sistra")
 SRC = os.path.join(WEB, "src")
 DIST = os.path.join(WEB, "dist")
 HOST = os.path.join(ROOT, "host")
@@ -221,45 +228,57 @@ def firmware_versions():
     return versions
 
 
-def firmware_files():
+def firmware_files(builds=BUILDS):
     """Every image the flasher can write, by its path under firmware/, with its offset:
-    {"baymud/firmware.bin": (data, 0x10000), ...}. Checks the builds fit their slots."""
-    table = partitions()
-    for name in ("otadata", "factory", "ota_0"):
-        if name not in table:
-            raise SystemExit("build.py: no %s in partitions.csv" % name)
-    otadata_offset, otadata_size = table["otadata"]
+    {"baymud/firmware.bin": (data, 0x10000), ...}. Only those of the PlatformIO builds in
+    `builds`, which the Release workflow limits to the firmwares it's releasing; cards'
+    image goes with app's bootloader and partition table, so it needs app too. Checks the
+    builds fit their slots."""
+    files = {}
+    if "cards" in builds and "app" not in builds:
+        raise SystemExit("build.py: cards' images go with app's bootloader and partition table")
+    if "app" in builds:
+        table = partitions()
+        for name in ("otadata", "factory", "ota_0"):
+            if name not in table:
+                raise SystemExit("build.py: no %s in partitions.csv" % name)
+        otadata_offset, otadata_size = table["otadata"]
 
-    if read("app", "partitions.bin") != read("cards", "partitions.bin"):
-        raise SystemExit("build.py: app and cards were built with different partition tables")
-    for env, slot in (("app", "factory"), ("cards", "ota_0")):
-        size = len(read(env, "firmware.bin"))
-        if size > table[slot][1]:
-            raise SystemExit("build.py: %s's firmware.bin doesn't fit in %s" % (env, slot))
+        if "cards" in builds and read("app", "partitions.bin") != read("cards", "partitions.bin"):
+            raise SystemExit("build.py: app and cards were built with different partition tables")
+        for env, slot in (("app", "factory"), ("cards", "ota_0")):
+            if env not in builds:
+                continue
+            size = len(read(env, "firmware.bin"))
+            if size > table[slot][1]:
+                raise SystemExit("build.py: %s's firmware.bin doesn't fit in %s" % (env, slot))
 
-    sistra_table = partitions("partitions_sistra.csv")
-    for name in ("otadata", "factory"):
-        if name not in sistra_table:
-            raise SystemExit("build.py: no %s in partitions_sistra.csv" % name)
-    if len(read("sistra", "firmware.bin")) > sistra_table["factory"][1]:
-        raise SystemExit("build.py: sistra's firmware.bin doesn't fit in its factory slot")
-    sistra_otadata_offset, sistra_otadata_size = sistra_table["otadata"]
-
-    return {
         # app's bootloader is the one `pio run -e app -t upload` writes.
-        "common/bootloader.bin": (read("app", "bootloader.bin"), 0x0),
-        "common/partitions.bin": (read("app", "partitions.bin"), 0x8000),
-        "common/otadata-factory.bin": (b"\xff" * otadata_size, otadata_offset),
-        "common/otadata-ota0.bin": (otadata_for_ota0(otadata_size), otadata_offset),
-        "baymud/firmware.bin": (read("app", "firmware.bin"), table["factory"][0]),
-        "workshop/firmware.bin": (read("cards", "firmware.bin"), table["ota_0"][0]),
+        files["common/bootloader.bin"] = (read("app", "bootloader.bin"), 0x0)
+        files["common/partitions.bin"] = (read("app", "partitions.bin"), 0x8000)
+        files["common/otadata-factory.bin"] = (b"\xff" * otadata_size, otadata_offset)
+        files["common/otadata-ota0.bin"] = (otadata_for_ota0(otadata_size), otadata_offset)
+        files["baymud/firmware.bin"] = (read("app", "firmware.bin"), table["factory"][0])
+        if "cards" in builds:
+            files["workshop/firmware.bin"] = (read("cards", "firmware.bin"), table["ota_0"][0])
+
+    if "sistra" in builds:
+        sistra_table = partitions("partitions_sistra.csv")
+        for name in ("otadata", "factory"):
+            if name not in sistra_table:
+                raise SystemExit("build.py: no %s in partitions_sistra.csv" % name)
+        if len(read("sistra", "firmware.bin")) > sistra_table["factory"][1]:
+            raise SystemExit("build.py: sistra's firmware.bin doesn't fit in its factory slot")
+        sistra_otadata_offset, sistra_otadata_size = sistra_table["otadata"]
+
         # Sistra Cardputer's own set. Blank otadata, so an older one pointing at ota_0
         # doesn't stay behind.
-        "sistra/bootloader.bin": (read("sistra", "bootloader.bin"), 0x0),
-        "sistra/partitions.bin": (read("sistra", "partitions.bin"), 0x8000),
-        "sistra/otadata.bin": (b"\xff" * sistra_otadata_size, sistra_otadata_offset),
-        "sistra/firmware.bin": (read("sistra", "firmware.bin"), sistra_table["factory"][0]),
-    }
+        files["sistra/bootloader.bin"] = (read("sistra", "bootloader.bin"), 0x0)
+        files["sistra/partitions.bin"] = (read("sistra", "partitions.bin"), 0x8000)
+        files["sistra/otadata.bin"] = (b"\xff" * sistra_otadata_size, sistra_otadata_offset)
+        files["sistra/firmware.bin"] = (read("sistra", "firmware.bin"),
+                                        sistra_table["factory"][0])
+    return files
 
 
 # What goes in each release zip: its name, the firmware's name, the images under firmware/
@@ -290,8 +309,17 @@ RELEASES = [
        "Workshop Cardputer, and Bay Mud's presets and projects."),
 ]
 
-# The PlatformIO build each release's images come from.
+# The PlatformIO build each release's firmware comes from.
 RELEASE_BUILDS = {"bay-mud": "app", "workshop-cardputer": "cards", "sistra-cardputer": "sistra"}
+
+
+def builds_for(release_names):
+    """The PlatformIO builds the given releases need, in BUILDS order: each one's own, and
+    app's for Workshop Cardputer, whose zip has Bay Mud's bootloader and partition table."""
+    needed = {RELEASE_BUILDS[name] for name in release_names}
+    if "cards" in needed:
+        needed.add("app")
+    return [env for env in BUILDS if env in needed]
 
 SITE = "https://cardputer.philmill.dev/"
 
@@ -413,13 +441,15 @@ https://github.com/philmillman/cardputer-suite
 """.format(name=name, version=version, site=SITE, args=args, note=note)
 
 
-def release(out):
+def release(out, only=None):
     """Writes each firmware's release to out/<release name>/: its zip, SHA256SUMS.txt,
-    title.txt and notes.md."""
+    title.txt and notes.md. With `only`, just those releases, from just the builds they
+    need."""
     versions = firmware_versions()
-    files = firmware_files()
+    releases = [r for r in RELEASES if only is None or r[0] in only]
+    files = firmware_files(builds_for(r[0] for r in releases))
     offsets = {path: offset for path, (_, offset) in files.items()}
-    for slug, name, images, note in RELEASES:
+    for slug, name, images, note in releases:
         version = versions[slug]
         title, notes = changelog_notes(slug, version)
         folder = os.path.join(out, slug)
@@ -449,6 +479,16 @@ def release(out):
         print("%s is ready: %s %s: %s" % (folder, name, version, title))
 
 
+def names_list(text):
+    """A comma-separated list of release names, as --only and --builds take them."""
+    names = [name for name in text.split(",") if name]
+    for name in names:
+        if name not in RELEASE_BUILDS:
+            raise argparse.ArgumentTypeError("no release named %s (%s)"
+                                             % (name, ", ".join(RELEASE_BUILDS)))
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skip-build", action="store_true",
@@ -461,6 +501,11 @@ def main():
                         help="package the synth last made by make synth-web in host/")
     parser.add_argument("--release", metavar="DIR",
                         help="write only the three firmwares, as release zips, to DIR")
+    parser.add_argument("--only", metavar="NAMES", type=names_list,
+                        help="with --release, only these releases (bay-mud,sistra-cardputer)")
+    parser.add_argument("--builds", metavar="NAMES", type=names_list,
+                        help="print the PlatformIO builds these releases need as JSON, "
+                             "and do nothing else")
     parser.add_argument("--from-releases", metavar="DIR",
                         help="take the firmwares from the release zips in DIR, with --skip-build")
     parser.add_argument("--versions", action="store_true",
@@ -470,6 +515,11 @@ def main():
     if args.versions:
         print(json.dumps(firmware_versions()))
         return
+    if args.builds is not None:
+        print(json.dumps(builds_for(args.builds)))
+        return
+    if args.only is not None and not args.release:
+        raise SystemExit("build.py: --only goes with --release")
 
     if args.from_releases:
         if not args.skip_build or args.release:
@@ -477,12 +527,12 @@ def main():
         load_releases(args.from_releases)
     elif not args.skip_build:
         # Clean first: an incremental build can miss source files added since the last one.
-        for env in ("app", "cards", "sistra"):
+        for env in builds_for(args.only) if args.only is not None else BUILDS:
             subprocess.run(["pio", "run", "-e", env, "-t", "clean"], cwd=FIRMWARE, check=True)
             subprocess.run(["pio", "run", "-e", env], cwd=FIRMWARE, check=True)
 
     if args.release:
-        release(args.release)
+        release(args.release, args.only)
         return
 
     files = firmware_files()
