@@ -59,7 +59,7 @@ jobs:
     outputs:
       ready: ${{ steps.released.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: released
         run: |
           versions=$(python3 -I web/build.py --versions)
@@ -87,25 +87,29 @@ jobs:
     if: >-
       always() && needs.check.outputs.ready == 'true' &&
       (needs.tests.result == 'success' || needs.tests.result == 'skipped')
-    # The manuals and the simulator are built as on the Mac they're made on: the manuals
-    # draw the screens with the desktop build (host/), the simulator and the synth need
-    # Emscripten.
-    runs-on: macos-latest
+    # The manuals draw the screens with the desktop build (host/), made with clang++ as on a
+    # Mac; the simulator and the synth need Emscripten, the same version as on the Mac.
+    runs-on: ubuntu-latest
     environment:
       name: site
       url: https://cardputer.philmill.dev/
+    env:
+      CXX: clang++
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install reportlab fonttools pillow
 
-      - run: brew install emscripten
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 7.0.1
+          actions-cache-folder: emsdk-cache
 
       # cf needs Node 22.18 or later.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm

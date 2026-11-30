@@ -25,14 +25,14 @@ jobs:
       matrix:
         env: ${{ fromJSON(inputs.all && '["app", "cards", "sistra", "app-release", "cards-diag", "sistra-release", "sistra-bench", "bringup", "diag", "release"]' || '["app", "cards", "sistra"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       # PlatformIO downloads ESP-IDF and the compiler on its first build: about 1GB.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.platformio
@@ -48,7 +48,7 @@ jobs:
       # The three the flasher and the releases carry. firmware.elf is for decoding the
       # addresses in a crash report (firmware/main/app/crash_log.h).
       - if: contains(fromJSON('["app", "cards", "sistra"]'), matrix.env)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.env }}
           include-hidden-files: true
@@ -64,24 +64,24 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware-app
           path: firmware/.pio/build/app
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware-cards
           path: firmware/.pio/build/cards
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware-sistra
           path: firmware/.pio/build/sistra
 
       - run: python3 -I web/build.py --skip-build --release out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release
           if-no-files-found: error

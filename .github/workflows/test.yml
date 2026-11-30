@@ -14,17 +14,21 @@ permissions:
 jobs:
   host:
     name: Firmware tests on a desktop
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # clang++ as on a Mac. make's own default for CXX is g++, which the Makefile's
+      # CXX ?= clang++ doesn't override, so it's set here.
       - run: make -C host test
+        env:
+          CXX: clang++
 
   web:
     name: Web page tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node --test "web/tests/*.test.mjs"
