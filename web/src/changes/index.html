@@ -29,6 +29,47 @@
         or 0.1.0-dev, whichever build they have.</p>
     </header>
 
+    <section class="step" id="workshop-cardputer-v0.4.0">
+      <div class="chapter-head"><span class="pill">0.4.0</span><h2>Panel controls</h2></div>
+      <p class="dim">30 November 2026 &middot; Workshop Cardputer</p>
+      <p>Each card in the catalogue can now say what it does with the Computer's panel: what
+        the knobs, the switch, the jacks and the LEDs are for, as its maker wrote it down.</p>
+
+      <h3>Panel controls</h3>
+      <ul class="steps">
+        <li>A card's page has a new <strong>Panel controls</strong> row, between its firmware
+          and About this card.</li>
+        <li>It lists the knobs, the switch, the jacks in and out and the LEDs, in the order
+          they are on the panel, each by the name printed there with the card's label and
+          description. A jack used as something its name doesn't say, like an audio input
+          taking CV, says so.</li>
+        <li>Where the switch changes what things do, <kbd>Space</kbd> steps through a view
+          for each position, or through a card's own layouts, starting on the one the card's
+          page on the Workshop Computer site shows first.</li>
+      </ul>
+
+      <h3>READMEs</h3>
+      <ul class="steps">
+        <li>The few cards that don't describe their panel have a <strong>README</strong> row
+          instead: the card's README as plain text, without its pictures and videos.</li>
+        <li><kbd>Enter</kbd> fetches a README that isn't on the SD card yet over WiFi, and
+          <kbd>r</kbd> fetches it again.</li>
+        <li>The <a href="../sd/">SD card page</a> and the fetch_cards.py script copy those
+          READMEs too, so they're there without WiFi. The page also removes READMEs no card
+          wants any more.</li>
+      </ul>
+
+      <h3>The catalogue</h3>
+      <ul class="steps">
+        <li>The first start after updating spends a few seconds reading the catalogue again,
+          to pick up the panels. The SD card needn't be filled again.</li>
+        <li>Accents and symbols in the catalogue's words: &asymp; now shows as ~, and &ne; as
+          !=.</li>
+      </ul>
+      <p class="hint">Not yet tried on a board: the panel page, and fetching a README over
+        WiFi.</p>
+    </section>
+
     <section class="step" id="v0.3.0">
       <div class="chapter-head"><span class="pill">0.3.0</span><h2>Modulation</h2></div>
       <p class="dim">29 November 2026 &middot; Bay Mud and Sistra Cardputer</p>
