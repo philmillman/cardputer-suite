@@ -27,7 +27,7 @@ jobs:
       releases: ${{ steps.versions.outputs.releases }}
       new: ${{ steps.versions.outputs.new }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: versions
         run: |
           versions=$(python3 -I web/build.py --versions)
@@ -74,7 +74,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.check.outputs.releases) }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release
           path: out
