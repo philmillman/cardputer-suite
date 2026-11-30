@@ -1,12 +1,5 @@
 # Cardputer Suite
 
-[![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
-[![Bay Mud](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=bay-mud-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=bay-mud&expanded=true)
-[![Workshop Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=workshop-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=workshop-cardputer&expanded=true)
-[![Sistra Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=sistra-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=sistra-cardputer&expanded=true)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-8a4baf)](https://cardputer.philmill.dev)
-
 *by øart*
 
 Three firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
@@ -20,6 +13,7 @@ built on the same drivers and the same UI, and flashed from a browser at
 
 ## Bay Mud
 
+[![Bay Mud](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=bay-mud-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=bay-mud&expanded=true)
 
 ![Bay Mud's start-up: the red skull opens and the logo flies out](docs/images/splash.gif)
 
@@ -55,6 +49,7 @@ taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md) has why.
 
 ## Workshop Cardputer
 
+[![Workshop Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=workshop-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=workshop-cardputer&expanded=true)
 
 ![Workshop Cardputer's start-up: a program card drops into a Workshop Computer](docs/images/cards-splash.gif)
 
@@ -78,6 +73,7 @@ voltage on the cable.
 
 ## Sistra Cardputer
 
+[![Sistra Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=sistra-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=sistra-cardputer&expanded=true)
 
 ![Sistra Cardputer's start-up: Sistra's logo, with rings rippling out](docs/images/sistra-splash.gif)
 
@@ -122,6 +118,7 @@ everything on the SD card survive either way.
 
 ## Flashing
 
+[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-8a4baf)](https://cardputer.philmill.dev)
 
 The easiest way is the web flasher at
 [cardputer.philmill.dev](https://cardputer.philmill.dev), in Chrome or Edge. Tick Bay Mud,
@@ -153,6 +150,7 @@ them from a card reader, in Chrome or Edge, writing straight to the card:
 
 ## Building
 
+[![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
 
 Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `firmware/`.
 
@@ -320,6 +318,7 @@ and test a change. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 The code is under the [MIT License](LICENSE). Some files in the repo come from elsewhere
 and keep their own terms:
