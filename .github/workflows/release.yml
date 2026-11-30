@@ -5,9 +5,7 @@
 # firmwares (firmware.yml), and publishes each new one at that commit: its zip,
 # SHA256SUMS.txt, and notes from its section of the changelog (web/src/changes/index.html).
 #
-# A version that's already released is left alone, so running it by hand is safe. Up to
-# 0.3.0 the three shared one version and one release, tagged v0.3.0, which each also has
-# as its own (bay-mud-v0.3.0 and so on).
+# A version that's already released is left alone, so running it by hand is safe.
 name: Release
 
 on:
