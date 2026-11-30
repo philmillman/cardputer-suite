@@ -1,7 +1,9 @@
 # Cardputer Suite
 
 [![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/philmillman/cardputer-suite)](https://github.com/philmillman/cardputer-suite/releases/latest)
+[![Bay Mud](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=bay-mud-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=bay-mud&expanded=true)
+[![Workshop Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=workshop-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=workshop-cardputer&expanded=true)
+[![Sistra Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=sistra-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=sistra-cardputer&expanded=true)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-8a4baf)](https://cardputer.philmill.dev)
 
@@ -187,9 +189,11 @@ failed. `python3 -I web/build.py --release out` makes the same files on this com
 folder per firmware, and `--versions` prints the three versions.
 
 Up to 0.3.0 the three firmwares shared one version and one release, tagged `v0.3.0`, and
-those changelog sections' ids are the version alone (`id="v0.3.0"`). A firmware still on
-one of those versions counts as released by it. The web flasher is deployed separately, as
-below.
+those changelog sections' ids are the version alone (`id="v0.3.0"`): such a section is the
+newest of any firmware still on that version. Each firmware's 0.3.0 is also released on
+its own (`bay-mud-v0.3.0` and so on, with the same zips), so every firmware has its own
+releases, and the badges at the top each show one firmware's latest. The web flasher is
+deployed separately, as below.
 
 ## The web flasher
 
