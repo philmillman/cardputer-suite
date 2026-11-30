@@ -10,7 +10,7 @@ import {
   chartsInTree, chartProblem, chartSummary,
   sampleFolder, sampleSubfolder, sampleFileName, freeSampleName, isSoundFile, prepareSamples, toPcm16, wavFile,
   poolSeconds, poolBytesFor,
-  catalogueCards, knownHashes, cardOnCard, cardMatches, hex, sameBytes,
+  catalogueCards, knownHashes, knownReadmes, cardOnCard, cardMatches, hex, sameBytes,
 } from "./sd-lib.js";
 import { canPickFolders, pickCard as askForCard, folderIn, files, readBytes, writeBytes, remove } from "./sd-fs.js";
 
@@ -625,6 +625,8 @@ const cards = {
   printBytes: null,   // firmware-fingerprints.json as downloaded
   have: new Set(),    // hashes with a .uf2 on the card
   stale: [],          // .uf2 files on the card the catalogue doesn't know
+  readmes: [],        // .md files in wscards/readme on the card
+  staleReadmes: [],   // the ones no card wants any more
   picked: new Set(),  // card ids
 };
 const cardsLog = logger("cards-log");
@@ -635,6 +637,7 @@ async function cardsScan() {
   const uf2 = await folder("wscards/uf2");
   const names = [...(await files(uf2)).keys()].filter((n) => /^[0-9a-f]{64}\.uf2$/i.test(n));
   for (const name of names) cards.have.add(name.slice(0, 64).toLowerCase());
+  cards.readmes = [...(await files(await folder(CARDS.readmeFolder))).keys()].filter((n) => /\.md$/i.test(n));
   const catalogue = await folder("wscards").then((d) => d && readBytes(d, "cards.json")).catch(() => null);
   status("cards-status",
     catalogue ? `The card has the catalogue and ${plural(names.length, "firmware")}.`
@@ -665,9 +668,12 @@ function cardsRender() {
   if (!cards.list) return;
   const known = knownHashes(cards.list);
   cards.stale = [...cards.have].filter((s) => !known.has(s));
+  const wanted = knownReadmes(cards.list);
+  cards.staleReadmes = cards.readmes.filter((n) => !wanted.has(n.toLowerCase()));
+  const n = cards.stale.length + cards.staleReadmes.length;
   const prune = $("cards-prune");
-  prune.hidden = !cards.stale.length;
-  prune.textContent = `Remove ${plural(cards.stale.length, "firmware")} no longer in the catalogue`;
+  prune.hidden = !n;
+  prune.textContent = `Remove ${plural(n, cards.staleReadmes.length ? "file" : "firmware")} no longer in the catalogue`;
 
   const query = $("cards-search").value;
   const show = document.querySelector('input[name="cards-show"]:checked').value;
@@ -723,6 +729,26 @@ async function cardsCopy() {
       await writeBytes(base, "fingerprints.json", cards.printBytes);
     }
     cardsLog.line(`cards.json: ${kb(cards.bytes.length)}, ${changed ? "copied" : "unchanged"}`);
+
+    // The README of every card with no panel text, which the board shows instead. They have
+    // no hash (the address is pinned to a commit), so they're fetched each time.
+    const withReadme = cards.list.filter((c) => c.readme);
+    if (withReadme.length) {
+      const readmes = await folder(CARDS.readmeFolder, true);
+      let copied = 0, same = 0, bad = 0;
+      for (const card of withReadme) {
+        try {
+          const data = await fetchBytes(card.readme.url);
+          if (data.length > CARDS.readmeMaxBytes) throw new Error(`over ${CARDS.readmeMaxBytes / 1024} KB`);
+          if (sameBytes(data, await readBytes(readmes, card.readme.file))) same++;
+          else { await writeBytes(readmes, card.readme.file, data); copied++; }
+        } catch (error) {
+          bad++;
+          cardsLog.line(`${card.title} / README: FAILED (${error.message})`);
+        }
+      }
+      cardsLog.line(`READMEs for cards with no panel text: copied ${copied}, unchanged ${same}, failed ${bad}`);
+    }
 
     const skipBig = $("cards-skip-16mb").checked;
     const jobs = [];
@@ -786,10 +812,13 @@ async function cardsRemove(card) {
 }
 
 async function cardsPrune() {
-  if (!confirm(`Remove ${cards.stale.length} firmware file(s) the catalogue no longer lists?`)) return;
+  const n = cards.stale.length + cards.staleReadmes.length;
+  if (!confirm(`Remove ${n} file(s) the catalogue no longer lists?`)) return;
   const uf2 = await folder("wscards/uf2");
   for (const sha of cards.stale) await remove(uf2, `${sha}.uf2`);
-  cardsLog.line(`Removed ${cards.stale.length} file(s) no longer in the catalogue.`);
+  const readmes = await folder(CARDS.readmeFolder);
+  for (const name of cards.staleReadmes) await remove(readmes, name);
+  cardsLog.line(`Removed ${n} file(s) no longer in the catalogue.`);
   await cardsScan();
 }
 

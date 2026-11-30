@@ -307,6 +307,12 @@ export const CARDS = {
   catalogueUrl: "https://computer.musicthing.co.uk/cards.json",
   fingerprintsUrl: "https://computer.musicthing.co.uk/firmware-fingerprints.json",
   allowedHosts: ["raw.githubusercontent.com", "github.com"],
+  // The README of a card the catalogue has no panel text for, which the board shows in
+  // place of its panel controls: wscards/readme/<name>.md, at most 64KB.
+  readmeFolder: "wscards/readme",
+  readmeMaxBytes: 64 * 1024,
+  readmeUrlMax: 255,
+  readmeNameMax: 31,
 };
 
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -322,8 +328,59 @@ export function checkUrl(url) {
   return null;
 }
 
+// A string with something in it besides spaces.
+const hasText = (value) => typeof value === "string" && /[^ \t\n\r\v\f]/.test(value);
+const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+const labelled = (item) => isObject(item) && (hasText(item.label) || hasText(item.description));
+
+// True when the catalogue says anything about the card's panel: a label or description of
+// a control, input, output or LED, or a switch mode. The same rule as the firmware's and
+// fetch_cards.py's.
+export function hasPanelText(card) {
+  const panel = isObject(card) ? card.panel : null;
+  if (isObject(panel)) {
+    for (const section of ["controls", "inputs", "outputs"]) {
+      if (isObject(panel[section]) && Object.values(panel[section]).some(labelled)) return true;
+    }
+  }
+  if (isObject(card?.switch_modes) && Object.values(card.switch_modes).some(hasText)) return true;
+  return Array.isArray(card?.leds) && card.leds.some(labelled);
+}
+
+// The raw.githubusercontent.com address of the card's README, or null. A
+// github.com/<owner>/<repo>/blob/<ref>/<path> page becomes
+// raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>; a raw one is kept as it is.
+export function readmeRawUrl(card) {
+  const url = isObject(card) ? card.readme_url : null;
+  if (typeof url !== "string") return null;
+  const blob = "https://github.com/";
+  const raw = "https://raw.githubusercontent.com/";
+  let out;
+  if (url.startsWith(raw) && url.length > raw.length) out = url;
+  else if (url.startsWith(blob)) {
+    const parts = url.slice(blob.length).split("/");
+    const [owner, repo, kind, ref] = parts;
+    const path = parts.slice(4).join("/");
+    if (parts.length < 5 || kind !== "blob" || !owner || !repo || !ref || !path) return null;
+    out = `${raw}${owner}/${repo}/${ref}/${path}`;
+  } else return null;
+  if (out.length > CARDS.readmeUrlMax || !/^[\x21-\x7e]+$/.test(out)) return null;
+  return checkUrl(out) ? null : out;
+}
+
+// The README's file name, "<name>.md": the card's id with each byte outside A-Z a-z 0-9 _ -
+// made "_", cut to 31 characters. Null for a card with no id.
+export function readmeFileName(card) {
+  const id = isObject(card) ? card.id : null;
+  if (typeof id !== "string" || !id) return null;
+  const bytes = new TextEncoder().encode(id);
+  const name = Array.from(bytes, (b) => /[A-Za-z0-9_-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "_").join("");
+  return name.slice(0, CARDS.readmeNameMax) + ".md";
+}
+
 // The catalogue's cards, each with its firmwares cleaned up: a lower-case sha256, why it
-// can't be fetched (null if it can), and whether it needs 16MB of flash.
+// can't be fetched (null if it can), and whether it needs 16MB of flash. `readme` is
+// {url, file} for a card with no panel text whose README can be fetched, else null.
 export function catalogueCards(catalogue) {
   const cards = catalogue && Array.isArray(catalogue.cards) ? catalogue.cards : [];
   const out = [];
@@ -348,9 +405,23 @@ export function catalogueCards(catalogue) {
       about: String(card.short_description || ""),
       draft: !!card.draft,
       firmwares,
+      readme: readmeFor(card),
     });
   }
   return out;
+}
+
+function readmeFor(card) {
+  if (hasPanelText(card)) return null;
+  const url = readmeRawUrl(card);
+  const file = readmeFileName(card);
+  return url && file ? { url, file } : null;
+}
+
+// The README file names the catalogue's cards want, lower case, to tell which on the card
+// are stale.
+export function knownReadmes(cards) {
+  return new Set(cards.filter((c) => c.readme).map((c) => c.readme.file.toLowerCase()));
 }
 
 // Every firmware hash in the catalogue, to tell which files on the card are stale.
