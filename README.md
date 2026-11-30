@@ -125,7 +125,8 @@ mode, and flash. The manuals are there too, as web pages and PDFs.
 To put a board in download mode, press Fn+b on a running board, or switch it off and hold
 G0 while plugging in USB. [docs/bringup.md](docs/bringup.md#flashing) has the full steps.
 
-Each version is also a [GitHub release](https://github.com/philmillman/cardputer-suite/releases), with a zip per firmware: its
+Each firmware's versions are also [GitHub releases](https://github.com/philmillman/cardputer-suite/releases),
+tagged with the firmware's name (`workshop-cardputer-v0.4.0`), each with a zip of its
 images, a README with the `esptool.py` command that writes them, and the licences.
 
 ## The SD card
@@ -167,30 +168,38 @@ builds too.
 
 ## Releasing
 
-All three firmwares share one version, so a release carries all three. To make one:
+Each firmware has its own version, and its own releases. To release one:
 
-1. Set the new version in `firmware/components/ui/include/ui/version.h`, add its section to
-   the top of the changelog in `web/src/changes/index.html` (`id="v0.3.1"` and so on), and
-   point the flasher's "New in" line at it. `make -C host test` checks the three agree.
+1. Set its new version in `firmware/components/ui/include/ui/version.h` (`kBayMudVersion`,
+   `kWorkshopVersion` or `kSistraVersion`), add its section to the top of the changelog in
+   `web/src/changes/index.html`, with the firmware's release name and the version as its id
+   (`id="bay-mud-v0.3.1"`, `id="workshop-cardputer-v0.4.1"`, `id="sistra-cardputer-v0.3.1"`),
+   and point the flasher's "New in" line at it. `make -C host test` checks they agree.
 2. Merge it to `main`.
 
-When a push to `main` changes `version.h` to a version with no release yet, the Release
-workflow (`.github/workflows/release.yml`) runs the tests, builds the firmwares, and
-publishes `v0.3.1` at that commit: `bay-mud-0.3.1.zip`, `workshop-cardputer-0.3.1.zip`,
-`sistra-cardputer-0.3.1.zip` and `SHA256SUMS.txt`, with the changelog section as its notes.
-A version that's already released is skipped, so the workflow can also be run by hand, say
-to retry one that failed. `python3 -I web/build.py --release out` makes the same files
-on this computer. The web flasher is deployed separately, as below.
+When a push to `main` changes `version.h`, the Release workflow
+(`.github/workflows/release.yml`) looks for each firmware's version among the releases. For
+each one that's new, it runs the tests, builds the firmwares, and publishes
+`workshop-cardputer-v0.4.1` (say) at that commit: `workshop-cardputer-0.4.1.zip` and
+`SHA256SUMS.txt`, with the changelog section as its notes. A version that's already
+released is skipped, so the workflow can also be run by hand, say to retry one that
+failed. `python3 -I web/build.py --release out` makes the same files on this computer, a
+folder per firmware, and `--versions` prints the three versions.
+
+Up to 0.3.0 the three firmwares shared one version and one release, tagged `v0.3.0`, and
+those changelog sections' ids are the version alone (`id="v0.3.0"`). A firmware still on
+one of those versions counts as released by it. The web flasher is deployed separately, as
+below.
 
 ## The web flasher
 
 `web/` is the flasher's page, the SD card page in `web/src/sd/`, Bay Mud's preset
 editor in `web/src/presets/`, which plays presets with the board's synth built for the
-browser (`make -C host synth-web`), and the changelog in `web/src/changes/`. All three firmwares share one version, in
-`firmware/components/ui/include/ui/version.h`, which their System pages, the flasher and
-the manuals show. A new build changes it, adds its section at the top of the changelog
-(`id="v0.3.0"` and so on), and points the flasher's "New in" line there; a desktop test
-checks the three agree. The flasher writes the same images to the same places as the uploads
+browser (`make -C host synth-web`), and the changelog in `web/src/changes/`. Each firmware has its own version, in
+`firmware/components/ui/include/ui/version.h`, which its System page, the flasher and its
+manual show. A new build of one changes its version, adds its section at the top of the
+changelog (`id="workshop-cardputer-v0.4.0"` and so on), and points the flasher's "New in"
+line there; a desktop test checks they agree. The flasher writes the same images to the same places as the uploads
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 

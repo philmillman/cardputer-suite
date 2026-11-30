@@ -15,7 +15,7 @@ namespace cards {
 class NetJobScreen;
 
 constexpr const char* kProductName = "Workshop Cardputer";
-constexpr const char* kVersion = ui::kSuiteVersion;
+constexpr const char* kVersion = ui::kWorkshopVersion;
 // The word in the header's pill.
 constexpr const char* kBadge = "WS";
 

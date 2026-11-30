@@ -1,9 +1,13 @@
-# Publishes a GitHub release when a push to main brings a new version: when kSuiteVersion
-# in firmware/components/ui/include/ui/version.h has no release yet. It runs the tests,
-# builds the three firmwares (firmware.yml), and publishes vX.Y.Z at that commit: a zip
-# each for Bay Mud, Workshop Cardputer and Sistra Cardputer, SHA256SUMS.txt, and notes from
-# the version's section of the changelog (web/src/changes/index.html). A version that's
-# already released is left alone, so running it by hand is safe.
+# Publishes a GitHub release for each firmware whose version is new when a push to main
+# changes firmware/components/ui/include/ui/version.h. Each firmware has its own version
+# there, and its own releases, tagged with its release name: bay-mud-v0.3.1,
+# workshop-cardputer-v0.4.0, sistra-cardputer-v0.3.1. It runs the tests, builds the
+# firmwares (firmware.yml), and publishes each new one at that commit: its zip,
+# SHA256SUMS.txt, and notes from its section of the changelog (web/src/changes/index.html).
+#
+# A version that's already released is left alone, so running it by hand is safe. Up to
+# 0.3.0 the three shared one version and one release, tagged v0.3.0; a firmware still on
+# such a version counts as released by it.
 name: Release
 
 on:
@@ -18,26 +22,35 @@ permissions:
 
 jobs:
   check:
-    name: Check for a new version
+    name: Check for new versions
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      new: ${{ steps.version.outputs.new }}
+      releases: ${{ steps.versions.outputs.releases }}
+      new: ${{ steps.versions.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-      - id: version
+      - id: versions
         run: |
-          version=$(sed -n 's/.*kSuiteVersion = "\(.*\)".*/\1/p' firmware/components/ui/include/ui/version.h)
-          if [ -z "$version" ]; then
-            echo "::error::No kSuiteVersion in version.h"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "v$version is already released."
+          versions=$(python3 -I web/build.py --versions)
+          echo "Versions: $versions"
+          releases="[]"
+          for slug in $(echo "$versions" | jq -r 'keys[]'); do
+            version=$(echo "$versions" | jq -r --arg s "$slug" '.[$s]')
+            tag="$slug-v$version"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "$tag is already released."
+            elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "$slug $version was released with the others, as v$version."
+            else
+              echo "$tag is new: releasing it."
+              releases=$(echo "$releases" | jq -c --arg s "$slug" --arg v "$version" \
+                '. + [{slug: $s, version: $v}]')
+            fi
+          done
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          if [ "$releases" = "[]" ]; then
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
-            echo "v$version is new: releasing it."
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
         env:
@@ -54,22 +67,26 @@ jobs:
     uses: ./.github/workflows/firmware.yml
 
   publish:
-    name: Publish v${{ needs.check.outputs.version }}
+    name: Publish ${{ matrix.slug }}-v${{ matrix.version }}
     needs: [check, tests, firmware]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.releases) }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: release
           path: out
       - run: >
-          gh release create "v${{ needs.check.outputs.version }}"
+          gh release create "${{ matrix.slug }}-v${{ matrix.version }}"
           --repo "$GITHUB_REPOSITORY"
           --target "$GITHUB_SHA"
-          --title "$(cat out/title.txt)"
-          --notes-file out/notes.md
-          out/*.zip out/SHA256SUMS.txt
+          --title "$(cat out/${{ matrix.slug }}/title.txt)"
+          --notes-file "out/${{ matrix.slug }}/notes.md"
+          out/${{ matrix.slug }}/*.zip out/${{ matrix.slug }}/SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
