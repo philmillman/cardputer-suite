@@ -264,8 +264,8 @@ and keep their own terms:
 - `midi/`: CC BY-SA 4.0, mostly from [pencilresearch/midi](https://github.com/pencilresearch/midi); `midi/LICENSE.txt` has the sources.
 - `demos/samples/demo/`: public domain and CC0 recordings, credited in `CREDITS.txt`.
 - `firmware/components/platform/src/bmi270_config.inl`: Bosch Sensortec's BMI270 config, BSD-3-Clause.
-- `firmware/components/cards/assets/`: Music Thing Modular's Workshop Computer artwork; see its README.
-- The Bay Mud and Sistra names and logos belong to their owners and aren't covered by the MIT License.
+- `firmware/components/cards/assets/`: Music Thing Modular's Workshop Computer artwork, used with permission; see its README.
+- The Bay Mud and Sistra names and logos belong to them and are used with their permission. They aren't covered by the MIT License.
 
 The firmware images the web flasher writes also contain ESP-IDF, TinyUSB, M5GFX, littlefs and
 other libraries; [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them and their licences.
