@@ -104,6 +104,8 @@ hash and skipping ones already there. `--no-firmware` takes the catalogue alone,
 | `wscards/cards.json` | The catalogue, as downloaded |
 | `wscards/fingerprints.json` | For naming the card in the slot, later |
 | `wscards/index.txt` | Made by the Cardputer from `cards.json`: one short record a card |
+| `wscards/panels.txt` | Made with the index: each card's panel controls |
+| `wscards/readme/<id>.md` | The README of a card whose catalogue entry doesn't describe its panel |
 | `wscards/uf2/<sha256>.uf2` | Each firmware, named by its hash |
 | `wscards/local/` | Your own files |
 
@@ -112,6 +114,19 @@ hold. It reads the file through once in small pieces and writes `index.txt`, abo
 of plain text, then keeps only each card's title and place in memory. The format is at
 the top of `firmware/components/cards/include/cards/catalog.h`. The screen's font is
 plain ASCII, so accents and curly quotes are folded to their nearest plain character.
+
+In the same pass it writes `panels.txt`, about 380KB: what each card's `info.yaml` says
+about the panel (each knob, jack and LED's label and description, the switch positions,
+and the views per switch position), which `cards.json` carries as `panel`, `switch_modes`,
+`leds` and `panel_views`. A view's entries are only the ones that differ from the panel
+as it always is. The index points at each card's block. On 30 November 2026, 142 of the
+152 cards describe their panel, and the biggest block is 9KB.
+
+The other 10 describe nothing, so the index has their README's address instead, turned
+from the github.com page the catalogue gives into raw.githubusercontent.com. Both the
+script and the SD card page copy those READMEs to `wscards/readme/`, by the same rules as
+the firmware, and the Cardputer can fetch one over WiFi. Index version 2 brought all
+this; a board with a version 1 index makes a new one from the `cards.json` it has.
 
 The firmware's own file check can be run over a folder of real firmwares, to find any it
 would refuse before a card does:
@@ -128,7 +143,7 @@ after it, which is why the check takes a file in several rising runs.
 
 | Page | What's on it |
 |---|---|
-| Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card |
+| Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card, which has its firmwares, Panel controls (or README) and About this card |
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
@@ -139,7 +154,19 @@ card starting with it. Space changes which cards show: all of them, the ones wit
 on the SD card, or the ones not on it yet. The page's title says which, and how many:
 "All cards 148", "On SD card 3", "Not on SD 137". A card's page shows who made it, its version and what it does, then
 its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
-this card" opens its longer description. A firmware that needs a 16MB card says so, here
+this card" opens its longer description.
+
+"Panel controls" shows what the card does with the Computer's panel, from its
+`info.yaml`: the knobs, the switch, the jacks in and out and the LEDs, with each one's
+name on the panel (Main, Knob X, Audio In 1, CV Out 2, LED 0), its label and its
+description, in the order they are on the panel. A jack whose type isn't the one its name
+says, like an audio input taking CV, says "(as CV)". Where the switch changes things,
+Space steps between a view for each position (or a card's own layouts, like MLRws's Grid
+and Gridless), starting on the one the site shows first. A card that doesn't describe
+its panel has "README" there instead: the card's README as plain text, without its
+pictures, videos or HTML. Enter fetches it over WiFi when it isn't on the SD card, and r
+fetches it again. The page reads what it shows from the SD card when it opens, and lets
+it go when it closes. A firmware that needs a 16MB card says so, here
 and again before it's written. Enter on one that isn't on the SD card offers to fetch it
 over WiFi.
 
