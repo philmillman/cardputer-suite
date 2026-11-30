@@ -111,7 +111,7 @@ hash and skipping ones already there. `--no-firmware` takes the catalogue alone,
 
 `cards.json` is 3MB, most of it panel drawings, which is more than the Cardputer can
 hold. It reads the file through once in small pieces and writes `index.txt`, about 140KB
-of plain text, then keeps only each card's title and place in memory. The format is at
+of plain text, then keeps only each card's title, date and place in memory. The format is at
 the top of `firmware/components/cards/include/cards/catalog.h`. The screen's font is
 plain ASCII, so accents and curly quotes are folded to their nearest plain character.
 
@@ -152,7 +152,9 @@ after it, which is why the check takes a file in several rising runs.
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. Space changes which cards show: all of them, the ones with firmware
 on the SD card, or the ones not on it yet. The page's title says which, and how many:
-"All cards 148", "On SD card 3", "Not on SD 137". A card's page shows who made it, its version and what it does, then
+"All cards 148", "On SD card 3", "Not on SD 137". Cards are listed A to Z by title; `=`
+(or `-`) switches to the most recently updated first, by the date the catalogue gives, and
+back. A card's page shows who made it, its version and what it does, then
 its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
 this card" opens its longer description.
 
@@ -537,6 +539,7 @@ With an SD card filled by `fetch_cards.py`:
       the SD card.
 - [ ] A letter jumps to a card. `,` and `/` move a screenful.
 - [x] Space goes from all cards, to those on the SD card, to those not on it, and back.
+- [ ] The list starts A to Z. `=` lists the newest first and keeps the selected card; again goes back.
 - [ ] A card fetched from its page leaves "Not on SD", and the counts change.
 - [ ] A card's page reads well, and About scrolls.
 - [x] A catalogue card writes to a real card and runs.

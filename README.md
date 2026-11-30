@@ -190,8 +190,8 @@ folder per firmware, and `--versions` prints the three versions.
 
 Up to 0.3.0 the three firmwares were numbered together. Each has its own changelog section
 and release for each of those versions it was built in (`bay-mud-v0.3.0` and so on), so
-the badges at the top each show one firmware's latest. The web flasher is
-deployed separately, as below.
+the badges at the top each show one firmware's latest. Once a release is published, the
+workflow deploys the web flasher with it, as below.
 
 ## The web flasher
 
@@ -244,6 +244,15 @@ Then each time:
 ```bash
 npm run deploy
 ```
+
+The Site workflow (`.github/workflows/site.yml`) does this on GitHub: after the Release
+workflow publishes a new version, and on a push to `main` that changes the site but no
+version. Its flasher carries the released firmwares, the release zips of each version in
+`version.h`, rather than images built from the branch, so a page change never ships
+firmware that isn't released; `python3 -I web/build.py --skip-build --from-releases DIR`
+does the same with zips in `DIR`. It needs the repository secrets `CLOUDFLARE_API_TOKEN`
+(a token that can edit the account's Workers and the zone's Workers routes) and
+`CLOUDFLARE_ACCOUNT_ID`.
 
 ## On a desktop
 

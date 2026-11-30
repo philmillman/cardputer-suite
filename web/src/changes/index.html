@@ -9,12 +9,26 @@
 </head>
 <body>
   <nav class="bar" aria-label="Site">
-    <a class="home" href="../">Flasher</a>
-    <a class="tool" href="../sd/">SD tools</a>
-    <a class="tool" href="../presets/">Presets</a>
-    <a class="tool" href="../sim/">Simulator</a>
-    <a class="tool" href="./" aria-current="page">Changes</a>
-    <span class="books"><span class="label">Manuals</span><a href="../manual/bay-mud/">Bay Mud</a><a href="../manual/workshop/">Workshop<span class="long"> Cardputer</span></a><a href="../manual/sistra/">Sistra<span class="long"> Cardputer</span></a></span>
+    <a class="home" href="../">Cardputer</a>
+    <details class="menu">
+      <summary>Tools</summary>
+      <div class="menu-list">
+        <a href="../">Flasher</a>
+        <a href="../sd/">SD tools</a>
+        <a href="../presets/">Presets</a>
+        <a href="../sim/">Simulator</a>
+      </div>
+    </details>
+    <details class="menu">
+      <summary>Manuals</summary>
+      <div class="menu-list">
+        <a href="../manual/bay-mud/">Bay Mud manual</a>
+        <a href="../manual/workshop/">Workshop Cardputer manual</a>
+        <a href="../manual/sistra/">Sistra Cardputer manual</a>
+        <a href="./" aria-current="page">Changes</a>
+      </div>
+    </details>
+    <a class="github" href="https://github.com/philmillman/cardputer-suite" aria-label="GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="word">GitHub</span></a>
   </nav>
 
   <main>
@@ -29,9 +43,37 @@
         0.1.0 or 0.1.0-dev, whichever build they have.</p>
     </header>
 
-    <section class="step" id="workshop-cardputer-v0.4.0">
-      <div class="chapter-head"><span class="pill">0.4.0</span><h2>Panel controls</h2></div>
-      <p class="dim">30 November 2026 &middot; Workshop Cardputer</p>
+    <section class="step release workshop-cardputer" id="workshop-cardputer-v0.4.1">
+      <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.4.1</span>
+        <h2>Sorting the cards</h2></div>
+      <p class="dim">30 November 2026</p>
+      <p>The catalogue was in the order of the cards' numbers, which the list doesn't show, so
+        it looked random. Now it's A to Z, and it can put the newest first.</p>
+
+      <h3>The Cards page</h3>
+      <ul class="steps">
+        <li>Cards are listed A to Z by title.</li>
+        <li><kbd>=</kbd> switches to the most recently updated first, by the date the
+          Workshop Computer site gives, and back to A to Z. The card you're on stays
+          selected.</li>
+        <li>The order holds in every view <kbd>Space</kbd> steps through: all cards, those on
+          the SD card, and those not on it.</li>
+        <li>The first start after updating spends a few seconds reading the catalogue again,
+          to pick up the dates.</li>
+      </ul>
+
+      <h3>The SD card page</h3>
+      <ul class="steps">
+        <li>The <a href="../sd/">SD card page</a>'s list of cards sorts the same ways, A to Z
+          or last updated, and shows the date each card was updated.</li>
+      </ul>
+      <p class="hint">Not yet tried on a board.</p>
+    </section>
+
+    <section class="step release workshop-cardputer" id="workshop-cardputer-v0.4.0">
+      <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.4.0</span>
+        <h2>Panel controls</h2></div>
+      <p class="dim">30 November 2026</p>
       <p>Each card in the catalogue can now say what it does with the Computer's panel: what
         the knobs, the switch, the jacks and the LEDs are for, as its maker wrote it down.</p>
 
@@ -70,9 +112,10 @@
         WiFi.</p>
     </section>
 
-    <section class="step" id="bay-mud-v0.3.0">
-      <div class="chapter-head"><span class="pill">0.3.0</span><h2>Modulation</h2></div>
-      <p class="dim">29 November 2026 &middot; Bay Mud</p>
+    <section class="step release bay-mud" id="bay-mud-v0.3.0">
+      <div class="chapter-head"><span class="firmware">Bay Mud</span><span class="pill">0.3.0</span>
+        <h2>Modulation</h2></div>
+      <p class="dim">29 November 2026</p>
       <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it,
         to move a sound. Bay Mud gets LFOs of its own, and a drive and grit effect.</p>
 
@@ -112,9 +155,10 @@
         memory and CPU it all takes there.</p>
     </section>
 
-    <section class="step" id="sistra-cardputer-v0.3.0">
-      <div class="chapter-head"><span class="pill">0.3.0</span><h2>Modulation</h2></div>
-      <p class="dim">29 November 2026 &middot; Sistra Cardputer</p>
+    <section class="step release sistra-cardputer" id="sistra-cardputer-v0.3.0">
+      <div class="chapter-head"><span class="firmware">Sistra Cardputer</span><span class="pill">0.3.0</span>
+        <h2>Modulation</h2></div>
+      <p class="dim">29 November 2026</p>
       <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it,
         to move a sound. Sistra gets an LFO on every sound, and a drive and grit effect on
         the mix.</p>
@@ -147,16 +191,18 @@
         memory and CPU it all takes there.</p>
     </section>
 
-    <section class="step" id="workshop-cardputer-v0.3.0">
-      <div class="chapter-head"><span class="pill">0.3.0</span><h2>No changes</h2></div>
-      <p class="dim">29 November 2026 &middot; Workshop Cardputer</p>
+    <section class="step release workshop-cardputer" id="workshop-cardputer-v0.3.0">
+      <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.3.0</span>
+        <h2>No changes</h2></div>
+      <p class="dim">29 November 2026</p>
       <p>No changes to Workshop Cardputer. 0.3.0 is the build that went out with Bay Mud
         and Sistra Cardputer 0.3.0, when the three firmwares were numbered together.</p>
     </section>
 
-    <section class="step" id="bay-mud-v0.2.0">
-      <div class="chapter-head"><span class="pill">0.2.0</span><h2>Presets</h2></div>
-      <p class="dim">29 November 2026 &middot; Bay Mud</p>
+    <section class="step release bay-mud" id="bay-mud-v0.2.0">
+      <div class="chapter-head"><span class="firmware">Bay Mud</span><span class="pill">0.2.0</span>
+        <h2>Presets</h2></div>
+      <p class="dim">29 November 2026</p>
       <p>Bay Mud's sounds become whole presets you can design, share and back up.</p>
       <ul class="steps">
         <li><strong>A <a href="../presets/">preset editor</a> on this site</strong> changes every
@@ -174,9 +220,10 @@
       </ul>
     </section>
 
-    <section class="step" id="bay-mud-v0.1.0">
-      <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
-      <p class="dim">Up to 26 November 2026 &middot; Bay Mud</p>
+    <section class="step release bay-mud" id="bay-mud-v0.1.0">
+      <div class="chapter-head"><span class="firmware">Bay Mud</span><span class="pill">0.1.0</span>
+        <h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026</p>
       <p>Everything before presets.</p>
       <ul class="steps">
         <li><strong>Guitar Synth:</strong> a six-voice synth for a Fishman TriplePlay, one
@@ -197,9 +244,10 @@
       </ul>
     </section>
 
-    <section class="step" id="workshop-cardputer-v0.1.0">
-      <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
-      <p class="dim">Up to 26 November 2026 &middot; Workshop Cardputer</p>
+    <section class="step release workshop-cardputer" id="workshop-cardputer-v0.1.0">
+      <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.1.0</span>
+        <h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026</p>
       <ul class="steps">
         <li>Writes Workshop Computer program cards, from the card catalogue over WiFi or from
           files on the SD card. It shares the board with Bay Mud.</li>
@@ -211,9 +259,10 @@
       </ul>
     </section>
 
-    <section class="step" id="sistra-cardputer-v0.1.0">
-      <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
-      <p class="dim">Up to 26 November 2026 &middot; Sistra Cardputer</p>
+    <section class="step release sistra-cardputer" id="sistra-cardputer-v0.1.0">
+      <div class="chapter-head"><span class="firmware">Sistra Cardputer</span><span class="pill">0.1.0</span>
+        <h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026</p>
       <ul class="steps">
         <li>A sixteen-track sampler and step sequencer, with samples from the SD card or the
           mic in a 6.7MB pool in flash, kept as 16-bit or ADPCM.</li>
@@ -233,7 +282,9 @@
     <a href="../">Flasher</a> &middot;
     <a href="../manual/bay-mud/">Bay Mud manual</a> &middot;
     <a href="../manual/workshop/">Workshop Cardputer manual</a> &middot;
-    <a href="../manual/sistra/">Sistra Cardputer manual</a>
+    <a href="../manual/sistra/">Sistra Cardputer manual</a> &middot;
+    <a href="https://github.com/philmillman/cardputer-suite">Source on GitHub</a>
   </footer>
+  <script src="../nav.js"></script>
 </body>
 </html>

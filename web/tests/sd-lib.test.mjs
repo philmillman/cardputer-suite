@@ -10,7 +10,7 @@ import {
   sampleFolder, sampleSubfolder, isSoundFile, sampleFileName, freeSampleName, soundBounds, toPcm16, wavFile, prepareSamples,
   poolSeconds, poolBytesFor,
   checkUrl, catalogueCards, knownHashes, knownReadmes, cardOnCard,
-  hasPanelText, readmeRawUrl, readmeFileName, cardMatches, hex, sameBytes,
+  hasPanelText, readmeRawUrl, readmeFileName, cardMatches, sortCards, hex, sameBytes,
 } from "../src/sd/sd-lib.js";
 
 // ---- Names
@@ -316,4 +316,26 @@ test("hex and sameBytes", () => {
   assert.ok(sameBytes(new Uint8Array([1, 2]), new Uint8Array([1, 2])));
   assert.ok(!sameBytes(new Uint8Array([1, 2]), new Uint8Array([1, 3])));
   assert.ok(!sameBytes(new Uint8Array([1]), null));
+});
+
+test("sortCards: A to Z without case by default, or newest first", () => {
+  const cards = [
+    { title: "zeta", updated: "2026-01-01" },
+    { title: "Beta", updated: "2026-11-02" },
+    { title: "alpha", updated: "" },
+    { title: "Alpha", updated: "2026-11-02" },
+  ];
+  const titles = (list) => list.map((c) => c.title);
+  assert.deepEqual(titles(sortCards(cards)), ["alpha", "Alpha", "Beta", "zeta"]);
+  assert.deepEqual(titles(sortCards(cards, "updated")), ["Alpha", "Beta", "zeta", "alpha"]);
+  assert.deepEqual(titles(cards), ["zeta", "Beta", "alpha", "Alpha"]);  // left alone
+});
+
+test("catalogueCards keeps the date a card was updated", () => {
+  const [card, other] = catalogueCards({ cards: [
+    { id: "a", metadata: { updated: "2026-11-02T10:00:00Z" } },
+    { id: "b", metadata: { updated: "last week" } },
+  ] });
+  assert.equal(card.updated, "2026-11-02");
+  assert.equal(other.updated, "");
 });

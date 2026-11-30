@@ -1067,19 +1067,52 @@ int CardsScreen::readyCount() const {
   return status.state == CatalogState::Ready ? std::max(0, status.cards) : 0;
 }
 
+void CardsScreen::order(int count) {
+  orderCount_ = std::min<int>(count, CatalogIndex::kMaxCards);
+  for (int i = 0; i < orderCount_; ++i) order_[i] = static_cast<uint16_t>(i);
+  const Sort sort = sort_;
+  Model& model = model_;
+  // Titles compare without case, and a tie keeps the site's order.
+  auto byTitle = [](const CardEntry& a, const CardEntry& b) {
+    for (int i = 0;; ++i) {
+      const int x = std::tolower(static_cast<unsigned char>(a.title[i]));
+      const int y = std::tolower(static_cast<unsigned char>(b.title[i]));
+      if (x != y || x == 0) return x - y;
+    }
+  };
+  std::stable_sort(order_, order_ + orderCount_, [&](uint16_t l, uint16_t r) {
+    CardEntry a, b;
+    model.card(l, a);
+    model.card(r, b);
+    if (sort == Sort::Updated && a.updated != b.updated) return a.updated > b.updated;
+    return byTitle(a, b) < 0;
+  });
+}
+
 void CardsScreen::rebuild(int count, int anchor) {
+  order(count);
+  // Where the anchor card falls in the order, to keep it or the nearest one after it.
+  int anchorAt = 0;
+  while (anchorAt < orderCount_ && order_[anchorAt] != anchor) ++anchorAt;
+  // A card that's gone has no place: stay on the same row, as near as the view allows.
+  const bool gone = anchorAt == orderCount_;
   listCount_ = 0;
-  const int limit = std::min<int>(count, CatalogIndex::kMaxCards);
-  for (int i = 0; i < limit; ++i) {
-    CardEntry entry;
-    if (!model_.card(i, entry) || entry.firmwares == 0) continue;
-    const bool onSd = model_.cardOnSd(i) != 0;
-    if (onSd == (view_ == View::OnSd)) list_[listCount_++] = static_cast<uint16_t>(i);
+  int row = -1;
+  for (int at = 0; at < orderCount_; ++at) {
+    const int i = order_[at];
+    if (view_ != View::All) {
+      CardEntry entry;
+      if (!model_.card(i, entry) || entry.firmwares == 0) continue;
+      const bool onSd = model_.cardOnSd(i) != 0;
+      if (onSd != (view_ == View::OnSd)) continue;
+    }
+    if (row < 0 && at >= anchorAt) row = listCount_;
+    list_[listCount_++] = static_cast<uint16_t>(i);
   }
-  // Keep the card, or the nearest one after it, or the last.
-  int row = 0;
-  while (row < listCount_ && list_[row] < anchor) ++row;
-  selected_ = listCount_ > 0 ? std::min(row, listCount_ - 1) : 0;
+  if (gone) row = selected_;
+  // Or the last, when nothing after it is in the view.
+  if (row < 0 || row >= listCount_) row = listCount_ - 1;
+  selected_ = listCount_ > 0 ? row : 0;
   anchor_ = anchor;
   builtCount_ = count;
   builtChanges_ = net_ ? net_->firmwareChanges() : 0;
@@ -1090,11 +1123,11 @@ void CardsScreen::rebuild(int count, int anchor) {
 void CardsScreen::sync(int count) {
   if (count == 0) {
     builtCount_ = -1;
+    listCount_ = 0;
     return;
   }
-  if (view_ == View::All) return;
   const uint32_t changes = net_ ? net_->firmwareChanges() : 0;
-  if (count != builtCount_ || changes != builtChanges_) {
+  if (count != builtCount_ || (view_ != View::All && changes != builtChanges_)) {
     rebuild(count, listCount_ > 0 && selected_ < listCount_ ? list_[selected_] : anchor_);
   }
 }
@@ -1104,12 +1137,16 @@ void CardsScreen::setView(View view) {
   sync(count);
   const int anchor = selected();
   view_ = view;
-  if (view == View::All) {
-    selected_ = clampInt(anchor, 0, count - 1);
-    anchor_ = selected_;
-  } else {
-    rebuild(count, anchor);
-  }
+  rebuild(count, anchor);
+}
+
+void CardsScreen::setSort(Sort sort) {
+  const int count = readyCount();
+  sync(count);
+  // The selected card stays selected, wherever the new order puts it.
+  const int anchor = selected();
+  sort_ = sort;
+  rebuild(count, anchor);
 }
 
 // What's on the SD card changes when a fetch ends, and the page doesn't hear of every one.
@@ -1139,6 +1176,11 @@ bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     case ui::Action::Down: selected_ = std::max(0, std::min(count - 1, selected_ + 1)); break;
     case ui::Action::Left: selected_ = std::max(0, selected_ - page); break;
     case ui::Action::Right: selected_ = std::max(0, std::min(count - 1, selected_ + page)); break;
+    case ui::Action::Inc:
+    case ui::Action::Dec:
+      setSort(sort_ == Sort::Title ? Sort::Updated : Sort::Title);
+      app.toast(sort_ == Sort::Title ? "Sorted A to Z" : "Newest first");
+      return true;
     case ui::Action::Enter:
       if (count > 0) {
         card_.begin(indexAt(selected_));
@@ -1289,7 +1331,7 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
     }
   }
   if (scrolls) scrollMark(canvas, area, visible, ui::kListRowHeight, rowsInView, scroll_);
-  line(canvas, ui::kMargin, area.bottom() + 2, "Enter: open   A-Z: jump   Space: show", ui::kTextDim);
+  line(canvas, ui::kMargin, area.bottom() + 2, "A-Z: jump   Space: show   =: sort", ui::kTextDim);
 }
 
 // ---- Files ----

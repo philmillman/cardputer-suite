@@ -10,7 +10,7 @@ import {
   chartsInTree, chartProblem, chartSummary,
   sampleFolder, sampleSubfolder, sampleFileName, freeSampleName, isSoundFile, prepareSamples, toPcm16, wavFile,
   poolSeconds, poolBytesFor,
-  catalogueCards, knownHashes, knownReadmes, cardOnCard, cardMatches, hex, sameBytes,
+  catalogueCards, sortCards, knownHashes, knownReadmes, cardOnCard, cardMatches, hex, sameBytes,
 } from "./sd-lib.js";
 import { canPickFolders, pickCard as askForCard, folderIn, files, readBytes, writeBytes, remove } from "./sd-fs.js";
 
@@ -678,10 +678,11 @@ function cardsRender() {
   const query = $("cards-search").value;
   const show = document.querySelector('input[name="cards-show"]:checked').value;
   const skipBig = $("cards-skip-16mb").checked;
+  const sort = document.querySelector('input[name="cards-sort"]:checked').value;
   const list = $("cards-list");
   list.replaceChildren();
   let shown = 0;
-  for (const card of cards.list) {
+  for (const card of sortCards(cards.list, sort)) {
     const on = cardOnCard(card, cards.have);
     if (show === "on" && on === "none") continue;
     if (show === "off" && on === "all") continue;
@@ -690,7 +691,7 @@ function cardsRender() {
     const usable = card.firmwares.filter((f) => !f.problem && !(skipBig && f.big));
     const tags = [on === "all" ? "on the card" : on === "some" ? "partly on the card" : "", card.draft ? "draft" : ""]
       .filter(Boolean).join(", ");
-    const meta = [card.release, card.about].filter(Boolean).join(" · ") +
+    const meta = [card.release, card.updated && `updated ${card.updated}`, card.about].filter(Boolean).join(" · ") +
       (card.firmwares.some((f) => f.big) ? " · needs a 16MB card" : "") +
       (!usable.length ? " · nothing to fetch" : "");
     const row = pickRow({
@@ -899,7 +900,7 @@ function startCards() {
   $("cards-prune").addEventListener("click", () => exclusive(cardsPrune));
   $("cards-search").addEventListener("input", cardsRender);
   $("cards-skip-16mb").addEventListener("change", cardsRender);
-  for (const radio of document.querySelectorAll('input[name="cards-show"]')) radio.addEventListener("change", cardsRender);
+  for (const radio of document.querySelectorAll('input[name="cards-show"], input[name="cards-sort"]')) radio.addEventListener("change", cardsRender);
 }
 
 function start() {

@@ -717,12 +717,15 @@ def workshop():
         ["<k>,  /</k>", "A screenful up or down"],
         ["A letter or digit", "Jump to the next card starting with it"],
         ["<k>Space</k>", "Show all cards, then those on the SD card, then those not on it"],
+        ["<k>=</k> or <k>-</k>", "Sort A to Z by title, or the most recently updated first"],
         ["<k>Enter</k>", "Open the card"],
     ], [80, W - 80])
     s += screens([("cards_list_on_sd", "Space: only cards on the SD card"),
                   ("cards_list_jump", "A letter jumps to a card")])
     s += [P("The page's title says which cards are showing, and how many: <m>All cards 148</m>, "
-            "<m>On SD card 3</m>, <m>Not on SD 137</m>.")]
+            "<m>On SD card 3</m>, <m>Not on SD 137</m>. Cards are listed A to Z by title; "
+            "<k>=</k> lists the ones most recently updated on the Workshop Computer site first, "
+            "and pressing it again goes back to A to Z.")]
     s += h2("A card's page")
     s += screens([("cards_card", "A card: its maker, version and firmware"),
                   ("cards_about", "About this card")])
@@ -884,6 +887,7 @@ def workshop():
         ["<k>,  /</k>", "A screenful up or down"],
         ["A letter", "Jump to a card"],
         ["<k>Space</k>", "All cards, on the SD card, not on it"],
+        ["<k>=</k>", "Sort cards A to Z, or newest first"],
         ["<k>Enter</k>", "Open a card, or write a firmware"],
         ["<k>R</k>", "Look at the Files folder again"],
     ], [80, W - 80])

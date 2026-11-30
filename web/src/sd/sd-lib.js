@@ -403,6 +403,7 @@ export function catalogueCards(catalogue) {
       title: String(card.title || card.id || "?"),
       release: card.release ? String(card.release) : "",
       about: String(card.short_description || ""),
+      updated: isoDate(card.metadata && card.metadata.updated),
       draft: !!card.draft,
       firmwares,
       readme: readmeFor(card),
@@ -438,6 +439,25 @@ export function cardOnCard(card, have) {
   if (!shas.length) return "none";
   const n = shas.filter((s) => have.has(s)).length;
   return n === shas.length ? "all" : n ? "some" : "none";
+}
+
+// The YYYY-MM-DD a catalogue date starts with, or "" when it doesn't start with one.
+function isoDate(value) {
+  const m = /^\d{4}-\d{2}-\d{2}/.exec(String(value || ""));
+  return m ? m[0] : "";
+}
+
+// The cards in the order the list shows them, as the board does: "title" A to Z without
+// case, or "updated" newest first, by title within a day, with the undated last. A copy;
+// the catalogue's own order (by card number) is left alone, and breaks ties.
+export function sortCards(cards, by = "title") {
+  const title = (a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" });
+  return cards
+    .map((card, i) => ({ card, i }))
+    .sort((a, b) =>
+      (by === "updated" && (b.card.updated || "").localeCompare(a.card.updated || "")) ||
+      title(a.card, b.card) || a.i - b.i)
+    .map(({ card }) => card);
 }
 
 export function cardMatches(card, query) {

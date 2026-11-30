@@ -159,6 +159,9 @@ class Book:
     colors: dict = None  # its palette, or Bay Mud's
 
 
+# The source, linked from the bar and the footer of every page.
+REPO = "https://github.com/philmillman/cardputer-suite"
+
 BOOKS = [
     Book("bay-mud", "Bay Mud", "Bay Mud", ROOT / "docs" / "bay-mud-manual.pdf", "BAY MUD", "BAY MUD CARDPUTER",
          "splash_waiting", (0, 0, 960, 440),
@@ -633,13 +636,12 @@ def build_html(book, blocks, version):
     # The SD card page's script, for a manual with one of its tools.
     script = ('<script type="module" src="../../sd/sd.js"></script>\n'
               if any(b[0] == "sdtool" for b in blocks) else "")
-    current = ' aria-current="page"'
-    # On a phone the bar has room only for each manual's short name.
+    # The bar's Manuals menu (as on web/src/index.html), with this one marked.
     def tab(b):
-        rest = b.name[len(b.short):]
-        label = b.short + (f'<span class="long">{rest}</span>' if rest else "")
-        return f'<a href="../{b.key}/"{current if b is book else ""}>{label}</a>'
-    others = "".join(tab(b) for b in BOOKS)
+        if b is book:
+            return f'<a href="./" aria-current="page">{b.name} manual</a>'
+        return f'<a href="../{b.key}/">{b.name} manual</a>'
+    others = "\n".join(tab(b) for b in BOOKS)
     lines = "".join(f"<div><dt>{html.escape(n)}</dt><dd>{html.escape(w)}</dd></div>"
                     for n, w in book.lines)
     contents = "".join(f'<li><a href="#{a}"><span class="pill">{html.escape(c)}</span> '
@@ -664,12 +666,24 @@ def build_html(book, blocks, version):
 </head>
 <body class="book-{book.key}">
 <nav class="bar" aria-label="Site">
-<a class="home" href="../../">Flasher</a>
-<a class="tool" href="../../sd/">SD tools</a>
-<a class="tool" href="../../presets/">Presets</a>
-<a class="tool" href="../../sim/">Simulator</a>
-<a class="tool" href="../../changes/">Changes</a>
-<span class="books"><span class="label">Manuals</span>{others}</span>
+<a class="home" href="../../">Cardputer</a>
+<details class="menu">
+<summary>Tools</summary>
+<div class="menu-list">
+<a href="../../">Flasher</a>
+<a href="../../sd/">SD tools</a>
+<a href="../../presets/">Presets</a>
+<a href="../../sim/">Simulator</a>
+</div>
+</details>
+<details class="menu">
+<summary>Manuals</summary>
+<div class="menu-list">
+{others}
+<a href="../../changes/">Changes</a>
+</div>
+</details>
+<a class="github" href="{REPO}" aria-label="GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span class="word">GitHub</span></a>
 </nav>
 <main>
 <header class="cover">
@@ -686,8 +700,9 @@ def build_html(book, blocks, version):
 </nav>
 {body}
 </main>
-<footer><a href="{flash}">Flash {book.name}</a>{try_link} &middot; <a href="{book.key}-manual.pdf" download>Download the PDF</a></footer>
-{script}</body>
+<footer><a href="{flash}">Flash {book.name}</a>{try_link} &middot; <a href="{book.key}-manual.pdf" download>Download the PDF</a> &middot; <a href="{REPO}">Source on GitHub</a></footer>
+{script}<script src="../../nav.js"></script>
+</body>
 </html>
 """
     # The SD card tools find their parts by id, so a chapter can't share one with them.

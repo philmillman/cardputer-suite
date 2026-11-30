@@ -10,8 +10,8 @@ namespace cards {
 // downloaded, and boiled down once into index.txt, which is small enough to walk quickly
 // and simple enough to read a line at a time:
 //
-//   wscards-index <tab> 2 <tab> <size of cards.json in bytes>
-//   C <tab> id <tab> title <tab> status <tab> version <tab> flags <tab> creator <tab> license <tab> short description
+//   wscards-index <tab> 3 <tab> <size of cards.json in bytes>
+//   C <tab> id <tab> title <tab> status <tab> version <tab> flags <tab> creator <tab> license <tab> updated <tab> short description
 //   D <tab> summary
 //   P <tab> offset <tab> length
 //   R <tab> README url
@@ -25,6 +25,7 @@ namespace cards {
 //
 //   status   R released, B beta, W work in progress, - not said
 //   flags    any of: d draft, x every firmware needs a 16MB card; - for none
+//   updated  when the card was last changed, YYYY-MM-DD; - when the catalogue doesn't say
 //   P        where the card's panel is in panels.txt; only for a card whose panel says
 //            something
 //   R        the card's README.md on raw.githubusercontent.com; only for a card whose
@@ -61,7 +62,7 @@ constexpr const char* kFingerprintsUrl =
 constexpr const char* kCatalogEtagFile = "wscards/cards.etag";
 constexpr const char* kFingerprintsFile = "wscards/fingerprints.json";
 
-constexpr int kIndexVersion = 2;
+constexpr int kIndexVersion = 3;
 constexpr const char* kIndexMagic = "wscards-index";
 constexpr const char* kCatalogFile = "wscards/cards.json";
 constexpr const char* kIndexFile = "wscards/index.txt";
@@ -144,6 +145,7 @@ struct CardDetail {
   char version[kCardVersionLength + 1] = "";
   char creator[kCardCreatorLength + 1] = "";
   char license[kCardLicenseLength + 1] = "";
+  char updated[11] = "";  // YYYY-MM-DD, or "" when the catalogue doesn't say
   char shortDescription[kCardShortLength + 1] = "";
   // Line breaks are real '\n' characters here.
   char summary[kCardSummaryLength + 1] = "";
@@ -161,7 +163,7 @@ struct CardDetail {
   bool hasReadme() const { return readmeUrl[0] != '\0'; }
 };
 
-// What the list of cards needs, held in memory for every card: about 36 bytes each.
+// What the list of cards needs, held in memory for every card: about 40 bytes each.
 struct CardEntry {
   static constexpr int kTitleLength = 27;
   uint32_t offset = 0;  // of its C line in the index
@@ -170,6 +172,7 @@ struct CardEntry {
   bool draft = false;
   bool needs16mb = false;
   uint8_t firmwares = 0;
+  uint32_t updated = 0;  // YYYYMMDD, so later is bigger; 0 when the catalogue doesn't say
 };
 
 // The index, opened: the list of cards in memory, and the rest read from the file when a

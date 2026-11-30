@@ -242,10 +242,12 @@ class CardScreen : public ui::Screen {
 
 // The catalogue: every card the Workshop Computer site lists. The first page. Space cycles
 // the list between all of them, the ones with firmware on the SD card, and the ones with
-// firmware still to fetch.
+// firmware still to fetch. = and - switch the order between A to Z by title and the most
+// recently updated first.
 class CardsScreen : public ui::Screen {
  public:
   enum class View : uint8_t { All, OnSd, ToFetch };
+  enum class Sort : uint8_t { Title, Updated };
 
   CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
 
@@ -267,6 +269,7 @@ class CardsScreen : public ui::Screen {
   int row() const { return selected_; }
   int scroll() const { return scroll_; }
   View view() const { return view_; }
+  Sort sort() const { return sort_; }
   // How many cards the current view lists.
   int rows() const { return view_ == View::All ? readyCount() : listCount_; }
   // List rows the last draw had room for.
@@ -274,20 +277,27 @@ class CardsScreen : public ui::Screen {
 
  private:
   int readyCount() const;
-  int indexAt(int row) const { return view_ == View::All ? row : list_[row]; }
+  int indexAt(int row) const { return list_[row]; }
   void rebuild(int count, int anchor);
   void sync(int count);
   void setView(View view);
+  void setSort(Sort sort);
+  // Puts every card in order_, sorted as sort_ says.
+  void order(int count);
 
   Model& model_;
   CardScreen& card_;
   NetModel* net_ = nullptr;
   View view_ = View::All;
+  Sort sort_ = Sort::Title;
   int selected_ = 0;  // a row of the view
   int scroll_ = 0;
   int visible_ = 8;
   int anchor_ = 0;    // the catalogue index last selected
-  // The catalogue indexes in a filtered view, in order. Not used for All.
+  // Every catalogue index, sorted.
+  uint16_t order_[CatalogIndex::kMaxCards] = {};
+  int orderCount_ = 0;
+  // The catalogue indexes the view shows, in order_'s order.
   uint16_t list_[CatalogIndex::kMaxCards] = {};
   int listCount_ = 0;
   int builtCount_ = -1;       // the catalogue size the list was built for, -1 for no list
