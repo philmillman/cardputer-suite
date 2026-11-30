@@ -1,5 +1,6 @@
 // The version each firmware shows, against the site's changelog.
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -35,12 +36,10 @@ std::vector<std::string> sectionIds(const std::string& page) {
   return ids;
 }
 
-// A firmware's newest section: the first that's its own (bay-mud-v0.3.1) or one from when
-// the three shared a version (v0.3.0).
+// A firmware's newest section: the first that's its own (bay-mud-v0.3.1).
 std::string newestSection(const std::vector<std::string>& ids, const std::string& release) {
   for (const std::string& id : ids) {
     if (id.compare(0, release.size() + 2, release + "-v") == 0) return id;
-    if (id.size() > 1 && id[0] == 'v' && id[1] >= '0' && id[1] <= '9') return id;
   }
   return "";
 }
@@ -68,15 +67,21 @@ TEST(version_each_firmware_has_the_newest_section_of_its_changelog) {
   for (const Firmware& f : firmwares) {
     const std::string newest = newestSection(ids, f.release);
     const std::string own = std::string(f.release) + "-v" + f.version;
-    const std::string shared = std::string("v") + f.version;
-    if (newest != own && newest != shared) {
+    if (newest != own) {
       std::printf("  %s %s: its newest changelog section is #%s\n", f.release, f.version,
                   newest.c_str());
     }
-    CHECK(newest == own || newest == shared);
+    CHECK(newest == own);
   }
-  // Every id is one or the other, and none is there twice.
+  // Every section is one firmware's, and none is there twice.
   for (size_t i = 0; i < ids.size(); ++i) {
+    bool known = false;
+    for (const Firmware& f : firmwares) {
+      known = known || ids[i].compare(0, std::strlen(f.release) + 2,
+                                      std::string(f.release) + "-v") == 0;
+    }
+    if (!known) std::printf("  #%s isn't any firmware's\n", ids[i].c_str());
+    CHECK(known);
     for (size_t k = i + 1; k < ids.size(); ++k) CHECK(ids[i] != ids[k]);
   }
   // The flasher's "New in" line points at the newest of all.

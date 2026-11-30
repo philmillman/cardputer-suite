@@ -188,9 +188,8 @@ released is skipped, so the workflow can also be run by hand, say to retry one t
 failed. `python3 -I web/build.py --release out` makes the same files on this computer, a
 folder per firmware, and `--versions` prints the three versions.
 
-Up to 0.3.0 the three firmwares shared one version, and those changelog sections' ids are
-the version alone (`id="v0.3.0"`): such a section is the newest of any firmware still on
-that version. Each firmware's 0.3.0 has its own release (`bay-mud-v0.3.0` and so on), so
+Up to 0.3.0 the three firmwares were numbered together. Each has its own changelog section
+and release for each of those versions it was built in (`bay-mud-v0.3.0` and so on), so
 the badges at the top each show one firmware's latest. The web flasher is
 deployed separately, as below.
 

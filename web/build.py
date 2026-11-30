@@ -346,17 +346,15 @@ class ChangelogSection(html.parser.HTMLParser):
 
 def changelog_notes(release_name, version):
     """The title and Markdown notes for a firmware's version, from its section of the
-    changelog: its own (id="workshop-cardputer-v0.4.0"), or one from when the three shared a
-    version (id="v0.3.0")."""
+    changelog (id="workshop-cardputer-v0.4.0")."""
     with open(os.path.join(SRC, "changes", "index.html")) as fp:
         page = fp.read()
-    ids = ["%s-v%s" % (release_name, version), "v" + version]
-    for section_id in ids:
-        section = ChangelogSection(section_id)
-        section.feed(page)
-        if section.title and section.blocks:
-            return section.title, section.markdown()
-    raise SystemExit('build.py: the changelog has no section id="%s" or id="%s"' % tuple(ids))
+    section_id = "%s-v%s" % (release_name, version)
+    section = ChangelogSection(section_id)
+    section.feed(page)
+    if not section.title or not section.blocks:
+        raise SystemExit('build.py: the changelog has no section id="%s"' % section_id)
+    return section.title, section.markdown()
 
 
 def flash_readme(name, version, images, offsets, note):
