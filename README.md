@@ -159,10 +159,10 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 [docs/bringup.md](docs/bringup.md). After adding a source file, clean first
 (`pio run -e <build> -t clean`), or the link can miss it.
 
-GitHub Actions builds every one of them on each push to `main` and each pull request
-(`.github/workflows/firmware.yml`), keeping Bay Mud's, Workshop Cardputer's and Sistra
-Cardputer's images and `firmware.elf` as the run's artifacts, and runs the desktop and web
-tests (`test.yml`).
+GitHub Actions builds `app`, `cards` and `sistra` on each push to `main` and each pull
+request (`.github/workflows/firmware.yml`), keeping their images and `firmware.elf` as the
+run's artifacts, and runs the desktop and web tests (`test.yml`). Running the Firmware
+workflow by hand, with "Every build" ticked, builds the rest too.
 
 ## Releasing
 

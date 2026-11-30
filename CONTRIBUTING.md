@@ -14,7 +14,7 @@ serial output from a build with logs (`app`, `sistra` or `cards-diag`), says the
 1. Fork the repo and make a branch.
 2. Change the code. The components under `firmware/components/` have no hardware in them, so
    most changes can be built and tried on a desktop; README.md, "On a desktop", has how.
-3. Run the tests. CI runs them on every pull request too, and builds every firmware:
+3. Run the tests. CI runs them on every pull request too, and builds the three firmwares:
 
    ```bash
    make -C host test

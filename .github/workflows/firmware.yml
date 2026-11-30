@@ -1,7 +1,8 @@
-# Builds every firmware in firmware/platformio.ini with PlatformIO, then packages Bay Mud,
-# Workshop Cardputer and Sistra Cardputer as the release zips (web/build.py --release), so
-# a release can't be cut from something that doesn't build. The Release workflow calls this
-# one for a tag.
+# Builds the three firmwares the flasher and the releases carry (app, cards and sistra) with
+# PlatformIO, then packages them as the release zips (web/build.py --release), so a release
+# can't be cut from something that doesn't build. The Release workflow calls this one for a
+# tag. Run it by hand with "Every build" ticked to build the debug and bring-up builds in
+# firmware/platformio.ini too.
 name: Firmware
 
 on:
@@ -9,6 +10,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      all:
+        description: "Every build: the debug and bring-up builds too"
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -21,17 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env:
-          - app
-          - app-release
-          - cards
-          - cards-diag
-          - sistra
-          - sistra-release
-          - sistra-bench
-          - bringup
-          - diag
-          - release
+        env: ${{ fromJSON(inputs.all && '["app", "cards", "sistra", "app-release", "cards-diag", "sistra-release", "sistra-bench", "bringup", "diag", "release"]' || '["app", "cards", "sistra"]') }}
     steps:
       - uses: actions/checkout@v4
 
