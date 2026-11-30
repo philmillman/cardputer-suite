@@ -1,0 +1,74 @@
+name: Bug report
+description: Something on the board, the website or the simulator isn't working.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. For a security problem, please use **Report a vulnerability**
+        on the Security tab instead, not a public issue.
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Bay Mud
+        - Workshop Cardputer
+        - Sistra Cardputer
+        - Web flasher
+        - SD card page
+        - Preset editor
+        - Simulator
+        - Manual or other docs
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: For a bug on the board, the Firmware row at the bottom of the System page. Leave it empty for the website or the docs.
+      placeholder: "0.4.1"
+    validations:
+      required: false
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: And what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The keys you pressed or the steps you took, as best you remember them.
+      placeholder: |
+        1. Open the Cards page
+        2. Press =
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Photos, screenshots or logs
+      description: |
+        A photo of the screen helps. After a crash, the next start-up shows where it happened
+        along the bottom of the splash; a photo of that, or the serial output from a build
+        with logs (`app`, `sistra` or `cards-diag`), says the most. You can drag images in here.
+    validations:
+      required: false
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Anything else involved, like the browser and computer for the website, the SD card, or the MIDI device or Workshop Computer card connected.
+    validations:
+      required: false

@@ -1,0 +1,45 @@
+name: Feature request
+description: An idea for one of the firmwares, the website or the simulator.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Bay Mud
+        - Workshop Cardputer
+        - Sistra Cardputer
+        - Web flasher
+        - SD card page
+        - Preset editor
+        - Simulator
+        - Manual or other docs
+        - Something new
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you'd like to do
+      description: What you're trying to do, and what gets in the way today.
+      placeholder: The cards are in an order I can't see, so finding one takes a while.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: The keys, screens or page you picture, if you have something in mind. Sketches and photos are welcome.
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else
+      description: Workarounds you use now, or other firmware or gear that does it well.
+    validations:
+      required: false

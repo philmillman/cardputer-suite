@@ -4,8 +4,8 @@ Thanks for wanting to help. Bug reports, device charts and fixes are all welcome
 
 ## Reporting a bug
 
-Open an issue with the firmware and its version (on its System page), what you did, what
-happened and what you expected. A photo of the screen helps. After a crash, the next
+Open an issue with the Bug report form. It asks for the firmware and its version (on its
+System page), what you did, what happened and what you expected. A photo of the screen helps. After a crash, the next
 start-up shows where it happened along the bottom of the splash; a photo of that, or the
 serial output from a build with logs (`app`, `sistra` or `cards-diag`), says the most.
 
