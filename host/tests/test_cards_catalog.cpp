@@ -442,7 +442,7 @@ TEST(cards_catalog_golden_index) {
       std::string("{\"schema\":{\"title\":\"x\"},\"cards\":[\n") +
       "{\"id\":\"alpha\",\"title\":\"Alpha Delay\",\"draft\":false,\"short_description\":\"Echoes\","
       "\"summary\":\"Line one\\nLine two\",\"metadata\":{\"status\":\"Released\",\"version\":\"1.2\","
-      "\"creator\":\"A. Maker\",\"license\":\"MIT\"},\"flash\":{\"requires16mb\":false},"
+      "\"creator\":\"A. Maker\",\"license\":\"MIT\",\"updated\":\"2026-11-02\"},\"flash\":{\"requires16mb\":false},"
       "\"uf2_downloads\":[" + download("alpha_1", kShaA) + "]},\n" +
       "{\"id\":\"beta\",\"title\":\"Beta\",\"draft\":true}]}";
   const Built b = build(json, "golden");
@@ -451,14 +451,42 @@ TEST(cards_catalog_golden_index) {
   CHECK_EQ(b.result.firmwares, 1);
   CHECK_EQ(b.result.skipped, 0);
   const std::string want =
-      "wscards-index\t2\t" + std::to_string(json.size()) + "\n" +
-      "C\talpha\tAlpha Delay\tR\t1.2\t-\tA. Maker\tMIT\tEchoes\n"
+      "wscards-index\t3\t" + std::to_string(json.size()) + "\n" +
+      "C\talpha\tAlpha Delay\tR\t1.2\t-\tA. Maker\tMIT\t2026-11-02\tEchoes\n"
       "D\tLine one\\nLine two\n"
       "U\t2\t" + kShaAlower + "\talpha_1\thttps://example.org/alpha_1.uf2\n"
-      "C\tbeta\tBeta\t-\t-\td\t-\t-\t\n"
+      "C\tbeta\tBeta\t-\t-\td\t-\t-\t-\t\n"
       "D\t\n"
       "E\t2\n";
   CHECK(b.index == want);
+}
+
+TEST(cards_catalog_updated_date_reaches_the_list_and_the_card) {
+  const std::string json =
+      std::string("{\"cards\":[\n") +
+      "{\"id\":\"a\",\"title\":\"A\",\"metadata\":{\"updated\":\"2026-11-02\"}},\n"
+      "{\"id\":\"b\",\"title\":\"B\",\"metadata\":{\"updated\":\"2026-11-02T10:00:00Z\"}},\n"
+      "{\"id\":\"c\",\"title\":\"C\",\"metadata\":{\"updated\":\"last week\"}},\n"
+      "{\"id\":\"d\",\"title\":\"D\"}]}";
+  const std::string jsonPath = path("upd.json");
+  const std::string indexPath = path("upd.txt");
+  writeFile(jsonPath, json);
+  CHECK(buildCatalogIndex(jsonPath.c_str(), indexPath.c_str()).ok);
+  CHECK(readFile(indexPath).find("C\tc\tC\t-\t-\t-\t-\t-\t-\t\n") != std::string::npos);
+  CatalogIndex index;
+  CHECK(index.open(indexPath.c_str()));
+  CHECK_EQ(index.entry(0)->updated, 20261102u);
+  CHECK_EQ(index.entry(1)->updated, 20261102u);
+  CHECK_EQ(index.entry(2)->updated, 0u);
+  CHECK_EQ(index.entry(3)->updated, 0u);
+  auto detail = std::make_unique<CardDetail>();
+  CHECK(index.read(1, *detail));
+  CHECK(std::strcmp(detail->updated, "2026-11-02") == 0);
+  CHECK(index.read(3, *detail));
+  CHECK(std::strcmp(detail->updated, "") == 0);
+  index.close();
+  std::remove(jsonPath.c_str());
+  std::remove(indexPath.c_str());
 }
 
 namespace {
@@ -744,9 +772,9 @@ namespace {
 
 const char* kIndexSha = "3333333333333333333333333333333333333333333333333333333333333333";
 
-std::string tinyIndex(const std::string& header = "wscards-index\t2\t100\n",
+std::string tinyIndex(const std::string& header = "wscards-index\t3\t100\n",
                       const std::string& extra = "", const std::string& trailer = "E\t1\n") {
-  return header + "C\ta\tTitle\tR\t1\t-\tc\tl\tsh\n" + extra + "D\tx\\ny\n" + "U\t16\t" + kIndexSha +
+  return header + "C\ta\tTitle\tR\t1\t-\tc\tl\t-\tsh\n" + extra + "D\tx\\ny\n" + "U\t16\t" + kIndexSha +
          "\tn\thttps://x/y\n" + trailer;
 }
 
@@ -766,27 +794,27 @@ TEST(cards_catalog_open_checks) {
   CHECK_EQ(index.count(), 1);
   CHECK_EQ(index.catalogBytes(), 100);
   index.close();
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", ""), index));            // no trailer
+  CHECK(!opens(tinyIndex("wscards-index\t3\t100\n", "", ""), index));            // no trailer
   CHECK(!index.isOpen());
   CHECK_EQ(index.count(), 0);
   CHECK(!opens(tinyIndex("wscards-index\t1\t100\n"), index));                    // an older version
   CHECK(!opens(tinyIndex("wscards-index\t1\n"), index));                         // no size
   CHECK(!opens(tinyIndex("otherthing\t1\t100\n"), index));                       // magic
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t2\n"), index));      // count
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t0\n"), index));
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\tx\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t3\t100\n", "", "E\t2\n"), index));      // count
+  CHECK(!opens(tinyIndex("wscards-index\t3\t100\n", "", "E\t0\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t3\t100\n", "", "E\tx\n"), index));
   CHECK(!opens("", index));
-  CHECK(!opens("wscards-index\t2\t100\n", index));
+  CHECK(!opens("wscards-index\t3\t100\n", index));
   CHECK(!opens("U\t2\tsha\tn\tu\nE\t0\n", index));
-  CHECK(!opens("wscards-index\t2\t100\nU\t2\tsha\tn\tu\nE\t0\n", index));         // U before C
-  CHECK(!opens("wscards-index\t2\t100\nC\ta\tshort\nE\t1\n", index));            // short C line
+  CHECK(!opens("wscards-index\t3\t100\nU\t2\tsha\tn\tu\nE\t0\n", index));         // U before C
+  CHECK(!opens("wscards-index\t3\t100\nC\ta\tshort\nE\t1\n", index));            // short C line
   CHECK(!index.open("build/ct_not_there.txt"));
   // The E line is the last: more after it is not an index this wrote.
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t1\nC\tb\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t3\t100\n", "", "E\t1\nC\tb\n"), index));
   // Unknown line types are passed over, and so is a line too long to be one of ours.
-  CHECK(opens(tinyIndex("wscards-index\t2\t100\n", "Z\tfuture\tthing\n"), index));
+  CHECK(opens(tinyIndex("wscards-index\t3\t100\n", "Z\tfuture\tthing\n"), index));
   CHECK_EQ(index.count(), 1);
-  CHECK(opens(tinyIndex("wscards-index\t2\t100\n", "D\t" + std::string(5000, 'q') + "\n"), index));
+  CHECK(opens(tinyIndex("wscards-index\t3\t100\n", "D\t" + std::string(5000, 'q') + "\n"), index));
   CHECK_EQ(index.count(), 1);
   CardDetail* d = new CardDetail;
   CHECK(index.read(0, *d));
@@ -811,11 +839,11 @@ TEST(cards_catalog_index_is_current) {
   CHECK(!catalogIndexIsCurrent("build/ct_not_there.txt", 100));
   writeFile(file, tinyIndex("wscards-index\t1\t100\n"));
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, tinyIndex("wscards-index\t2\t100\n", "", ""));  // cut off before the E line
+  writeFile(file, tinyIndex("wscards-index\t3\t100\n", "", ""));  // cut off before the E line
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, "wscards-index\t2\t100\n");
+  writeFile(file, "wscards-index\t3\t100\n");
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, "wscards-index\t2\t100\nE\t0\n");  // a whole index of nothing
+  writeFile(file, "wscards-index\t3\t100\nE\t0\n");  // a whole index of nothing
   CHECK(catalogIndexIsCurrent(file.c_str(), 100));
   writeFile(file, "");
   CHECK(!catalogIndexIsCurrent(file.c_str(), 0));

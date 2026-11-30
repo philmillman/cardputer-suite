@@ -198,6 +198,34 @@ int splitTabs(char* line, char** fields, int max) {
   return count < max ? count : max;
 }
 
+// The YYYY-MM-DD a date in the catalogue starts with, into `out`, or "-" when it doesn't
+// start with one.
+void isoDate(const char* in, char out[11]) {
+  bool ok = in != nullptr;
+  for (int i = 0; ok && i < 10; ++i) {
+    const char c = in[i];
+    ok = (i == 4 || i == 7) ? c == '-' : (c >= '0' && c <= '9');
+  }
+  if (ok) {
+    std::memcpy(out, in, 10);
+    out[10] = '\0';
+  } else {
+    std::strcpy(out, "-");
+  }
+}
+
+// A YYYY-MM-DD date as the number YYYYMMDD, so later dates are bigger; 0 for anything else.
+uint32_t dateNumber(const char* text) {
+  char date[11];
+  isoDate(text, date);
+  if (date[0] == '-') return 0;
+  uint32_t n = 0;
+  for (int i = 0; i < 10; ++i) {
+    if (date[i] != '-') n = n * 10 + static_cast<uint32_t>(date[i] - '0');
+  }
+  return n;
+}
+
 bool parseNumber(const char* text, uint32_t& value) {
   if (!*text) return false;
   uint64_t v = 0;
@@ -337,6 +365,7 @@ struct Card {
   Field<40> version;
   Field<96> creator;
   Field<48> license;
+  Field<32> updated;
   Field<8> requires16;
   Field<300> readmeUrl;
   Download downloads[kMaxFirmwares];
@@ -362,6 +391,7 @@ struct Card {
     version.clear();
     creator.clear();
     license.clear();
+    updated.clear();
     requires16.clear();
     readmeUrl.clear();
     downloadCount = 0;
@@ -630,6 +660,7 @@ class IndexSink : public JsonSink {
         else if (std::strcmp(key, "version") == 0) target_ = &card_.version;
         else if (std::strcmp(key, "creator") == 0) target_ = &card_.creator;
         else if (std::strcmp(key, "license") == 0) target_ = &card_.license;
+        else if (std::strcmp(key, "updated") == 0) target_ = &card_.updated;
       } else if (types_[3] == JsonType::Object && std::strcmp(path_[3], "flash") == 0 && flag &&
                  std::strcmp(key, "requires16mb") == 0) {
         target_ = &card_.requires16;
@@ -712,8 +743,11 @@ class IndexSink : public JsonSink {
     if (f == 0) flags[f++] = '-';
     flags[f] = '\0';
 
-    put("C\t%s\t%s\t%c\t%s\t%s\t%s\t%s\t", id, title, status, dash(version), flags,
-        dash(creator), dash(license));
+    char updated[11];
+    card_.updated.done();
+    isoDate(card_.updated.data, updated);
+    put("C\t%s\t%s\t%c\t%s\t%s\t%s\t%s\t%s\t", id, title, status, dash(version), flags,
+        dash(creator), dash(license), updated);
     put("%s\n", folded(card_.shortDescription, kCardShortLength));
     put("D\t%s\n", folded(card_.summary, kCardSummaryLength, true));
     if (panelText_) {
@@ -1003,7 +1037,7 @@ bool CatalogIndex::open(const char* indexPath) {
     }
     if (type == 'C' && line[1] == '\t') {
       char* f[10];
-      if (splitTabs(line.get(), f, 10) < 9) {
+      if (splitTabs(line.get(), f, 10) < 10) {
         good = false;
         break;
       }
@@ -1016,6 +1050,7 @@ bool CatalogIndex::open(const char* indexPath) {
         current->status = f[3][0] ? f[3][0] : '-';
         current->draft = std::strchr(f[5], 'd') != nullptr;
         current->needs16mb = std::strchr(f[5], 'x') != nullptr;
+        current->updated = dateNumber(f[8]);
       }
       ++seen;
       firmwares = 0;
@@ -1083,7 +1118,7 @@ bool CatalogIndex::read(int index, CardDetail& out) {
     if (first && !(type == 'C' && line[1] == '\t')) return false;
     if (type == 'C' && line[1] == '\t') {
       char* f[10];
-      if (splitTabs(line.get(), f, 10) < 9) return false;
+      if (splitTabs(line.get(), f, 10) < 10) return false;
       copyField(out.id, sizeof(out.id), f[1]);
       copyField(out.title, sizeof(out.title), f[2]);
       out.status = f[3][0] ? f[3][0] : '-';
@@ -1092,7 +1127,8 @@ bool CatalogIndex::read(int index, CardDetail& out) {
       out.needs16mb = std::strchr(f[5], 'x') != nullptr;
       copyField(out.creator, sizeof(out.creator), std::strcmp(f[6], "-") == 0 ? "" : f[6]);
       copyField(out.license, sizeof(out.license), std::strcmp(f[7], "-") == 0 ? "" : f[7]);
-      copyField(out.shortDescription, sizeof(out.shortDescription), f[8]);
+      copyField(out.updated, sizeof(out.updated), std::strcmp(f[8], "-") == 0 ? "" : f[8]);
+      copyField(out.shortDescription, sizeof(out.shortDescription), f[9]);
       first = false;
     } else if (type == 'D' && line[1] == '\t') {
       unescapeLines(out.summary, sizeof(out.summary), line.get() + 2);

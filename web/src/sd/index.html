@@ -180,6 +180,11 @@
             <label><input type="radio" name="cards-show" value="on"> On the card</label>
             <label><input type="radio" name="cards-show" value="off"> Not on it</label>
           </fieldset>
+          <fieldset>
+            <legend>Sort</legend>
+            <label><input type="radio" name="cards-sort" value="title" checked> A to Z</label>
+            <label><input type="radio" name="cards-sort" value="updated"> Last updated</label>
+          </fieldset>
           <label class="row"><input type="checkbox" id="cards-skip-16mb"> Leave out firmwares that need a 16MB card</label>
           <div id="cards-list" class="picklist tall"></div>
           <button id="cards-copy" type="button">Copy to card</button>
@@ -206,6 +211,6 @@
       Workshop Computer cards belong to their makers and carry their own licences.</p>
   </footer>
   <script type="module" src="sd.js"></script>
+  <script src="../nav.js"></script>
 </body>
 </html>
-  <script src="../nav.js"></script>

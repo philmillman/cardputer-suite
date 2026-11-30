@@ -1195,6 +1195,41 @@ TEST(cards_ui_cards_filter_selection_is_kept_or_moves_to_the_next_card) {
   CHECK(r.catalogue.scroll() + r.catalogue.visibleRows() > r.catalogue.row());
 }
 
+TEST(cards_ui_cards_sort_title_by_default_without_case) {
+  Rig r(true);
+  r.cards.addCard("zeta", 'R', "1", "x", "d", "", {{"z", 1000, false, false}});
+  r.cards.addCard("Beta", 'R', "1", "x", "d", "", {{"b", 1000, false, false}});
+  r.cards.addCard("alpha", 'R', "1", "x", "d", "", {{"a", 1000, true, false}});
+  r.cards.addCard("Alpha", 'R', "1", "x", "d", "", {{"A", 1000, true, false}});
+  CHECK(r.catalogue.sort() == CardsScreen::Sort::Title);
+  // A tie keeps the site's order.
+  CHECK(shownCards(r) == (std::vector<int>{2, 3, 1, 0}));
+  r.keys("space");
+  CHECK(shownCards(r) == (std::vector<int>{2, 3}));
+}
+
+TEST(cards_ui_cards_sort_equals_switches_to_newest_first_and_keeps_the_card) {
+  Rig r(true);
+  r.fillCatalogue();  // Alpha, Alto, beta, Dual, Empty, Fat, Fat wip, Gamma
+  const uint32_t dates[] = {20250101, 20261102, 0, 20240505, 20261102, 20260301, 0, 20251231};
+  for (int i = 0; i < 8; ++i) r.cards.cardList[i].entry.updated = dates[i];
+  r.keys("down down down");  // Dual, 3
+  CHECK_EQ(r.catalogue.selected(), 3);
+  r.keys("inc");
+  CHECK(r.catalogue.sort() == CardsScreen::Sort::Updated);
+  CHECK(r.toast());
+  // Newest first, a tie by title, and the cards with no date last.
+  CHECK_EQ(r.catalogue.selected(), 3);
+  CHECK_EQ(r.catalogue.row(), 5);
+  CHECK(shownCards(r) == (std::vector<int>{1, 4, 5, 7, 0, 3, 2, 6}));
+  // The filtered views keep the order.
+  r.keys("space");
+  CHECK(shownCards(r) == (std::vector<int>{5, 7, 0, 3}));
+  r.keys("space dec");
+  CHECK(r.catalogue.sort() == CardsScreen::Sort::Title);
+  CHECK(shownCards(r) == (std::vector<int>{1, 2, 6}));
+}
+
 TEST(cards_ui_cards_filter_letter_jump_stays_in_the_view) {
   Rig r(true);
   r.fillCatalogue();  // Alpha, Alto, beta, Dual, Empty, Fat, Fat wip, Gamma
@@ -1315,13 +1350,13 @@ TEST(cards_ui_cards_filter_is_ignored_unless_the_catalogue_is_ready) {
 
 TEST(cards_ui_card_begin_loads_and_picks_the_first_firmware_on_the_sd_card) {
   Rig r(true);
-  r.cards.addCard("Late", 'R', "1", "x", "d", "s",
+  r.cards.addCard("A late", 'R', "1", "x", "d", "s",
                   {{"one", 1000, false, false}, {"two", 2000, true, false},
                    {"three", 3000, true, false}});
-  r.cards.addCard("None", 'R', "1", "x", "d", "s",
+  r.cards.addCard("B none", 'R', "1", "x", "d", "s",
                   {{"one", 1000, false, false}, {"two", 2000, false, false}});
-  r.cards.addCard("Bare", 'R', "1", "x", "d", "s", {});
-  r.cards.addCard("Bare quiet", 'R', "1", "x", "d", "", {});
+  r.cards.addCard("C bare", 'R', "1", "x", "d", "s", {});
+  r.cards.addCard("D bare quiet", 'R', "1", "x", "d", "", {});
   r.keys("enter");
   CHECK(r.card.loaded());
   CHECK_EQ(r.card.selectedRow(), 1);

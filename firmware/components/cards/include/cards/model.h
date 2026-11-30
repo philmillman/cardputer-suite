@@ -102,7 +102,8 @@ class Model {
   // Looks at the folder again.
   virtual void scanLocal() = 0;
 
-  // The catalogue. Cards are in the site's order, which is by their number.
+  // The catalogue. Cards are in the site's order, which is by their number; the Cards page
+  // sorts its own list.
   virtual CatalogStatus catalog() const = 0;
   // What the list shows for a card. False when there's no such card, or the catalogue
   // isn't Ready.
