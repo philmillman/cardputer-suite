@@ -2889,3 +2889,63 @@ TEST(cards_ui_card_without_firmware_starts_on_the_panel_row) {
   r.keys("enter");
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
 }
+
+TEST(cards_ui_panel_fetches_a_missing_readme) {
+  NetRig r;
+  r.cards.setReadme(1, "", false);  // Beta Echo
+  r.keys("down enter down enter");
+  const PanelScreen& panel = r.card.panel();
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &panel);
+  r.draw();
+  CHECK(panel.missing());
+  r.keys("enter");  // asks first
+  CHECK_EQ(r.net.readmes, 0);
+  r.keys("right enter");  // Yes
+  CHECK_EQ(r.net.readmes, 1);
+  CHECK_EQ(r.net.lastReadme, 1);
+  CHECK(r.app.top() == &r.network.jobScreen());
+  // It arrives.
+  r.cards.setReadme(1, "# Beta Echo\n\nEchoes, fetched.");
+  ++r.net.changes;
+  r.net.finish();
+  r.tick();
+  r.keys("enter");  // leaves the job screen
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &panel);
+  r.draw();
+  CHECK(panel.loaded());
+  CHECK(!panel.missing());
+  CHECK(panelText(panel)[0] == "B Echoes, fetched.");
+  // r fetches it again, after asking.
+  r.keys("r");
+  CHECK_EQ(r.net.readmes, 1);
+  r.keys("right enter");
+  CHECK_EQ(r.net.readmes, 2);
+}
+
+TEST(cards_ui_panel_readme_fetch_when_busy_or_without_wifi) {
+  NetRig r;
+  r.cards.setReadme(1, "", false);
+  r.net.busy = true;
+  r.keys("down enter down enter enter right enter");
+  CHECK_EQ(r.net.readmes, 0);
+  CHECK(r.toast());
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
+
+  Rig plain(true);
+  plain.fillCatalogue();
+  plain.cards.setReadme(0, "", false);
+  plain.keys("enter down enter enter");
+  CHECK(plain.toast());  // nothing to fetch it with
+  plain.keys("r");
+  CHECK(static_cast<const ui::Screen*>(plain.app.top()) == &plain.card.panel());
+}
+
+TEST(cards_ui_panel_r_does_nothing_on_a_panel) {
+  NetRig r;
+  r.cards.setPanel(0, kPanelLines);
+  r.keys("enter down enter");
+  r.draw();
+  r.keys("r");
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
+  CHECK_EQ(r.net.readmes, 0);
+}

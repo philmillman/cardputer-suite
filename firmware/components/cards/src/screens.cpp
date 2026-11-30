@@ -532,8 +532,9 @@ const char* usedAs(const char* name, const char* type) {
 
 }  // namespace
 
-void PanelScreen::begin(const CardDetail& card) {
+void PanelScreen::begin(int index, const CardDetail& card) {
   release();
+  index_ = index;
   card_ = &card;
   view_ = -1;
   scroll_ = 0;
@@ -606,6 +607,7 @@ int PanelScreen::build(char* out) const {
 
 bool PanelScreen::load() {
   tried_ = true;
+  changes_ = net_ ? net_->firmwareChanges() : 0;
   if (!card_) return false;
   if (readme()) {
     std::unique_ptr<char[]> text(new (std::nothrow) char[kReadmeTextBytes]);
@@ -699,9 +701,41 @@ bool PanelScreen::lineAt(int index, char* out, int size, Style& style) const {
   return true;
 }
 
-bool PanelScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+void PanelScreen::fetch(ui::App& app) {
+  if (net_->startReadme(index_)) {
+    netJob_->begin();
+    app.push(netJob_);
+  } else {
+    app.toast("Busy, try again");
+  }
+}
+
+void PanelScreen::onConfirm(int id, ui::App& app) {
+  if (id == kConfirmFetch && canFetch()) fetch(app);
+}
+
+void PanelScreen::tick(uint32_t nowMs, ui::App& app) {
+  (void)nowMs;
   (void)app;
+  // A README that just arrived.
+  if (net_ && tried_ && net_->firmwareChanges() != changes_) release();
+}
+
+bool PanelScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (!tried_) load();
+  if (key.action == ui::Action::Enter && missing_) {
+    if (canFetch()) {
+      app.confirm("Fetch the README over WiFi?", this, kConfirmFetch);
+    } else {
+      app.toast("Not on the SD card yet");
+    }
+    return true;
+  }
+  if (key.action == ui::Action::Char && key.ch == 'r' && readme() && canFetch()) {
+    app.confirm(missing_ ? "Fetch the README over WiFi?" : "Fetch the README again?", this,
+                kConfirmFetch);
+    return true;
+  }
   const int last = std::max(0, lineCount_ - visible_);
   switch (key.action) {
     case ui::Action::Up: scroll_ -= 1; break;
@@ -738,7 +772,9 @@ void PanelScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   if (!loaded()) {
     const int mid = body.y + body.h / 2;
     const char* headline = missing_ ? "Not on the SD card yet" : "Can't read this";
-    const char* hint = missing_ ? "Fill the SD card from a computer" : "Check the SD card";
+    const char* hint = !missing_   ? "Check the SD card"
+                       : canFetch() ? "Enter: fetch over WiFi"
+                                    : "Fill the SD card from a computer";
     centered(canvas, body, mid - 14, headline, ui::kText);
     canvas.text({body.x, mid + 8, body.w, 10}, hint, ui::kTextDim, Font::Small, Align::Center);
     return;
@@ -892,7 +928,7 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
                  detail_.firmwares[row].needs16mb);
     app.push(&write_);
   } else if (selected_ == panelRow()) {
-    panel_.begin(detail_);
+    panel_.begin(index_, detail_);
     app.push(&panel_);
   } else if (selected_ == aboutRow()) {
     about_.begin(detail_.title, detail_.summary);

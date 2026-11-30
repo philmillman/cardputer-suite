@@ -35,6 +35,7 @@ enum class NetJobKind : uint8_t {
   Join,      // joining one
   Update,    // fetching the catalogue
   Download,  // fetching one firmware
+  Readme,    // fetching a card's README
 };
 
 enum class NetError : uint8_t {
@@ -47,7 +48,7 @@ enum class NetError : uint8_t {
   Connection,     // the server couldn't be reached, or the connection dropped
   Server,         // it answered with something other than the file; see httpStatus
   SdCard,         // the file couldn't be written to the SD card
-  Damaged,        // what arrived isn't what the catalogue said it would be
+  Damaged,        // what arrived isn't what the catalogue said it would be, or too big
 };
 
 // Short enough for a headline: "Wrong password".
@@ -94,8 +95,11 @@ class NetModel {
   // Fetches one of a catalogue card's firmwares to the SD card, joining first if needed.
   // False for a source that isn't a catalogue card.
   virtual bool startDownload(const WriteSource& source) = 0;
-  // Counts up each time a firmware arrives on the SD card, so a screen showing what's
-  // there knows to look again.
+  // Fetches a catalogue card's README to the SD card, for a card whose panel says nothing
+  // (CardDetail::readmeUrl), joining first if needed. False when it has none.
+  virtual bool startReadme(int cardIndex) = 0;
+  // Counts up each time a firmware or a README arrives on the SD card, so a screen showing
+  // what's there knows to look again.
   virtual uint32_t firmwareChanges() const = 0;
 };
 

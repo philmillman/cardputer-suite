@@ -94,6 +94,7 @@ void drawRunning(Canvas& canvas, const Rect& body, const NetJob& job) {
       what = "Fetching";
       progress = true;
       break;
+    case NetJobKind::Readme: what = "Fetching the README"; break;
     case NetJobKind::Scan: what = "Looking for networks"; break;
     case NetJobKind::None: break;
   }
@@ -131,6 +132,7 @@ void drawDone(Canvas& canvas, const Rect& body, const NetJob& job) {
     case NetJobKind::Join: what = "Joined"; break;
     case NetJobKind::Update: what = job.unchanged ? "Already up to date" : "Catalogue updated"; break;
     case NetJobKind::Download: what = "Fetched"; break;
+    case NetJobKind::Readme: what = "Fetched the README"; break;
     case NetJobKind::Scan: what = "Looked"; break;
     case NetJobKind::None: break;
   }

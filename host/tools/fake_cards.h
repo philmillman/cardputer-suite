@@ -304,6 +304,13 @@ class FakeNet : public cards::NetModel {
     begin(cards::NetJobKind::Download, downloadName.c_str());
     return true;
   }
+  bool startReadme(int cardIndex) override {
+    if (busy) return false;
+    ++readmes;
+    lastReadme = cardIndex;
+    begin(cards::NetJobKind::Readme, downloadName.c_str());
+    return true;
+  }
   uint32_t firmwareChanges() const override { return changes; }
 
   // Test helpers.
@@ -341,6 +348,8 @@ class FakeNet : public cards::NetModel {
   int joins = 0;
   int updates = 0;
   int downloads = 0;
+  int readmes = 0;
+  int lastReadme = -1;
   int offs = 0;
   std::string lastSsid;
   std::string lastPassword;

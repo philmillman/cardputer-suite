@@ -105,18 +105,29 @@ class AboutScreen : public ui::Screen {
 //
 //   ; .     a line        , /     a screenful
 //   Space   the next view: each switch position, or each of the card's own layouts
+//   Enter   a README not on the SD card: fetch it over WiFi
+//   r       a README: fetch it again
 class PanelScreen : public ui::Screen {
  public:
   explicit PanelScreen(Model& model) : model_(model) {}
 
-  // Call before pushing. Borrows `card`, which must stay as it is while this is shown.
-  // The first time, it opens on the view the site shows first.
-  void begin(const CardDetail& card);
+  // Lets a README be fetched over WiFi, showing the job on `job`. Either may be null.
+  void setNet(NetModel* net, NetJobScreen* job) {
+    net_ = net;
+    netJob_ = job;
+  }
+
+  // Call before pushing: the card's place in the catalogue, and what's known of it.
+  // Borrows `card`, which must stay as it is while this is shown. It opens on the view the
+  // site shows first.
+  void begin(int index, const CardDetail& card);
 
   const char* title() const override { return readme() ? "README" : "Panel"; }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
   void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
   void onHide(ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
 
   // How the text is drawn, a style for each line.
   enum class Style : uint8_t { Heading, Item, Detail, Body };
@@ -146,8 +157,14 @@ class PanelScreen : public ui::Screen {
   int build(char* out) const;
   bool load();
   void release();
+  void fetch(ui::App& app);
+  bool canFetch() const { return net_ && netJob_ && readme(); }
 
   Model& model_;
+  NetModel* net_ = nullptr;
+  NetJobScreen* netJob_ = nullptr;
+  uint32_t changes_ = 0;  // net_'s firmwareChanges() when the text was read
+  int index_ = -1;
   const CardDetail* card_ = nullptr;
   CardPanel panel_;
   std::unique_ptr<char[]> text_;
@@ -174,6 +191,7 @@ class CardScreen : public ui::Screen {
   void setNet(NetModel* net, NetJobScreen* job) {
     net_ = net;
     netJob_ = job;
+    panel_.setNet(net, job);
   }
 
   const char* title() const override { return "Card"; }

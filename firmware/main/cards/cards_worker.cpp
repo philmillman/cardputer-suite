@@ -513,6 +513,8 @@ void Worker::run() {
       update();
     } else if (request == Request::Download) {
       download();
+    } else if (request == Request::Readme) {
+      readme();
     } else if (request == Request::WifiOff) {
       platform::wifiStop();
     } else if (request == Request::Identify) {

@@ -899,6 +899,17 @@ std::vector<CardsScenario> cardsScenarios() {
          [](FakeNet& n) { n.finish(NetError::Server, 404); }, nullptr, catalogue);
   addNet("cards_card_fetch_ask", "c c enter enter", copper, nullptr, nullptr, catalogue);
   addNet("cards_missing_with_wifi", "", [](FakeNet&) {});
+  // Glass Bells' README isn't on the SD card yet.
+  auto noReadme = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setReadme(9, "", false);
+  };
+  addNet("cards_readme_missing_wifi", "g enter enter", [](FakeNet&) {}, nullptr, nullptr,
+         noReadme);
+  addNet("cards_readme_fetch_ask", "g enter enter enter", [](FakeNet&) {}, nullptr, nullptr,
+         noReadme);
+  addNet("cards_readme_fetching", "g enter enter enter right enter",
+         [](FakeNet& n) { n.downloadName = "Glass Bells"; }, nullptr, nullptr, noReadme);
   return list;
 }
 
