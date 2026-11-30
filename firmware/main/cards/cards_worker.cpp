@@ -11,6 +11,8 @@
 #include <new>
 
 #include "cards/fingerprints.h"
+#include "cards/panel.h"
+#include "cards/readme_text.h"
 #include "cards/sha256.h"
 #include "cards_store.h"
 #include "esp_log.h"
@@ -158,6 +160,36 @@ bool Worker::cardDetail(int index, cards::CardDetail& out) {
   const bool ok = index_.read(index, out);
   xSemaphoreGive(catalogLock_);
   return ok;
+}
+
+bool Worker::cardPanel(const cards::CardDetail& card, cards::CardPanel& out) {
+  if (catalog().state != cards::CatalogState::Ready) return false;
+  char path[64];
+  std::snprintf(path, sizeof(path), "%s/%s", platform::kSdMountPoint, cards::kPanelsFile);
+  // The lock keeps a catalogue update from replacing panels.txt while it's read.
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  const bool ok = out.read(path, card);
+  xSemaphoreGive(catalogLock_);
+  return ok;
+}
+
+bool Worker::readmeText(const cards::CardDetail& card, char* out, int size) {
+  if (size > 0) out[0] = '\0';
+  char path[112];
+  if (!cards::readmePath(platform::kSdMountPoint, card.id, path, sizeof(path))) return false;
+  std::FILE* file = std::fopen(path, "rb");
+  if (!file) return false;
+  // More than any card's README so far; a longer one is shown as far as this goes.
+  constexpr size_t kMost = 24 * 1024;
+  std::unique_ptr<char[]> markdown(new (std::nothrow) char[kMost + 1]);
+  size_t got = 0;
+  if (markdown) got = std::fread(markdown.get(), 1, kMost, file);
+  const bool good = markdown && !std::ferror(file);
+  std::fclose(file);
+  if (!good) return false;
+  markdown[got] = '\0';
+  cards::readmeToText(markdown.get(), out, size);
+  return true;
 }
 
 uint32_t Worker::firmwareBytes(const char* sha256) const {

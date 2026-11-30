@@ -2,10 +2,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "cards/model.h"
+#include "cards/panel.h"
+#include "cards/readme_text.h"
 #include "cards/net_model.h"
 #include "ui/keys.h"
 
@@ -55,6 +58,20 @@ class FakeCards : public cards::Model {
       }
     }
     return 0;
+  }
+
+  bool cardPanel(const cards::CardDetail& card, cards::CardPanel& out) override {
+    ++panelReads;
+    auto it = panels.find(card.id);
+    if (panelFails || it == panels.end() || !card.hasPanel()) return false;
+    return out.parse(it->second.data(), static_cast<uint32_t>(it->second.size()), card.id);
+  }
+  bool readmeText(const cards::CardDetail& card, char* out, int size) override {
+    if (size > 0) out[0] = '\0';
+    auto it = readmes.find(card.id);
+    if (it == readmes.end()) return false;
+    cards::readmeToText(it->second.c_str(), out, size);
+    return true;
   }
 
   bool startWrite(const cards::WriteSource& source) override {
@@ -160,6 +177,27 @@ class FakeCards : public cards::Model {
     catalogStatus.state = cards::CatalogState::Ready;
     return static_cast<int>(cardList.size()) - 1;
   }
+  // Gives a card a panel: its block in panels.txt's lines, without the N line.
+  void setPanel(int index, const std::string& lines) {
+    cards::CardDetail& d = cardList[static_cast<size_t>(index)].detail;
+    const std::string block = lines + "N\t" + d.id + "\n";
+    panels[d.id] = block;
+    d.panelOffset = 0;
+    d.panelLength = static_cast<uint32_t>(block.size());
+    d.readmeUrl[0] = '\0';
+  }
+  // Gives a card a README instead: its address, and what's on the SD card if `onSd`.
+  void setReadme(int index, const char* markdown, bool onSd = true) {
+    cards::CardDetail& d = cardList[static_cast<size_t>(index)].detail;
+    d.panelLength = 0;
+    std::snprintf(d.readmeUrl, sizeof(d.readmeUrl),
+                  "https://raw.githubusercontent.com/o/r/main/releases/%s/README.md", d.id);
+    if (onSd) {
+      readmes[d.id] = markdown;
+    } else {
+      readmes.erase(d.id);
+    }
+  }
   void progress(cards::WritePhase phase, uint32_t done, uint32_t total) {
     jobStatus.phase = phase;
     jobStatus.done = done;
@@ -183,6 +221,10 @@ class FakeCards : public cards::Model {
   std::vector<FakeCard> cardList;
   bool detailFails = false;
   int detailReads = 0;
+  std::map<std::string, std::string> panels;   // by card id: its block
+  std::map<std::string, std::string> readmes;  // by card id: its README.md
+  bool panelFails = false;
+  int panelReads = 0;
   unsigned long long shaCounter = 0;
   bool sd = true;
   std::vector<cards::LocalFile> files;

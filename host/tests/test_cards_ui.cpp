@@ -2674,3 +2674,218 @@ TEST(cards_ui_net_every_page_and_screen_draws_over_every_state) {
   r.keys("tab tab");
   r.draw();
 }
+
+// ---- Panel ----
+
+namespace {
+
+const char* kPanelLines =
+    "K\t-\tc\tmain\t\tChaos\tLock through chaos\n"
+    "K\t-\tc\tz\t\tMode\tMiddle does this\n"
+    "K\t-\ti\taudio_l\tcv\tCC 38\tSent to the host as MIDI CC 38 on channel 1, and so on at some "
+    "length so that it wraps\n"
+    "K\t-\to\tpulse_out_1\tpulse\tGate\t\n"
+    "K\t-\tl\tLED0\t\tClock\tFlashes\n"
+    "S\tmiddle\tUnlock\n"
+    "S\tup\tDouble length\n"
+    "V\t0\tup\tUp\n"
+    "V\t1\tmiddle\tMiddle\n"
+    "V\t2\tdown\tDown\n"
+    "W\tmiddle\n"
+    "K\t0\tc\tz\t\tMode\tUp does this\n"
+    "K\t2\tc\tx\t\tWrite\tHold to write\n";
+
+std::vector<std::string> panelText(const PanelScreen& panel) {
+  std::vector<std::string> lines;
+  char text[64];
+  PanelScreen::Style style;
+  for (int i = 0; panel.lineAt(i, text, sizeof(text), style); ++i) {
+    const char mark = "HIDB"[static_cast<int>(style)];
+    lines.push_back(std::string(1, mark) + " " + text);
+  }
+  return lines;
+}
+
+bool hasLine(const std::vector<std::string>& lines, const std::string& line) {
+  for (const std::string& l : lines) {
+    if (l == line) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST(cards_ui_card_panel_row_opens_the_panel) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setPanel(0, kPanelLines);
+  r.keys("enter");  // Alpha Delay: its firmware, Panel controls, About
+  CHECK_EQ(r.card.selectedRow(), 0);
+  r.keys("down down");
+  CHECK_EQ(r.card.selectedRow(), 2);
+  r.keys("up enter");
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
+  const PanelScreen& panel = r.card.panel();
+  CHECK(!panel.readme());
+  r.draw();
+  CHECK(panel.loaded());
+  CHECK_EQ(panel.viewCount(), 3);
+  CHECK_EQ(panel.view(), 1);  // Middle, the one the site shows first
+  CHECK(std::strcmp(panel.viewName(), "Middle") == 0);
+  const std::vector<std::string> lines = panelText(panel);
+  CHECK(lines.size() > 10);
+  CHECK(lines[0] == "H KNOBS");
+  CHECK(lines[1] == "I Main: Chaos");
+  CHECK(lines[2] == "D Lock through chaos");
+  CHECK(hasLine(lines, "H SWITCH"));
+  CHECK(hasLine(lines, "I Switch: Mode"));
+  CHECK(hasLine(lines, "D Middle does this"));
+  CHECK(hasLine(lines, "D Up: Double length"));  // up before middle, as on the switch
+  CHECK(hasLine(lines, "I Audio In 1: CC 38 (as CV)"));
+  CHECK(hasLine(lines, "I Pulse Out 1: Gate"));
+  CHECK(hasLine(lines, "I LED 0: Clock"));
+  CHECK(!hasLine(lines, "I Knob X: Write"));
+  for (const std::string& l : lines) CHECK(l.size() <= 2 + 37);
+  r.keys("back");
+  CHECK(r.app.top() == &r.card);
+  CHECK(!panel.loaded());  // let go once it's hidden
+}
+
+TEST(cards_ui_panel_space_steps_through_the_views) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setPanel(0, kPanelLines);
+  r.keys("enter down enter");
+  r.draw();
+  const PanelScreen& panel = r.card.panel();
+  r.keys("down");
+  CHECK_EQ(panel.scroll(), 1);
+  r.keys("space");
+  CHECK_EQ(panel.view(), 2);
+  CHECK_EQ(panel.scroll(), 0);
+  CHECK(hasLine(panelText(panel), "I Knob X: Write"));
+  CHECK(hasLine(panelText(panel), "D Middle does this"));
+  r.keys("space");
+  CHECK_EQ(panel.view(), 0);
+  CHECK(hasLine(panelText(panel), "D Up does this"));
+  CHECK(!hasLine(panelText(panel), "D Middle does this"));
+  r.draw();
+  r.keys("space");
+  CHECK_EQ(panel.view(), 1);
+  // Opened again, it starts on the site's view again.
+  r.keys("space back enter");
+  r.draw();
+  CHECK(panel.loaded());
+  CHECK_EQ(panel.view(), 1);
+}
+
+TEST(cards_ui_panel_scrolls_and_clamps) {
+  Rig r(true);
+  r.fillCatalogue();
+  std::string many;
+  for (int i = 0; i < 30; ++i) {
+    many += "K\t-\tl\tLED" + std::to_string(i) + "\t\tLight " + std::to_string(i) + "\tGlows\n";
+  }
+  r.cards.setPanel(0, many);
+  r.keys("enter down enter");
+  r.draw();
+  const PanelScreen& panel = r.card.panel();
+  CHECK_EQ(panel.viewCount(), 1);
+  CHECK_EQ(panel.lineCount(), 61);
+  const int visible = panel.visibleLines();
+  CHECK(visible > 5);
+  r.keys("up");
+  CHECK_EQ(panel.scroll(), 0);
+  r.keys("right");
+  CHECK_EQ(panel.scroll(), visible);
+  for (int i = 0; i < 20; ++i) r.keys("right");
+  CHECK_EQ(panel.scroll(), 61 - visible);
+  r.keys("space");  // one view: nothing to step to
+  CHECK_EQ(panel.scroll(), 61 - visible);
+  r.draw();
+  CHECK(hasInk(r.canvas, 236, 30, 240, 130));  // the scroll mark
+}
+
+TEST(cards_ui_panel_readme_instead) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setReadme(4, "# Empty\n\nWaiting for **firmware**.\n\n![pic](a.png)\n\n| Knob | Does |\n"
+                       "|---|---|\n| Main | Level |");
+  r.keys("down down down down enter");  // Empty: no firmware, README, About
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("enter");
+  const PanelScreen& panel = r.card.panel();
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &panel);
+  CHECK(panel.readme());
+  CHECK(std::strcmp(panel.title(), "README") == 0);
+  r.draw();
+  const std::vector<std::string> lines = panelText(panel);
+  // Its first heading only named the card, which the page shows already.
+  CHECK(lines.size() == 3);
+  CHECK(lines[0] == "B Waiting for firmware.");
+  CHECK(lines[2] == "B Main: Level");
+  r.keys("space");  // no views in a README
+  CHECK_EQ(panel.view(), 0);
+}
+
+TEST(cards_ui_panel_readme_keeps_a_heading_that_isnt_the_name) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setReadme(4, "# How to use it\n\nWords.");
+  r.keys("down down down down enter enter");
+  r.draw();
+  const std::vector<std::string> lines = panelText(r.card.panel());
+  CHECK(!lines.empty() && lines[0] == "H How to use it");
+  r.keys("back");
+  r.cards.setReadme(4, "# 05\nWords.");  // the card's id
+  r.keys("enter");
+  r.draw();
+  CHECK(panelText(r.card.panel())[0] == "B Words.");
+}
+
+TEST(cards_ui_panel_readme_not_on_the_sd_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setReadme(0, "", false);
+  r.keys("enter down enter");
+  const PanelScreen& panel = r.card.panel();
+  r.draw();
+  CHECK(panel.readme());
+  CHECK(panel.missing());
+  CHECK(!panel.loaded());
+  CHECK(hasInk(r.canvas, 20, 50, 220, 90));
+}
+
+TEST(cards_ui_panel_that_cant_be_read) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setPanel(0, kPanelLines);
+  r.cards.panelFails = true;
+  r.keys("enter down enter");
+  r.draw();
+  const PanelScreen& panel = r.card.panel();
+  CHECK(!panel.loaded());
+  CHECK(!panel.missing());
+  r.keys("down space");
+  CHECK_EQ(panel.scroll(), 0);
+  r.draw();
+}
+
+TEST(cards_ui_card_without_panel_or_readme_has_no_panel_row) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("enter down enter");  // Alpha Delay: firmware, then About
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
+}
+
+TEST(cards_ui_card_without_firmware_starts_on_the_panel_row) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.setPanel(4, kPanelLines);
+  r.keys("down down down down enter");  // Empty: note, Panel controls, About
+  CHECK_EQ(r.card.selectedRow(), 1);
+  r.keys("down");
+  CHECK_EQ(r.card.selectedRow(), 2);
+  r.keys("enter");
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
+}

@@ -44,6 +44,8 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   bool card(int index, cards::CardEntry& out) const override;
   uint8_t cardOnSd(int index) const override;
   bool cardDetail(int index, cards::CardDetail& out) override;
+  bool cardPanel(const cards::CardDetail& card, cards::CardPanel& out) override;
+  bool readmeText(const cards::CardDetail& card, char* out, int size) override;
   uint32_t firmwareBytes(const char* sha256) const override;
   bool startWrite(const cards::WriteSource& source) override;
   cards::JobStatus job() const override;
