@@ -48,6 +48,12 @@ SYNTH_WASM = os.path.join(HOST, "out", "synth-web", "synth.wasm")
 MIDI = os.path.join(ROOT, "midi")
 # The demo projects and the Sistra demo's samples, offered on the SD card page.
 DEMOS = os.path.join(ROOT, "demos")
+# The repo's licence and the notices for the libraries in the firmware images, which go
+# out with the images under licenses/.
+LICENSES = {
+    "LICENSE.txt": os.path.join(ROOT, "LICENSE"),
+    "THIRD_PARTY_NOTICES.md": os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"),
+}
 
 # The splash of each firmware, shown beside its checkbox.
 IMAGES = {
@@ -219,6 +225,9 @@ def main():
     shutil.copytree(SRC, DIST)
     for name, source in IMAGES.items():
         shutil.copyfile(source, os.path.join(DIST, name))
+    os.makedirs(os.path.join(DIST, "licenses"))
+    for name, source in LICENSES.items():
+        shutil.copyfile(source, os.path.join(DIST, "licenses", name))
     bundle_midi(os.path.join(DIST, "sd", "midi"))
     bundle_demos(os.path.join(DIST, "sd", "demos"))
 

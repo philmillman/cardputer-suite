@@ -1,0 +1,29 @@
+# The desktop tests of all three firmwares, and the web pages' tests. The firmware itself
+# isn't built here: build it with PlatformIO (README.md, "Building").
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Firmware tests on a desktop
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C host test
+
+  web:
+    name: Web page tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test "web/tests/*.test.mjs"

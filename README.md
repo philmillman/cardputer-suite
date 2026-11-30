@@ -250,3 +250,22 @@ needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
 | `profiles/` | An example synth profile, for `/profiles` on Bay Mud's SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on Bay Mud's SD card (CC BY-SA 4.0) |
 | `demos/` | The demo projects for Bay Mud and Sistra Cardputer, and the Sistra demo's public domain samples, as the SD card page copies them |
+
+## Contributing
+
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has how to build
+and test a change. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## License
+
+The code is under the [MIT License](LICENSE). Some files in the repo come from elsewhere
+and keep their own terms:
+
+- `midi/`: CC BY-SA 4.0, mostly from [pencilresearch/midi](https://github.com/pencilresearch/midi); `midi/LICENSE.txt` has the sources.
+- `demos/samples/demo/`: public domain and CC0 recordings, credited in `CREDITS.txt`.
+- `firmware/components/platform/src/bmi270_config.inl`: Bosch Sensortec's BMI270 config, BSD-3-Clause.
+- `firmware/components/cards/assets/`: Music Thing Modular's Workshop Computer artwork; see its README.
+- The Bay Mud and Sistra names and logos belong to their owners and aren't covered by the MIT License.
+
+The firmware images the web flasher writes also contain ESP-IDF, TinyUSB, M5GFX, littlefs and
+other libraries; [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them and their licences.

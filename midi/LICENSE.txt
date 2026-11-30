@@ -17,4 +17,7 @@ Four are written for this project in the same format, and share its licence:
                                Pluto sends, and receiving them is unconfirmed
 Each one names its source in its notes column.
 
+Brothers 82's CC names come from rodmhgl/brothers-82-editor, under the MIT License,
+Copyright (c) 2026 Rod Stewart: https://github.com/rodmhgl/brothers-82-editor
+
 The setups in setups/ are written for this project.
