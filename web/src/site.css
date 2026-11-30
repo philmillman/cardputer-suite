@@ -85,25 +85,47 @@ kbd { color: var(--accent); font-size: 16px; }
 }
 
 .bar a { color: var(--text); text-decoration: none; }
-.bar a:hover, .bar a[aria-current="page"] { color: var(--mint); }
-.bar .home { color: var(--accent); }
-.bar .tool { border-bottom: 1px solid transparent; }
-.bar .tool[aria-current="page"] { border-color: var(--mint); }
-.bar .books { display: flex; align-items: center; gap: 8px; flex: 1; }
-.bar .label { color: var(--dim); }
+.bar a:hover { color: var(--mint); }
+.bar .home { color: var(--accent); margin-right: 8px; }
+.bar .github { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.bar .github:hover { color: var(--mint); }
 
-/* The manuals as tabs, the open one outlined in mint. */
-.bar .books a {
-  text-align: center;
-  white-space: nowrap;
-  padding: 2px 10px;
-  background: var(--bg);
-  border: 1px solid var(--line);
+/* Tools and Manuals: two menus, the one holding this page underlined in mint. */
+.bar .menu { position: relative; margin: 0; }
+.bar .menu summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid transparent;
 }
+.bar .menu summary::-webkit-details-marker { display: none; }
+.bar .menu summary::after {
+  content: "";
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: 2px;
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-bottom-width: 0;
+}
+.bar .menu summary:hover, .bar .menu[open] summary { color: var(--mint); }
+.bar .menu:has([aria-current="page"]) summary { border-color: var(--mint); }
 
-.bar .books a:hover { border-color: var(--dim); }
-.bar .books a[aria-current="page"] { border-color: var(--mint); }
-
+.bar .menu-list {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -13px;
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  padding: 4px 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 0;
+}
+.bar .menu-list a { padding: 6px 12px; white-space: nowrap; border-left: 2px solid transparent; }
+.bar .menu-list a:hover { background: var(--panel-hi); }
+.bar .menu-list a[aria-current="page"] { color: var(--mint); border-left-color: var(--mint); }
 
 main {
   max-width: 760px;
@@ -449,17 +471,14 @@ label.row { display: block; margin: 4px 0; }
 
 .log { max-height: 260px; white-space: pre-wrap; word-break: break-word; }
 
-@media (max-width: 1100px) {
-  /* Too narrow for the bar on one line. It scrolls away, with the site's name and the SD
-     tools on the first line, and the manuals' tabs sharing the second. */
-  .bar { position: static; row-gap: 8px; }
-  .bar .books { order: 3; flex-basis: 100%; }
-  .bar .books a { flex: 1; padding: 2px 0; }
-  section, h3 { scroll-margin-top: 8px; }
-}
-
 @media (max-width: 560px) {
-  .bar .long { display: none; }
+  .bar { gap: 4px 10px; padding: 8px 12px; }
+  .bar .github .word { display: none; }
+  /* The menus open full width under the bar, which holds them. */
+  .bar .menu { position: static; }
+  .bar .menu-list { top: 100%; left: 0; right: 0; min-width: 0; border-left: 0; border-right: 0; }
+  .bar .menu-list a { padding: 8px 16px; }
+  .bar .home { margin-right: 0; }
   .screens, .choices { grid-template-columns: 1fr; }
   .chapter-head h2 { font-size: 24px; }
   .step .chapter-head h2 { font-size: 16px; }
