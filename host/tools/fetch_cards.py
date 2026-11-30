@@ -12,6 +12,8 @@ It writes, under <root>/wscards/:
     cards.json          the catalogue, exactly as downloaded
     fingerprints.json   the card-identifying fingerprints, exactly as downloaded
     uf2/<sha256>.uf2    one per firmware, named by the catalogue's sha256
+    readme/<id>.md      the README of each card whose catalogue entry has no panel text,
+                        which the Cardputer shows in place of the panel controls
     local/              left empty, for your own files
 
 and deletes wscards/index.txt when cards.json was written or changed, since the
@@ -21,6 +23,9 @@ Every firmware is downloaded to a .part file, hashed while it streams, and only 
 into place when the hash matches the catalogue. One already on disk with the right hash
 is not downloaded again. Only https URLs on raw.githubusercontent.com or github.com are
 fetched, since the catalogue is data off the network.
+
+READMEs have no hash in the catalogue (their URL is pinned to a commit), so they're
+fetched every time, up to 64KB each, and also go through a .part file.
 
 The firmwares belong to their authors and carry their own licences (the catalogue lists
 each card's). This script downloads them from the official repository for personal use,
@@ -47,6 +52,14 @@ RETRIES = 2
 PAUSE = 2.0
 CHUNK = 64 * 1024
 HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+
+# The README rules, the same as the firmware's and the SD card page's (web/src/sd/sd-lib.js).
+README_MAX_BYTES = 64 * 1024
+README_URL_MAX = 255
+README_NAME_MAX = 31
+BLOB_PREFIX = "https://github.com/"
+RAW_PREFIX = "https://raw.githubusercontent.com/"
+SPACES = " \t\n\r\v\f"
 
 
 def fetch(url):
@@ -110,7 +123,8 @@ def entries(catalogue, only):
 def download(url, part, expected, max_bytes):
     """Streams url into `part`, hashing as it goes. Returns (status, size, detail).
 
-    status is "ok", "skipped" or "failed". The caller removes `part`.
+    status is "ok", "skipped" or "failed". With no `expected` hash, any file is ok. The
+    caller removes `part`.
     """
     last = "unknown error"
     for attempt in range(RETRIES + 1):
@@ -132,7 +146,7 @@ def download(url, part, expected, max_bytes):
                             return "skipped", size, "over limit"
                         digest.update(chunk)
                         f.write(chunk)
-            if digest.hexdigest() != expected:
+            if expected is not None and digest.hexdigest() != expected:
                 return "failed", size, "hash mismatch"
             return "ok", size, ""
         except (OSError, ValueError) as error:
@@ -140,6 +154,78 @@ def download(url, part, expected, max_bytes):
             if attempt < RETRIES:
                 time.sleep(PAUSE)
     return "failed", 0, last
+
+
+def has_text(value):
+    """True for a string with something in it besides spaces."""
+    return isinstance(value, str) and value.strip(SPACES) != ""
+
+
+def has_panel_text(card):
+    """True when the catalogue says anything about the card's panel: a label or description
+    of a control, input, output or LED, or a switch mode."""
+    panel = card.get("panel")
+    if isinstance(panel, dict):
+        for section in ("controls", "inputs", "outputs"):
+            items = panel.get(section)
+            if not isinstance(items, dict):
+                continue
+            for item in items.values():
+                if isinstance(item, dict) and (has_text(item.get("label")) or has_text(item.get("description"))):
+                    return True
+    modes = card.get("switch_modes")
+    if isinstance(modes, dict) and any(has_text(v) for v in modes.values()):
+        return True
+    leds = card.get("leds")
+    if isinstance(leds, list):
+        for led in leds:
+            if isinstance(led, dict) and (has_text(led.get("label")) or has_text(led.get("description"))):
+                return True
+    return False
+
+
+def readme_raw_url(card):
+    """The raw.githubusercontent.com address of the card's README, or None.
+
+    A github.com/<owner>/<repo>/blob/<ref>/<path> page becomes
+    raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>; a raw one is kept as it is.
+    """
+    url = card.get("readme_url")
+    if not isinstance(url, str):
+        return None
+    if url.startswith(RAW_PREFIX) and len(url) > len(RAW_PREFIX):
+        raw = url
+    elif url.startswith(BLOB_PREFIX):
+        parts = url[len(BLOB_PREFIX):].split("/", 4)
+        if len(parts) != 5 or parts[2] != "blob" or not all(parts[:2] + parts[3:]):
+            return None
+        raw = RAW_PREFIX + "/".join(parts[:2] + parts[3:])
+    else:
+        return None
+    if len(raw) > README_URL_MAX or any(not 0x21 <= ord(c) <= 0x7E for c in raw):
+        return None
+    return raw if check_url(raw) is None else None
+
+
+def readme_file_name(card):
+    """The README's file name, "<name>.md": the card's id with each byte outside
+    A-Z a-z 0-9 _ - made "_", cut to 31 characters. None for a card with no id."""
+    card_id = card.get("id")
+    if not isinstance(card_id, str) or not card_id:
+        return None
+    name = re.sub(rb"[^A-Za-z0-9_-]", b"_", card_id.encode("utf-8")).decode("ascii")
+    return name[:README_NAME_MAX] + ".md"
+
+
+def readmes(catalogue, only):
+    """Yields (title, raw url or None, file name or None) for each wanted card with no
+    panel text."""
+    cards = catalogue.get("cards") if isinstance(catalogue, dict) else None
+    for card in cards or []:
+        if not isinstance(card, dict) or not wanted(card, only) or has_panel_text(card):
+            continue
+        title = str(card.get("title") or card.get("id") or "?")
+        yield title, readme_raw_url(card), readme_file_name(card)
 
 
 def write_json(path, data, dry_run):
@@ -202,6 +288,36 @@ def fetch_firmware(title, fw, uf2_dir, args, seen, stats):
             part.unlink()
 
 
+def fetch_readme(title, url, name, readme_dir, args, stats):
+    label = f"{title} / README"
+    if not url or not name:
+        reason = "no usable url" if name else "no id"
+        stats["skipped"].append((label, reason))
+        print(f"{label}: skipped ({reason})")
+        return
+    if args.dry_run:
+        stats["readmes_would"] += 1
+        print(f"{label}: would download to readme/{name}")
+        return
+    readme_dir.mkdir(parents=True, exist_ok=True)
+    part = readme_dir / f"{name}.part"
+    try:
+        status, size, detail = download(url, part, None, README_MAX_BYTES)
+        if status == "ok":
+            part.replace(readme_dir / name)
+            stats["readmes"] += 1
+            print(f"{label}: {size} bytes, ok")
+        else:
+            # A README over the limit is refused, not cut short.
+            if status == "skipped":
+                detail = f"over {README_MAX_BYTES // 1024} KB"
+            stats["failed"].append((label, detail))
+            print(f"{label}: {size} bytes, FAILED ({detail})")
+    finally:
+        if part.exists():
+            part.unlink()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Fill an SD card with Workshop Computer cards.")
     parser.add_argument("root", help="the SD card's top folder")
@@ -222,7 +338,8 @@ def main(argv=None):
         return 1
     base = root / "wscards"
     uf2_dir = base / "uf2"
-    stats = {"ok": 0, "there": 0, "would": 0, "dupes": 0, "skipped": [], "failed": []}
+    stats = {"ok": 0, "there": 0, "would": 0, "dupes": 0, "readmes": 0, "readmes_would": 0,
+             "skipped": [], "failed": []}
 
     try:
         cards_bytes = fetch(CATALOGUE_URL)
@@ -246,13 +363,16 @@ def main(argv=None):
             index.unlink()
 
     seen = set()
-    if not args.no_firmware:
-        try:
+    try:
+        # The cards with no panel text get their README, firmware or not.
+        for title, url, name in readmes(catalogue, args.only):
+            fetch_readme(title, url, name, base / "readme", args, stats)
+        if not args.no_firmware:
             for title, fw in entries(catalogue, args.only):
                 fetch_firmware(title, fw, uf2_dir, args, seen, stats)
-        except KeyboardInterrupt:
-            print("interrupted", file=sys.stderr)
-            return 1
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 1
 
     # Every hash in the whole catalogue, so --only doesn't make the rest look stale.
     known = set()
@@ -274,6 +394,7 @@ def main(argv=None):
     print(f"downloaded {stats['ok']}, already there {stats['there']}, "
           f"duplicate hashes {stats['dupes']}, would download {stats['would']}, "
           f"skipped {len(stats['skipped'])}, failed {len(stats['failed'])}")
+    print(f"READMEs downloaded {stats['readmes']}, would download {stats['readmes_would']}")
     print(f"{total} bytes ({total / 1e6:.1f} MB) in {uf2_dir}")
     for label, why in stats["skipped"]:
         print(f"  skipped: {label} ({why})")

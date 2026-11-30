@@ -6,6 +6,8 @@
 
 namespace cards {
 
+class CardPanel;
+
 // Where everything lives on the SD card, under its mount point.
 constexpr const char* kCardsFolder = "wscards";
 constexpr const char* kLocalFolder = "wscards/local";
@@ -113,6 +115,12 @@ class Model {
   // The size of a firmware's file on the SD card, or 0 when it isn't there. Reads the
   // card too.
   virtual uint32_t firmwareBytes(const char* sha256) const = 0;
+  // A card's panel, from panels.txt. False when it has none, the catalogue isn't Ready, or
+  // it can't be read. Reads the SD card, and holds the block in `out` (up to 16KB).
+  virtual bool cardPanel(const CardDetail& card, CardPanel& out) = 0;
+  // A card's README from the SD card, as text for the screen (readme_text.h), into `out`.
+  // False when it isn't on the SD card, or can't be read.
+  virtual bool readmeText(const CardDetail& card, char* out, int size) = 0;
 
   // False when a job is already running or the source doesn't exist. A catalogue card's
   // firmware has to be on the SD card.

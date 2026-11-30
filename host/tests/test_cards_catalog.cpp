@@ -1,5 +1,6 @@
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 
 #include "cards/catalog.h"
 #include "cards/json_stream.h"
+#include "cards/panel.h"
 #include "test.h"
 
 using namespace cards;
@@ -449,7 +451,7 @@ TEST(cards_catalog_golden_index) {
   CHECK_EQ(b.result.firmwares, 1);
   CHECK_EQ(b.result.skipped, 0);
   const std::string want =
-      "wscards-index\t1\t" + std::to_string(json.size()) + "\n" +
+      "wscards-index\t2\t" + std::to_string(json.size()) + "\n" +
       "C\talpha\tAlpha Delay\tR\t1.2\t-\tA. Maker\tMIT\tEchoes\n"
       "D\tLine one\\nLine two\n"
       "U\t2\t" + kShaAlower + "\talpha_1\thttps://example.org/alpha_1.uf2\n"
@@ -742,7 +744,7 @@ namespace {
 
 const char* kIndexSha = "3333333333333333333333333333333333333333333333333333333333333333";
 
-std::string tinyIndex(const std::string& header = "wscards-index\t1\t100\n",
+std::string tinyIndex(const std::string& header = "wscards-index\t2\t100\n",
                       const std::string& extra = "", const std::string& trailer = "E\t1\n") {
   return header + "C\ta\tTitle\tR\t1\t-\tc\tl\tsh\n" + extra + "D\tx\\ny\n" + "U\t16\t" + kIndexSha +
          "\tn\thttps://x/y\n" + trailer;
@@ -764,27 +766,27 @@ TEST(cards_catalog_open_checks) {
   CHECK_EQ(index.count(), 1);
   CHECK_EQ(index.catalogBytes(), 100);
   index.close();
-  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n", "", ""), index));            // no trailer
+  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", ""), index));            // no trailer
   CHECK(!index.isOpen());
   CHECK_EQ(index.count(), 0);
-  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n"), index));                    // version
+  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n"), index));                    // an older version
   CHECK(!opens(tinyIndex("wscards-index\t1\n"), index));                         // no size
   CHECK(!opens(tinyIndex("otherthing\t1\t100\n"), index));                       // magic
-  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n", "", "E\t2\n"), index));      // count
-  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n", "", "E\t0\n"), index));
-  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n", "", "E\tx\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t2\n"), index));      // count
+  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t0\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\tx\n"), index));
   CHECK(!opens("", index));
-  CHECK(!opens("wscards-index\t1\t100\n", index));
+  CHECK(!opens("wscards-index\t2\t100\n", index));
   CHECK(!opens("U\t2\tsha\tn\tu\nE\t0\n", index));
-  CHECK(!opens("wscards-index\t1\t100\nU\t2\tsha\tn\tu\nE\t0\n", index));         // U before C
-  CHECK(!opens("wscards-index\t1\t100\nC\ta\tshort\nE\t1\n", index));            // short C line
+  CHECK(!opens("wscards-index\t2\t100\nU\t2\tsha\tn\tu\nE\t0\n", index));         // U before C
+  CHECK(!opens("wscards-index\t2\t100\nC\ta\tshort\nE\t1\n", index));            // short C line
   CHECK(!index.open("build/ct_not_there.txt"));
   // The E line is the last: more after it is not an index this wrote.
-  CHECK(!opens(tinyIndex("wscards-index\t1\t100\n", "", "E\t1\nC\tb\n"), index));
+  CHECK(!opens(tinyIndex("wscards-index\t2\t100\n", "", "E\t1\nC\tb\n"), index));
   // Unknown line types are passed over, and so is a line too long to be one of ours.
-  CHECK(opens(tinyIndex("wscards-index\t1\t100\n", "Z\tfuture\tthing\n"), index));
+  CHECK(opens(tinyIndex("wscards-index\t2\t100\n", "Z\tfuture\tthing\n"), index));
   CHECK_EQ(index.count(), 1);
-  CHECK(opens(tinyIndex("wscards-index\t1\t100\n", "D\t" + std::string(5000, 'q') + "\n"), index));
+  CHECK(opens(tinyIndex("wscards-index\t2\t100\n", "D\t" + std::string(5000, 'q') + "\n"), index));
   CHECK_EQ(index.count(), 1);
   CardDetail* d = new CardDetail;
   CHECK(index.read(0, *d));
@@ -807,13 +809,13 @@ TEST(cards_catalog_index_is_current) {
   CHECK(catalogIndexIsCurrent(file.c_str(), 100));
   CHECK(!catalogIndexIsCurrent(file.c_str(), 101));
   CHECK(!catalogIndexIsCurrent("build/ct_not_there.txt", 100));
-  writeFile(file, tinyIndex("wscards-index\t2\t100\n"));
+  writeFile(file, tinyIndex("wscards-index\t1\t100\n"));
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, tinyIndex("wscards-index\t1\t100\n", "", ""));  // cut off before the E line
+  writeFile(file, tinyIndex("wscards-index\t2\t100\n", "", ""));  // cut off before the E line
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, "wscards-index\t1\t100\n");
+  writeFile(file, "wscards-index\t2\t100\n");
   CHECK(!catalogIndexIsCurrent(file.c_str(), 100));
-  writeFile(file, "wscards-index\t1\t100\nE\t0\n");  // a whole index of nothing
+  writeFile(file, "wscards-index\t2\t100\nE\t0\n");  // a whole index of nothing
   CHECK(catalogIndexIsCurrent(file.c_str(), 100));
   writeFile(file, "");
   CHECK(!catalogIndexIsCurrent(file.c_str(), 0));
@@ -909,14 +911,19 @@ TEST(cards_catalog_real_catalogue) {
     return;
   }
   const std::string indexPath = path("real.txt");
+  const std::string panelsPath = path("real_panels.txt");
   const auto t0 = std::chrono::steady_clock::now();
-  const CatalogBuild r = buildCatalogIndex(real, indexPath.c_str());
+  const CatalogBuild r =
+      buildCatalogIndex(real, indexPath.c_str(), nullptr, nullptr, panelsPath.c_str());
   const double ms =
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   CHECK(r.ok);
   const std::string text = readFile(indexPath);
+  const std::string panelsText = readFile(panelsPath);
   std::printf("  real catalogue: %d cards, %d firmwares, %d skipped, index %zu bytes, %.1f ms\n",
               r.cards, r.firmwares, r.skipped, text.size(), ms);
+  std::printf("  %d panels in %zu bytes, %d READMEs\n", r.panels, panelsText.size(), r.readmes);
+  for (char c : panelsText) CHECK((c >= 0x20 && c <= 0x7E) || c == '\n' || c == '\t');
   CHECK(r.cards > 100);
   for (char c : text) CHECK((c >= 0x20 && c <= 0x7E) || c == '\n' || c == '\t');
 
@@ -924,7 +931,12 @@ TEST(cards_catalog_real_catalogue) {
   CHECK(index.open(indexPath.c_str()));
   CHECK_EQ(index.count(), r.cards);
   CardDetail* d = new CardDetail;
+  CardPanel* panel = new CardPanel;
   int firmwares = 0;
+  int panels = 0;
+  int readmes = 0;
+  int views = 0;
+  uint32_t biggest = 0;
   for (int i = 0; i < index.count(); ++i) {
     CHECK(index.entry(i)->title[0] != '\0');
     CHECK(index.read(i, *d));
@@ -942,8 +954,24 @@ TEST(cards_catalog_real_catalogue) {
       for (; *s; ++s) CHECK(*s >= 0x20 && *s <= 0x7E);
     }
     for (const char* s = d->summary; *s; ++s) CHECK((*s >= 0x20 && *s <= 0x7E) || *s == '\n');
+    CHECK(!(d->hasPanel() && d->hasReadme()));
+    if (d->hasReadme()) ++readmes;
+    if (d->hasPanel()) {
+      ++panels;
+      if (d->panelLength > biggest) biggest = d->panelLength;
+      CHECK(panel->read(panelsPath.c_str(), *d));
+      views += panel->viewCount();
+      const PanelItem* items[64];
+      for (int v = 0; v < panel->viewCount(); ++v) {
+        CHECK(panel->items(v, items, 64) < 64);
+      }
+    }
   }
   CHECK_EQ(firmwares, r.firmwares);
+  CHECK_EQ(panels, r.panels);
+  CHECK_EQ(readmes, r.readmes);
+  std::printf("  %d views, biggest block %lu bytes\n", views, static_cast<unsigned long>(biggest));
+  delete panel;
   delete d;
   index.close();
   struct stat info;
@@ -951,4 +979,319 @@ TEST(cards_catalog_real_catalogue) {
     CHECK(catalogIndexIsCurrent(indexPath.c_str(), static_cast<uint32_t>(info.st_size)));
   }
   std::remove(indexPath.c_str());
+  std::remove(panelsPath.c_str());
+}
+
+// ---- panels ----------------------------------------------------------------------------------
+
+namespace {
+
+std::string control(const char* label, const char* description, const char* type = nullptr) {
+  std::string s = std::string("{\"label\":\"") + label + "\",\"description\":\"" + description +
+                  "\",\"source\":\"info.yaml\"";
+  if (type) s += std::string(",\"type\":\"") + type + "\"";
+  return s + "}";
+}
+
+std::string led(const char* id, const char* label, const char* description) {
+  return std::string("{\"id\":\"") + id + "\",\"label\":\"" + label + "\",\"description\":\"" +
+         description + "\"}";
+}
+
+const char* kReadmePage =
+    "https://github.com/TomWhitwell/Workshop_Computer/blob/abc123/releases/83_Origami/README.md";
+
+std::string panelCatalogue() {
+  const std::string base =
+      "\"panel\":{\"controls\":{\"main\":" + control("Chaos", "Lock through chaos") +
+      ",\"x\":" + control("Offset", "") + ",\"z\":" + control("Mode", "Middle does this") +
+      "},\"inputs\":{\"cv_2\":" + control("Length", "Loop length", "cv") +
+      ",\"audio_l\":" + control("In", "Audio in, caf\\u00e9", "audio") +
+      ",\"pulse_1\":" + control("", "") + "},"
+      "\"outputs\":{\"pulse_out_1\":" + control("Gate", "High on a step", "pulse") + "}},"
+      "\"switch_modes\":{\"up\":\"Double length\",\"middle\":\"Unlock\",\"down\":\"\","
+      "\"tap\":\"Reset\"},"
+      "\"leds\":[" + led("LED1", "Beat", "Flashes on a beat") + "," +
+      led("LED0", "Clock", "") + "]";
+  const std::string views =
+      "\"panel_views\":{\"source\":\"generated\",\"default\":\"middle\",\"items\":["
+      "{\"id\":\"up\",\"name\":\"Up\",\"panel\":{\"controls\":{\"main\":" +
+      control("Chaos", "Lock through chaos") + ",\"z\":" + control("Mode", "Up does this") +
+      "}},\"leds\":[" + led("LED1", "Beat", "Flashes on a beat") + "],"
+      "\"switch_modes\":{\"up\":\"Double length\"}},"
+      "{\"id\":\"middle\",\"name\":\"Middle\",\"panel\":{\"controls\":{\"z\":" +
+      control("Mode", "Middle does this") + "}},\"leds\":[]},"
+      "{\"id\":\"down\",\"name\":\"Down\",\"panel\":{\"controls\":{\"x\":" +
+      control("Write", "Hold to write") + "},\"outputs\":{\"cv_out_2\":" +
+      control("Extra", "Only when down", "cv") + "}},\"leds\":[" + led("LED0", "Clock", "Lit") +
+      "]}]}";
+  std::string c = "{\"cards\":[\n";
+  // 1: a panel, views after it.
+  c += "{\"id\":\"p1\",\"title\":\"Panelled\"," + base + "," + views +
+       ",\"readme_url\":\"" + kReadmePage + "\"},\n";
+  // 2: the views come first, and one of them is a layout with no panel.
+  c += "{\"panel_views\":{\"source\":\"custom\",\"default\":\"grid\",\"items\":["
+       "{\"id\":\"grid\",\"name\":\"Grid\",\"content_html\":\"<p>x</p>\",\"panel\":{"
+       "\"controls\":{\"y\":" + control("Volume", "Grid volume") + "}}},"
+       "{\"id\":\"manager\",\"name\":\"Sample manager\",\"panel\":null},"
+       "{\"id\":\"gridless\",\"name\":\"\",\"panel\":{\"controls\":{\"y\":" +
+       control("Speed", "Gridless speed") + "}}}]},"
+       "\"id\":\"p2\",\"title\":\"Views first\",\"panel\":{\"controls\":{\"y\":" +
+       control("Volume", "Grid volume") + "}},\"leds\":[]},\n";
+  // 3: nothing on its panel: the README instead.
+  c += "{\"id\":\"r3\",\"title\":\"No panel\",\"panel\":{},\"switch_modes\":{\"up\":\"\","
+       "\"middle\":\" \",\"down\":\"\",\"tap\":\"\"},\"leds\":[],"
+       "\"readme_url\":\"" + std::string(kReadmePage) + "\"},\n";
+  // 4: nothing on its panel, and a README address that isn't one.
+  c += "{\"id\":\"r4\",\"title\":\"Odd README\",\"readme_url\":\"https://example.org/README.md\"},\n";
+  // 5: no id, so left out, with a panel that must not be pointed at.
+  c += "{\"title\":\"Nobody\",\"panel\":{\"controls\":{\"main\":" + control("Gone", "Gone") +
+       "}}},\n";
+  // 6: a long description, after the card that was left out.
+  std::string longText;
+  while (longText.size() < 1500) longText += "word ";
+  c += "{\"id\":\"p6\",\"title\":\"Long\",\"panel\":{\"outputs\":{\"audio_out_r\":" +
+       control("Out", longText.c_str()) + "}}}\n";
+  return c + "]}";
+}
+
+struct PanelBuild {
+  CatalogBuild result;
+  std::string index;
+  std::string panels;
+  std::string indexPath;
+  std::string panelsPath;
+};
+
+PanelBuild buildPanels(const std::string& json, const char* name) {
+  PanelBuild b;
+  const std::string jsonPath = path((std::string(name) + ".json").c_str());
+  b.indexPath = path((std::string(name) + ".txt").c_str());
+  b.panelsPath = path((std::string(name) + "_panels.txt").c_str());
+  writeFile(jsonPath, json);
+  b.result = buildCatalogIndex(jsonPath.c_str(), b.indexPath.c_str(), nullptr, nullptr,
+                               b.panelsPath.c_str());
+  b.index = readFile(b.indexPath);
+  b.panels = readFile(b.panelsPath);
+  CHECK(!exists(b.indexPath + ".new"));
+  CHECK(!exists(b.panelsPath + ".new"));
+  std::remove(jsonPath.c_str());
+  return b;
+}
+
+std::string describe(const CardPanel& panel, int view) {
+  const PanelItem* items[64];
+  const int n = panel.items(view, items, 64);
+  std::string s;
+  for (int i = 0; i < n; ++i) {
+    s += std::string(1, items[i]->section) + ":" + items[i]->key + "=" + items[i]->label + "/" +
+         items[i]->description + ";";
+  }
+  return s;
+}
+
+}  // namespace
+
+TEST(cards_catalog_panels_built) {
+  const PanelBuild b = buildPanels(panelCatalogue(), "pan");
+  CHECK(b.result.ok);
+  CHECK_EQ(b.result.cards, 5);
+  CHECK_EQ(b.result.panels, 3);
+  CHECK_EQ(b.result.readmes, 1);
+  for (char c : b.panels) CHECK((c >= 0x20 && c <= 0x7E) || c == '\n' || c == '\t');
+  // The README only for the card with nothing on its panel, and as raw text.
+  CHECK(b.index.find("R\thttps://raw.githubusercontent.com/TomWhitwell/Workshop_Computer/abc123/"
+                     "releases/83_Origami/README.md\n") != std::string::npos);
+  CHECK(b.index.find("\nR\t") == b.index.rfind("\nR\t"));
+  // The card left out isn't pointed at, but its lines may stay in panels.txt.
+  CHECK(b.index.find("Nobody") == std::string::npos);
+  // A view's knob that says what the panel always says isn't written twice.
+  CHECK(b.panels.find("K\t0\tc\tmain\t") == std::string::npos);
+  CHECK(b.panels.find("K\t0\tl\tLED1\t") == std::string::npos);
+  CHECK(b.panels.find("K\t0\tc\tz\t\tMode\tUp does this\n") != std::string::npos);
+  CHECK(b.panels.find("K\t1\t") == std::string::npos);  // Middle is the panel as it is
+  // Things that say nothing are left out, a switch position included.
+  CHECK(b.panels.find("pulse_1") == std::string::npos);
+  CHECK(b.panels.find("S\tdown") == std::string::npos);
+  CHECK(b.panels.find("K\t-\ti\taudio_l\taudio\tIn\tAudio in, cafe\n") != std::string::npos);
+  CHECK(b.panels.find("W\tmiddle\n") != std::string::npos);
+  CHECK(b.panels.find("V\t2\tdown\tDown\n") != std::string::npos);
+  std::remove(b.indexPath.c_str());
+  std::remove(b.panelsPath.c_str());
+}
+
+TEST(cards_catalog_panels_read) {
+  const PanelBuild b = buildPanels(panelCatalogue(), "panr");
+  CatalogIndex index;
+  CHECK(index.open(b.indexPath.c_str()));
+  CHECK_EQ(index.count(), 5);
+  CardDetail* d = new CardDetail;
+  CardPanel panel;
+
+  CHECK(index.read(0, *d));
+  CHECK(d->hasPanel());
+  CHECK(!d->hasReadme());
+  CHECK(panel.read(b.panelsPath.c_str(), *d));
+  CHECK_EQ(panel.viewCount(), 3);
+  CHECK(std::strcmp(panel.viewName(0), "Up") == 0);
+  CHECK(std::strcmp(panel.viewName(2), "Down") == 0);
+  CHECK_EQ(panel.defaultView(), 1);
+  // In the panel's order, whatever order the catalogue had them in.
+  CHECK(describe(panel, 1) ==
+        "c:main=Chaos/Lock through chaos;c:x=Offset/;c:z=Mode/Middle does this;"
+        "i:audio_l=In/Audio in, cafe;i:cv_2=Length/Loop length;o:pulse_out_1=Gate/High on a step;"
+        "l:LED0=Clock/;l:LED1=Beat/Flashes on a beat;");
+  CHECK(describe(panel, 0).find("c:z=Mode/Up does this;") != std::string::npos);
+  const std::string down = describe(panel, 2);
+  CHECK(down.find("c:x=Write/Hold to write;") != std::string::npos);
+  CHECK(down.find("o:pulse_out_1=Gate/High on a step;o:cv_out_2=Extra/Only when down;") ==
+        std::string::npos);  // cv_out_2 goes before pulse_out_1
+  CHECK(down.find("o:cv_out_2=Extra/Only when down;o:pulse_out_1=Gate/High on a step;") !=
+        std::string::npos);
+  CHECK(down.find("l:LED0=Clock/Lit;") != std::string::npos);
+  CHECK(describe(panel, 0).find("cv_out_2") == std::string::npos);
+  CHECK_EQ(panel.switchCount(), 3);
+  CHECK(std::strcmp(panel.switchPosition(0), "up") == 0);
+  CHECK(std::strcmp(panel.switchPosition(1), "middle") == 0);
+  CHECK(std::strcmp(panel.switchPosition(2), "tap") == 0);
+  CHECK(std::strcmp(panel.switchText(2), "Reset") == 0);
+
+  // Views before the panel, a layout with no panel skipped, a view with no name.
+  CHECK(index.read(1, *d));
+  CHECK(panel.read(b.panelsPath.c_str(), *d));
+  CHECK_EQ(panel.viewCount(), 2);
+  CHECK(std::strcmp(panel.viewName(0), "Grid") == 0);
+  CHECK(std::strcmp(panel.viewName(1), "gridless") == 0);
+  CHECK_EQ(panel.defaultView(), 0);
+  CHECK(describe(panel, 0) == "c:y=Volume/Grid volume;");
+  CHECK(describe(panel, 1) == "c:y=Speed/Gridless speed;");
+
+  // The README card.
+  CHECK(index.read(2, *d));
+  CHECK(!d->hasPanel());
+  CHECK(d->hasReadme());
+  CHECK(!panel.read(b.panelsPath.c_str(), *d));
+  CHECK(!panel.loaded());
+  CHECK(index.read(3, *d));
+  CHECK(!d->hasPanel());
+  CHECK(!d->hasReadme());
+
+  // A long description is cut, and a card with no views has the one.
+  CHECK(index.read(4, *d));
+  CHECK(panel.read(b.panelsPath.c_str(), *d));
+  CHECK_EQ(panel.viewCount(), 1);
+  CHECK(std::strcmp(panel.viewName(0), "Panel") == 0);
+  const PanelItem* items[4];
+  CHECK_EQ(panel.items(0, items, 4), 1);
+  CHECK_EQ(std::strlen(items[0]->description), static_cast<size_t>(kPanelTextLength) - 1);
+
+  // A block that isn't the card's.
+  CHECK(index.read(0, *d));
+  std::snprintf(d->id, sizeof(d->id), "someone");
+  CHECK(!panel.read(b.panelsPath.c_str(), *d));
+  CHECK(index.read(0, *d));
+  d->panelLength -= 1;
+  CHECK(!panel.read(b.panelsPath.c_str(), *d));
+  CHECK(index.read(0, *d));
+  CHECK(!panel.read("build/ct_no_panels.txt", *d));
+  d->panelLength = CardPanel::kMaxBytes + 1;
+  CHECK(!panel.read(b.panelsPath.c_str(), *d));
+
+  delete d;
+  index.close();
+  std::remove(b.indexPath.c_str());
+  std::remove(b.panelsPath.c_str());
+}
+
+TEST(cards_catalog_panels_parse_checks) {
+  CardPanel panel;
+  const std::string block = "K\t-\tc\tmain\t\tA\tB\nZ\tfuture\nN\tc1\n";
+  CHECK(panel.parse(block.data(), static_cast<uint32_t>(block.size()), "c1"));
+  CHECK(describe(panel, 0) == "c:main=A/B;");
+  CHECK(!panel.parse(block.data(), static_cast<uint32_t>(block.size()), "c2"));
+  CHECK(!panel.parse(block.data(), static_cast<uint32_t>(block.size() - 1), "c1"));
+  CHECK(!panel.parse("", 0, "c1"));
+  const std::string shortK = "K\t-\tc\tmain\nK\tx\tc\tx\t\tA\tB\nN\tc1\n";
+  CHECK(panel.parse(shortK.data(), static_cast<uint32_t>(shortK.size()), "c1"));
+  CHECK(describe(panel, 0) == "");
+}
+
+TEST(cards_catalog_panels_without_a_panels_file) {
+  const Built b = build(panelCatalogue(), "nopan");
+  CHECK(b.result.ok);
+  CHECK_EQ(b.result.panels, 0);
+  CHECK_EQ(b.result.readmes, 1);
+  CHECK(b.index.find("\nP\t") == std::string::npos);
+}
+
+TEST(cards_catalog_panels_failure_leaves_both_files) {
+  const std::string jsonPath = path("panfail.json");
+  const std::string indexPath = path("panfail.txt");
+  const std::string panelsPath = path("panfail_panels.txt");
+  writeFile(indexPath, "old index");
+  writeFile(panelsPath, "old panels");
+  writeFile(jsonPath, panelCatalogue().substr(0, 400));
+  CHECK(!buildCatalogIndex(jsonPath.c_str(), indexPath.c_str(), nullptr, nullptr,
+                           panelsPath.c_str()).ok);
+  CHECK(readFile(indexPath) == "old index");
+  CHECK(readFile(panelsPath) == "old panels");
+  CHECK(!exists(panelsPath + ".new"));
+  CHECK(!buildCatalogIndex(jsonPath.c_str(), indexPath.c_str(), nullptr, nullptr,
+                           "build/no_such_folder/p.txt").ok);
+  CHECK(readFile(indexPath) == "old index");
+  CHECK(!exists(indexPath + ".new"));
+  std::remove(jsonPath.c_str());
+  std::remove(indexPath.c_str());
+  std::remove(panelsPath.c_str());
+}
+
+TEST(cards_catalog_readme_url) {
+  char out[300];
+  CHECK(readmeRawUrl(kReadmePage, out, sizeof(out)));
+  CHECK(std::strcmp(out, "https://raw.githubusercontent.com/TomWhitwell/Workshop_Computer/abc123/"
+                         "releases/83_Origami/README.md") == 0);
+  CHECK(readmeRawUrl("https://raw.githubusercontent.com/o/r/main/README.md", out, sizeof(out)));
+  CHECK(std::strcmp(out, "https://raw.githubusercontent.com/o/r/main/README.md") == 0);
+  CHECK(!readmeRawUrl("https://raw.githubusercontent.com/", out, sizeof(out)));
+  CHECK(out[0] == '\0');
+  CHECK(!readmeRawUrl("https://github.com/o/r/tree/main/README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o/r/blob/main", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o/r/blob/main/", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o/r/blob//README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o//blob/main/README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("http://github.com/o/r/blob/main/README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com.evil.org/o/r/blob/main/README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://example.org/README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o/r/blob/main/My README.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("https://github.com/o/r/blob/main/Caf\xc3\xa9.md", out, sizeof(out)));
+  CHECK(!readmeRawUrl("", out, sizeof(out)));
+  CHECK(!readmeRawUrl(nullptr, out, sizeof(out)));
+  // Up to kFirmwareUrlLength, and no further.
+  const std::string prefix = "https://raw.githubusercontent.com/o/r/m/";
+  const std::string fits = prefix + std::string(kFirmwareUrlLength - prefix.size(), 'a');
+  CHECK(readmeRawUrl(fits.c_str(), out, sizeof(out)));
+  CHECK(!readmeRawUrl((fits + "a").c_str(), out, sizeof(out)));
+  CHECK(!readmeRawUrl(kReadmePage, out, 20));
+}
+
+TEST(cards_catalog_readme_path) {
+  char out[96];
+  CHECK(readmePath("/sd", "83_Origami", out, sizeof(out)));
+  CHECK(std::strcmp(out, "/sd/wscards/readme/83_Origami.md") == 0);
+  CHECK(readmePath("/sd", "a b/c.d-e", out, sizeof(out)));
+  CHECK(std::strcmp(out, "/sd/wscards/readme/a_b_c_d-e.md") == 0);
+  CHECK(readmePath("/sd", std::string(40, 'x').c_str(), out, sizeof(out)));
+  CHECK(std::strcmp(out, ("/sd/wscards/readme/" + std::string(31, 'x') + ".md").c_str()) == 0);
+  CHECK(!readmePath("/sd", "", out, sizeof(out)));
+  CHECK(!readmePath("/sd", "abc", out, 10));
+}
+
+TEST(cards_catalog_panel_item_names) {
+  CHECK(std::strcmp(panelItemName('c', "main"), "Main") == 0);
+  CHECK(std::strcmp(panelItemName('c', "z"), "Switch") == 0);
+  CHECK(std::strcmp(panelItemName('i', "audio_r"), "Audio In 2") == 0);
+  CHECK(std::strcmp(panelItemName('o', "pulse_out_1"), "Pulse Out 1") == 0);
+  CHECK(std::strcmp(panelItemName('l', "LED5"), "LED 5") == 0);
+  CHECK(std::strcmp(panelItemName('l', "LED9"), "LED9") == 0);
+  CHECK(std::strcmp(panelItemName('i', "mystery"), "mystery") == 0);
 }

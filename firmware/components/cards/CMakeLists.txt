@@ -1,6 +1,6 @@
 idf_component_register(
   SRCS "src/card_writer.cpp" "src/catalog.cpp" "src/fingerprints.cpp" "src/io.cpp"
-       "src/json_stream.cpp"
+       "src/json_stream.cpp" "src/panel.cpp" "src/readme_text.cpp"
        "src/local_files.cpp" "src/net_model.cpp" "src/net_screens.cpp" "src/picoboot.cpp"
        "src/screens.cpp" "src/sha256.cpp" "src/splash.cpp" "src/uf2.cpp"
   INCLUDE_DIRS "include"

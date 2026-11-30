@@ -2,11 +2,15 @@
 
 namespace ui {
 
-// The version of all three firmwares, built together: what the System page's Firmware row
-// shows. Each one has a section in the site's changelog, web/src/changes/index.html, with
-// the id "v" and the version (#v0.3.0); a desktop test checks the newest is this one.
-// web/build.py and host/tools/make_manual.py read it from here too, for the flasher and the
-// manuals. A new build changes it here and adds its section at the top of the changelog.
-constexpr const char* kSuiteVersion = "0.3.0";
+// Each firmware's own version: what its System page's Firmware row shows. Each version has
+// a section in the site's changelog, web/src/changes/index.html, whose id is the firmware's
+// release name and the version (#workshop-cardputer-v0.4.0); a desktop test checks each
+// firmware's newest section is its version. web/build.py, host/tools/make_manual.py and the
+// Release workflow read them from here too. A new build of one firmware changes its line
+// here and adds its section at the top of the changelog. Up to 0.3.0 the three were
+// numbered together, and each has a section for each of those versions it was built in.
+constexpr const char* kBayMudVersion = "0.3.0";     // bay-mud
+constexpr const char* kWorkshopVersion = "0.4.0";   // workshop-cardputer
+constexpr const char* kSistraVersion = "0.3.0";     // sistra-cardputer
 
 }  // namespace ui

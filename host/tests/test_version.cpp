@@ -1,6 +1,8 @@
-// The version the firmwares show, against the site's changelog.
+// The version each firmware shows, against the site's changelog.
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 #include "cards/screens.h"
 #include "sistra/system_page.h"
@@ -21,23 +23,68 @@ std::string readFile(const char* path) {
   return out;
 }
 
-}  // namespace
-
-TEST(version_is_the_same_in_every_firmware) {
-  CHECK(std::string(ui::kFirmwareVersion) == ui::kSuiteVersion);
-  CHECK(std::string(cards::kVersion) == ui::kSuiteVersion);
-  CHECK(std::string(sistra::kVersion) == ui::kSuiteVersion);
+// The section ids on the changelog page, in the order they're on it.
+std::vector<std::string> sectionIds(const std::string& page) {
+  std::vector<std::string> ids;
+  const std::string tag = "<section class=\"step\" id=\"";
+  for (size_t at = page.find(tag); at != std::string::npos; at = page.find(tag, at + 1)) {
+    const size_t start = at + tag.size();
+    const size_t end = page.find('"', start);
+    if (end == std::string::npos) break;
+    ids.push_back(page.substr(start, end - start));
+  }
+  return ids;
 }
 
-TEST(version_has_the_newest_section_of_the_changelog) {
+// A firmware's newest section: the first that's its own (bay-mud-v0.3.1).
+std::string newestSection(const std::vector<std::string>& ids, const std::string& release) {
+  for (const std::string& id : ids) {
+    if (id.compare(0, release.size() + 2, release + "-v") == 0) return id;
+  }
+  return "";
+}
+
+}  // namespace
+
+TEST(version_each_firmware_shows_its_own) {
+  CHECK(std::string(ui::kFirmwareVersion) == ui::kBayMudVersion);
+  CHECK(std::string(cards::kVersion) == ui::kWorkshopVersion);
+  CHECK(std::string(sistra::kVersion) == ui::kSistraVersion);
+}
+
+TEST(version_each_firmware_has_the_newest_section_of_its_changelog) {
   const std::string page = readFile("../web/src/changes/index.html");
   CHECK(!page.empty());
-  // The first release section is the newest, and it's this version's.
-  const size_t first = page.find("<section class=\"step\" id=\"v");
-  CHECK(first != std::string::npos);
-  const std::string id = "id=\"v" + std::string(ui::kSuiteVersion) + "\"";
-  CHECK(page.find(id) == page.find("id=\"v", first));
-  // The flasher's "New in" line points at it.
+  const std::vector<std::string> ids = sectionIds(page);
+  CHECK(!ids.empty());
+  struct Firmware {
+    const char* release;
+    const char* version;
+  };
+  const Firmware firmwares[] = {{"bay-mud", ui::kBayMudVersion},
+                                {"workshop-cardputer", ui::kWorkshopVersion},
+                                {"sistra-cardputer", ui::kSistraVersion}};
+  for (const Firmware& f : firmwares) {
+    const std::string newest = newestSection(ids, f.release);
+    const std::string own = std::string(f.release) + "-v" + f.version;
+    if (newest != own) {
+      std::printf("  %s %s: its newest changelog section is #%s\n", f.release, f.version,
+                  newest.c_str());
+    }
+    CHECK(newest == own);
+  }
+  // Every section is one firmware's, and none is there twice.
+  for (size_t i = 0; i < ids.size(); ++i) {
+    bool known = false;
+    for (const Firmware& f : firmwares) {
+      known = known || ids[i].compare(0, std::strlen(f.release) + 2,
+                                      std::string(f.release) + "-v") == 0;
+    }
+    if (!known) std::printf("  #%s isn't any firmware's\n", ids[i].c_str());
+    CHECK(known);
+    for (size_t k = i + 1; k < ids.size(); ++k) CHECK(ids[i] != ids[k]);
+  }
+  // The flasher's "New in" line points at the newest of all.
   const std::string flasher = readFile("../web/src/index.html");
-  CHECK(flasher.find("changes/#v" + std::string(ui::kSuiteVersion)) != std::string::npos);
+  CHECK(flasher.find("changes/#" + ids[0] + "\"") != std::string::npos);
 }

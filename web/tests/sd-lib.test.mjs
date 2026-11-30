@@ -5,11 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  MIDI, SAMPLES,
+  MIDI, SAMPLES, CARDS,
   asciiName, chartFileName, chartsInTree, chartProblem, chartSummary, parseCsv,
   sampleFolder, sampleSubfolder, isSoundFile, sampleFileName, freeSampleName, soundBounds, toPcm16, wavFile, prepareSamples,
   poolSeconds, poolBytesFor,
-  checkUrl, catalogueCards, knownHashes, cardOnCard, cardMatches, hex, sameBytes,
+  checkUrl, catalogueCards, knownHashes, knownReadmes, cardOnCard,
+  hasPanelText, readmeRawUrl, readmeFileName, cardMatches, hex, sameBytes,
 } from "../src/sd/sd-lib.js";
 
 // ---- Names
@@ -223,6 +224,72 @@ test("catalogueCards cleans the catalogue up", () => {
   assert.match(two.firmwares[2].problem, /not allowed/);
   assert.equal(two.firmwares[3].problem, "no valid sha256");
   assert.deepEqual(catalogueCards(null), []);
+});
+
+test("hasPanelText looks at controls, inputs, outputs, switch modes and LEDs", () => {
+  assert.ok(!hasPanelText({}));
+  assert.ok(!hasPanelText({ panel: { controls: {}, inputs: {}, outputs: {} }, switch_modes: {}, leds: [] }));
+  // Spaces alone, and odd types, count as nothing.
+  assert.ok(!hasPanelText({
+    panel: { controls: { main: { label: "  ", description: "\n\t" } }, inputs: { cv_1: { label: 3 } }, outputs: ["x"] },
+    switch_modes: { up: " ", tap: null },
+    leds: [{ label: "" }, "LED0", null],
+  }));
+  assert.ok(!hasPanelText({ panel: "x", switch_modes: ["up"], leds: { a: { label: "L" } } }));
+  assert.ok(!hasPanelText(null));
+  assert.ok(hasPanelText({ panel: { controls: { main: { label: "Cutoff" } } } }));
+  assert.ok(hasPanelText({ panel: { outputs: { pulse_1: { description: " gate " } } } }));
+  assert.ok(hasPanelText({ switch_modes: { up: "", tap: "Reset" } }));
+  assert.ok(hasPanelText({ leds: [{ label: "" }, { description: "Clock" }] }));
+});
+
+test("readmeRawUrl turns a GitHub page into its raw file", () => {
+  const url = (u) => readmeRawUrl({ readme_url: u });
+  assert.equal(url("https://github.com/Tom/Workshop/blob/3999/releases/83_Origami/README.md"),
+    "https://raw.githubusercontent.com/Tom/Workshop/3999/releases/83_Origami/README.md");
+  assert.equal(url("https://raw.githubusercontent.com/Tom/Workshop/3999/README.md"),
+    "https://raw.githubusercontent.com/Tom/Workshop/3999/README.md");
+  assert.equal(url("https://raw.githubusercontent.com/"), null);
+  assert.equal(url("https://github.com/Tom/Workshop/tree/3999/README.md"), null);
+  assert.equal(url("https://github.com/Tom/Workshop/blob/3999/"), null);
+  assert.equal(url("https://github.com/Tom/Workshop/blob/3999"), null);
+  assert.equal(url("https://github.com/Tom//blob/3999/README.md"), null);
+  assert.equal(url("http://github.com/Tom/Workshop/blob/3999/README.md"), null);
+  assert.equal(url("https://gitlab.com/Tom/Workshop/blob/3999/README.md"), null);
+  assert.equal(url("https://github.com.evil.example/Tom/Workshop/blob/3999/README.md"), null);
+  assert.equal(url("https://github.com/Tom/Workshop/blob/3999/READ ME.md"), null);
+  assert.equal(url("https://github.com/Tom/Workshop/blob/3999/Café.md"), null);
+  // "https://raw.githubusercontent.com/Tom/Workshop/3999/" is 52 characters.
+  const long = "https://github.com/Tom/Workshop/blob/3999/" + "a".repeat(203);
+  assert.equal(url(long).length, CARDS.readmeUrlMax);
+  assert.equal(url(long + "a"), null);
+  assert.equal(url(undefined), null);
+  assert.equal(readmeRawUrl(null), null);
+});
+
+test("readmeFileName makes a short, safe name from the id", () => {
+  const name = (id) => readmeFileName({ id });
+  assert.equal(name("83_Origami"), "83_Origami.md");
+  assert.equal(name("75_Turing Clouds!"), "75_Turing_Clouds_.md");
+  assert.equal(name("a.b/c-d"), "a_b_c-d.md");
+  assert.equal(name("é"), "__.md");  // each UTF-8 byte
+  assert.equal(name("x".repeat(40)), "x".repeat(CARDS.readmeNameMax) + ".md");
+  assert.equal(name(""), null);
+  assert.equal(name(7), null);
+});
+
+test("catalogueCards gives a card with no panel text its README", () => {
+  const blob = (id) => `https://github.com/o/r/blob/c0ffee/${id}/README.md`;
+  const cards = catalogueCards({ cards: [
+    { id: "83_Origami", readme_url: blob("83_Origami"), panel: { controls: { main: { label: " " } } } },
+    { id: "01_Labelled", readme_url: blob("01_Labelled"), switch_modes: { up: "Run" } },
+    { id: "02_Elsewhere", readme_url: "https://example.com/README.md" },
+  ] });
+  assert.deepEqual(cards[0].readme, { url: "https://raw.githubusercontent.com/o/r/c0ffee/83_Origami/README.md", file: "83_Origami.md" });
+  assert.equal(cards[1].readme, null);
+  assert.equal(cards[2].readme, null);
+  assert.deepEqual(knownReadmes(cards), new Set(["83_origami.md"]));
+  assert.equal(CARDS.readmeMaxBytes, 65536);
 });
 
 test("cardOnCard and knownHashes tell what the card has", () => {

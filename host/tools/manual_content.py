@@ -733,6 +733,28 @@ def workshop():
                   ("cards_card_not_on_sd", "Not on the SD card: Enter fetches it")])
     s += [P("A firmware that needs a 16MB card says so, here and again before it's written. "
             "<k>Enter</k> on one that isn't on the SD card offers to fetch it over WiFi first.")]
+    s += h2("Panel controls")
+    s += screens([("cards_panel", "What the knobs, switch and jacks do"),
+                  ("cards_panel_down", "Space: the switch held Down")])
+    s += [P("<m>Panel controls</m> shows what the card does with the Computer's panel, as its "
+            "maker describes it: the knobs, the switch, the jacks in and out, and the LEDs, in "
+            "the order they are on the panel. A jack used as something its name doesn't say, "
+            "such as an audio input taking CV, says so.")]
+    s += table([
+        ["Key", "On Panel controls"],
+        ["<k>;  .</k>", "A line up or down"],
+        ["<k>,  /</k>", "A screenful up or down"],
+        ["<k>Space</k>", "The next view: the switch Up, Middle or Down, or the card's own layouts"],
+    ], [80, W - 80])
+    s += [P("Where the switch changes what the knobs do, each position has its own view, and "
+            "the page opens on the one the card's site page shows first. The line under the "
+            "card's name says which view it is.")]
+    s += screens([("cards_readme", "A README in place of the panel"),
+                  ("cards_readme_missing_wifi", "Not on the SD card: Enter fetches it")])
+    s += [P("A few cards don't describe their panel. Their row says <m>README</m> instead, and "
+            "shows the card's README as plain text, without its pictures and videos. "
+            "<k>Enter</k> fetches a README that isn't on the SD card yet over WiFi, and "
+            "<k>r</k> fetches it again.")]
     s += [P("The catalogue's words are shown in the board's plain font, so accents and curly "
             "quotes become their nearest plain letters. The firmware belongs to its makers, under "
             "the licences the catalogue lists.", "dim")]
@@ -800,6 +822,8 @@ def workshop():
 /wscards/cards.json         the catalogue, as downloaded
 /wscards/fingerprints.json  for naming the card in the slot
 /wscards/index.txt          made by the Cardputer from cards.json
+/wscards/panels.txt         the cards' panel controls, made with it
+/wscards/readme/            READMEs of cards that don't describe their panel
 /wscards/uf2/               the catalogue's firmware, named by hash
 /wscards/local/             your own .uf2 files
 """)

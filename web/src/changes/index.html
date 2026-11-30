@@ -24,15 +24,57 @@
       <p class="lede">What each build added, newest first. The <a href="../">flasher</a>
         always puts the newest on the board.</p>
       <p class="dim">The version a board runs is on its System page, in the Firmware row, at
-        the bottom. All three firmwares share it. Boards flashed before 0.3.0 say 0.1.0 or
-        0.1.0-dev, whichever build they have.</p>
+        the bottom. Each firmware has its own, and each build below says which firmware it's
+        for. Up to 0.3.0 the three were numbered together. Boards flashed before 0.3.0 say
+        0.1.0 or 0.1.0-dev, whichever build they have.</p>
     </header>
 
-    <section class="step" id="v0.3.0">
+    <section class="step" id="workshop-cardputer-v0.4.0">
+      <div class="chapter-head"><span class="pill">0.4.0</span><h2>Panel controls</h2></div>
+      <p class="dim">30 November 2026 &middot; Workshop Cardputer</p>
+      <p>Each card in the catalogue can now say what it does with the Computer's panel: what
+        the knobs, the switch, the jacks and the LEDs are for, as its maker wrote it down.</p>
+
+      <h3>Panel controls</h3>
+      <ul class="steps">
+        <li>A card's page has a new <strong>Panel controls</strong> row, between its firmware
+          and About this card.</li>
+        <li>It lists the knobs, the switch, the jacks in and out and the LEDs, in the order
+          they are on the panel, each by the name printed there with the card's label and
+          description. A jack used as something its name doesn't say, like an audio input
+          taking CV, says so.</li>
+        <li>Where the switch changes what things do, <kbd>Space</kbd> steps through a view
+          for each position, or through a card's own layouts, starting on the one the card's
+          page on the Workshop Computer site shows first.</li>
+      </ul>
+
+      <h3>READMEs</h3>
+      <ul class="steps">
+        <li>The few cards that don't describe their panel have a <strong>README</strong> row
+          instead: the card's README as plain text, without its pictures and videos.</li>
+        <li><kbd>Enter</kbd> fetches a README that isn't on the SD card yet over WiFi, and
+          <kbd>r</kbd> fetches it again.</li>
+        <li>The <a href="../sd/">SD card page</a> and the fetch_cards.py script copy those
+          READMEs too, so they're there without WiFi. The page also removes READMEs no card
+          wants any more.</li>
+      </ul>
+
+      <h3>The catalogue</h3>
+      <ul class="steps">
+        <li>The first start after updating spends a few seconds reading the catalogue again,
+          to pick up the panels. The SD card needn't be filled again.</li>
+        <li>Accents and symbols in the catalogue's words: &asymp; now shows as ~, and &ne; as
+          !=.</li>
+      </ul>
+      <p class="hint">Not yet tried on a board: the panel page, and fetching a README over
+        WiFi.</p>
+    </section>
+
+    <section class="step" id="bay-mud-v0.3.0">
       <div class="chapter-head"><span class="pill">0.3.0</span><h2>Modulation</h2></div>
-      <p class="dim">29 November 2026 &middot; Bay Mud and Sistra Cardputer</p>
-      <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it, to
-        move a sound. Both synths get LFOs of their own, and a drive and grit effect.</p>
+      <p class="dim">29 November 2026 &middot; Bay Mud</p>
+      <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it,
+        to move a sound. Bay Mud gets LFOs of its own, and a drive and grit effect.</p>
 
       <h3>Motion</h3>
       <ul class="steps">
@@ -44,7 +86,7 @@
           phone. There's a Shake button too.</li>
       </ul>
 
-      <h3>Bay Mud</h3>
+      <h3>Modulation</h3>
       <ul class="steps">
         <li><strong>Two LFOs and four routes in every preset.</strong> A route takes an LFO,
           tilt, a shake, velocity, the key, the mod wheel or channel pressure, and moves pitch,
@@ -66,8 +108,28 @@
           along.</li>
         <li>Presets and projects from before still load and sound the same.</li>
       </ul>
+      <p class="hint">Not yet tried on a board: which way the sensor's axes point, and the
+        memory and CPU it all takes there.</p>
+    </section>
 
-      <h3>Sistra Cardputer</h3>
+    <section class="step" id="sistra-cardputer-v0.3.0">
+      <div class="chapter-head"><span class="pill">0.3.0</span><h2>Modulation</h2></div>
+      <p class="dim">29 November 2026 &middot; Sistra Cardputer</p>
+      <p>The Cardputer-ADV's motion sensor comes into play: tilt the board, or shake it,
+        to move a sound. Sistra gets an LFO on every sound, and a drive and grit effect on
+        the mix.</p>
+
+      <h3>Motion</h3>
+      <ul class="steps">
+        <li>Tilt left and right, tilt towards and away from you, and shakes are read 100 times a
+          second. Tilt goes all the way at 40 degrees from level.</li>
+        <li>The System page shows the tilt. <kbd>Enter</kbd> on its Motion row takes the way
+          you're holding the board as level, and it's remembered.</li>
+        <li>In the <a href="../sim/">simulator</a>, drag on the screen to tilt, or tilt your
+          phone. There's a Shake button too.</li>
+      </ul>
+
+      <h3>Modulation</h3>
       <ul class="steps">
         <li><strong>An LFO on every sound,</strong> to pitch, cutoff, level or where each hit
           starts, at 1/16 to 8 bars with the tempo, or 0.1 to 16Hz.</li>
@@ -85,7 +147,14 @@
         memory and CPU it all takes there.</p>
     </section>
 
-    <section class="step" id="v0.2.0">
+    <section class="step" id="workshop-cardputer-v0.3.0">
+      <div class="chapter-head"><span class="pill">0.3.0</span><h2>No changes</h2></div>
+      <p class="dim">29 November 2026 &middot; Workshop Cardputer</p>
+      <p>No changes to Workshop Cardputer. 0.3.0 is the build that went out with Bay Mud
+        and Sistra Cardputer 0.3.0, when the three firmwares were numbered together.</p>
+    </section>
+
+    <section class="step" id="bay-mud-v0.2.0">
       <div class="chapter-head"><span class="pill">0.2.0</span><h2>Presets</h2></div>
       <p class="dim">29 November 2026 &middot; Bay Mud</p>
       <p>Bay Mud's sounds become whole presets you can design, share and back up.</p>
@@ -105,12 +174,10 @@
       </ul>
     </section>
 
-    <section class="step" id="v0.1.0">
+    <section class="step" id="bay-mud-v0.1.0">
       <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
-      <p class="dim">Up to 26 November 2026 &middot; all three firmwares</p>
-      <p>Everything before presets, as the three firmwares first came together.</p>
-
-      <h3>Bay Mud</h3>
+      <p class="dim">Up to 26 November 2026 &middot; Bay Mud</p>
+      <p>Everything before presets.</p>
       <ul class="steps">
         <li><strong>Guitar Synth:</strong> a six-voice synth for a Fishman TriplePlay, one
           voice per string, with 16 factory presets, 16 user slots, macro knobs, ensemble,
@@ -123,14 +190,30 @@
         <li>USB MIDI as a device and as a host, DIN MIDI, and a manual on <kbd>Fn+h</kbd> as a
           QR code.</li>
       </ul>
+      <h3>On this site</h3>
+      <ul class="steps">
+        <li>The flasher, the <a href="../sd/">SD tools</a>, the <a href="../sim/">simulator</a>
+          and the <a href="../manual/bay-mud/">manual</a>.</li>
+      </ul>
+    </section>
 
-      <h3>Workshop Cardputer</h3>
+    <section class="step" id="workshop-cardputer-v0.1.0">
+      <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026 &middot; Workshop Cardputer</p>
       <ul class="steps">
         <li>Writes Workshop Computer program cards, from the card catalogue over WiFi or from
           files on the SD card. It shares the board with Bay Mud.</li>
       </ul>
+      <h3>On this site</h3>
+      <ul class="steps">
+        <li>The flasher, the <a href="../sd/">SD tools</a> and the
+          <a href="../manual/workshop/">manual</a>.</li>
+      </ul>
+    </section>
 
-      <h3>Sistra Cardputer</h3>
+    <section class="step" id="sistra-cardputer-v0.1.0">
+      <div class="chapter-head"><span class="pill">0.1.0</span><h2>First version</h2></div>
+      <p class="dim">Up to 26 November 2026 &middot; Sistra Cardputer</p>
       <ul class="steps">
         <li>A sixteen-track sampler and step sequencer, with samples from the SD card or the
           mic in a 6.7MB pool in flash, kept as 16-bit or ADPCM.</li>
@@ -138,11 +221,10 @@
           and a reverb, and locks on every step.</li>
         <li>Recording from the mic or its own output, and MIDI clock and notes in.</li>
       </ul>
-
-      <h3>This site</h3>
+      <h3>On this site</h3>
       <ul class="steps">
         <li>The flasher, the <a href="../sd/">SD tools</a>, the <a href="../sim/">simulator</a>
-          for Bay Mud and Sistra Cardputer, and all three manuals.</li>
+          and the <a href="../manual/sistra/">manual</a>.</li>
       </ul>
     </section>
   </main>

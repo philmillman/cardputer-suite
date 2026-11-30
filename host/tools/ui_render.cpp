@@ -687,6 +687,45 @@ std::vector<CardsScenario> cardsScenarios() {
                               "down down down",
       catalogue);
   add("cards_write_insert_16mb", "f enter enter", bootCatalogue);
+  // A panel on Amber Drift, with a view for each switch position, and a README for Glass
+  // Bells, whose panel says nothing.
+  auto panels = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setPanel(0,
+               "K\t-\tc\tmain\t\tDrift\tHow far the playback wanders from where it started\n"
+               "K\t-\tc\tx\t\tSpeed\tPlayback speed, from a quarter to four times\n"
+               "K\t-\tc\ty\t\tBlur\t\n"
+               "K\t-\tc\tz\t\tHold\tMiddle: play\n"
+               "K\t-\ti\taudio_l\taudio\tIn\tWhat's recorded\n"
+               "K\t-\ti\tcv_1\tcv\tDrift CV\tAdds to Main\n"
+               "K\t-\ti\tpulse_1\tpulse\tRecord\tA pulse starts recording\n"
+               "K\t-\to\taudio_out_l\taudio\tOut\t\n"
+               "K\t-\to\tcv_out_1\taudio\tWobble\tThe drift as a voltage\n"
+               "K\t-\tl\tLED0\t\tRecording\tLit while recording\n"
+               "S\tup\tFreeze the loop\n"
+               "S\tmiddle\tPlay\n"
+               "S\tdown\tRecord while held\n"
+               "V\t0\tup\tUp\nV\t1\tmiddle\tMiddle\nV\t2\tdown\tDown\nW\tmiddle\n"
+               "K\t0\tc\tz\t\tHold\tUp: the loop is frozen\n"
+               "K\t2\tc\tz\t\tRecord\tDown: records while held\n"
+               "K\t2\tc\tx\t\tLength\tHow long a recording is\n");
+    c.setReadme(9,
+                "# Glass Bells\n\nStruck glass, **tuned** to the knob. See [the "
+                "video](https://youtu.be/x).\n\n![The panel](panel.png)\n\n## Controls\n\n"
+                "| Control | What it does |\n|---|---|\n| Main | Pitch |\n| X | Decay |\n"
+                "| Pulse In 1 | Strikes a bell |\n\n## Building\n\n```\nmake\n```\n");
+  };
+  add("cards_card_panel_row", "enter down", panels);
+  add("cards_panel", "enter down enter", panels);
+  add("cards_panel_scrolled", "enter down enter down down down down down down down down down "
+                              "down down down",
+      panels);
+  add("cards_panel_down", "enter down enter space", panels);
+  add("cards_readme", "g enter enter", panels);
+  add("cards_readme_missing", "g enter enter", [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setReadme(9, "", false);
+  });
 
   add("cards_files", "tab down down", files);
   add("cards_files_empty", "tab", [](FakeCards&, FakeSystem&) {});
@@ -860,6 +899,17 @@ std::vector<CardsScenario> cardsScenarios() {
          [](FakeNet& n) { n.finish(NetError::Server, 404); }, nullptr, catalogue);
   addNet("cards_card_fetch_ask", "c c enter enter", copper, nullptr, nullptr, catalogue);
   addNet("cards_missing_with_wifi", "", [](FakeNet&) {});
+  // Glass Bells' README isn't on the SD card yet.
+  auto noReadme = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.setReadme(9, "", false);
+  };
+  addNet("cards_readme_missing_wifi", "g enter enter", [](FakeNet&) {}, nullptr, nullptr,
+         noReadme);
+  addNet("cards_readme_fetch_ask", "g enter enter enter", [](FakeNet&) {}, nullptr, nullptr,
+         noReadme);
+  addNet("cards_readme_fetching", "g enter enter enter right enter",
+         [](FakeNet& n) { n.downloadName = "Glass Bells"; }, nullptr, nullptr, noReadme);
   return list;
 }
 

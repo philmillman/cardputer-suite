@@ -11,11 +11,14 @@ Run from anywhere:
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
     python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
+    python3 -I web/build.py --versions     # each firmware's version, as JSON, and nothing else
 
-`--release` is what the Release workflow (.github/workflows/release.yml) runs for a new
-version: a zip per firmware, each with its images, the esptool command that writes them,
-and the licences; SHA256SUMS.txt; and the release's title and notes, from the version's
-section of the changelog. It takes --skip-build too, and leaves web/dist alone.
+Each firmware has its own version (firmware/components/ui/include/ui/version.h) and its
+own releases. `--release` is what the Release workflow (.github/workflows/release.yml)
+runs: a folder per firmware, out/<release name>/, each with the firmware's zip (its images,
+the esptool command that writes them, and the licences), SHA256SUMS.txt, and the release's
+title and notes, from the version's section of the changelog. The workflow publishes the
+ones whose version is new. It takes --skip-build too, and leaves web/dist alone.
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
@@ -163,14 +166,27 @@ def bundle_demos(out):
         json.dump(files, fp, indent=2)
 
 
-def suite_version():
-    """The version all three firmwares show, from firmware/components/ui/include/ui/version.h."""
+# Each firmware's release name, and the constant in version.h that holds its version.
+VERSION_NAMES = {
+    "bay-mud": "kBayMudVersion",
+    "workshop-cardputer": "kWorkshopVersion",
+    "sistra-cardputer": "kSistraVersion",
+}
+
+
+def firmware_versions():
+    """Each firmware's version, by its release name: {"bay-mud": "0.3.0", ...}, from
+    firmware/components/ui/include/ui/version.h, which their System pages show."""
     path = os.path.join(FIRMWARE, "components", "ui", "include", "ui", "version.h")
     with open(path) as fp:
-        m = re.search(r'kSuiteVersion = "([^"]+)"', fp.read())
-    if not m:
-        raise SystemExit("build.py: no kSuiteVersion in %s" % path)
-    return m.group(1)
+        header = fp.read()
+    versions = {}
+    for release_name, constant in VERSION_NAMES.items():
+        m = re.search(r'%s = "([^"]+)"' % constant, header)
+        if not m:
+            raise SystemExit("build.py: no %s in %s" % (constant, path))
+        versions[release_name] = m.group(1)
+    return versions
 
 
 def firmware_files():
@@ -246,14 +262,14 @@ SITE = "https://cardputer.philmill.dev/"
 
 
 class ChangelogSection(html.parser.HTMLParser):
-    """Turns one version's <section> of web/src/changes/index.html into Markdown: its h2 as
+    """Turns one <section> of web/src/changes/index.html, by its id, into Markdown: its h2 as
     the title, and its paragraphs, headings and lists as the notes."""
 
     BLOCKS = {"p", "h3", "li"}
 
-    def __init__(self, version):
+    def __init__(self, section_id):
         super().__init__()
-        self.id = "v" + version
+        self.id = section_id
         self.depth = 0  # how deep inside the section, 0 when outside it
         self.title = ""
         self.blocks = []  # (kind, text)
@@ -328,14 +344,16 @@ class ChangelogSection(html.parser.HTMLParser):
         return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
 
 
-def changelog_notes(version):
-    """The title and Markdown notes for a version, from its section of the changelog."""
+def changelog_notes(release_name, version):
+    """The title and Markdown notes for a firmware's version, from its section of the
+    changelog (id="workshop-cardputer-v0.4.0")."""
     with open(os.path.join(SRC, "changes", "index.html")) as fp:
         page = fp.read()
-    section = ChangelogSection(version)
+    section_id = "%s-v%s" % (release_name, version)
+    section = ChangelogSection(section_id)
     section.feed(page)
     if not section.title or not section.blocks:
-        raise SystemExit('build.py: the changelog has no section id="v%s"' % version)
+        raise SystemExit('build.py: the changelog has no section id="%s"' % section_id)
     return section.title, section.markdown()
 
 
@@ -361,40 +379,39 @@ https://github.com/philmillman/cardputer-suite
 
 
 def release(out):
-    """Writes the release zips, SHA256SUMS.txt, title.txt and notes.md to `out`."""
-    version = suite_version()
+    """Writes each firmware's release to out/<release name>/: its zip, SHA256SUMS.txt,
+    title.txt and notes.md."""
+    versions = firmware_versions()
     files = firmware_files()
     offsets = {path: offset for path, (_, offset) in files.items()}
-    title, notes = changelog_notes(version)
-    os.makedirs(out, exist_ok=True)
-
-    sums = []
     for slug, name, images, note in RELEASES:
-        folder = "%s-%s" % (slug, version)
-        path = os.path.join(out, folder + ".zip")
+        version = versions[slug]
+        title, notes = changelog_notes(slug, version)
+        folder = os.path.join(out, slug)
+        os.makedirs(folder, exist_ok=True)
+        stem = "%s-%s" % (slug, version)
+        path = os.path.join(folder, stem + ".zip")
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
             for source, inzip in images:
-                zf.writestr(folder + "/" + inzip, files[source][0])
-            zf.writestr(folder + "/README.txt",
-                        flash_readme(name, version, images, offsets, note))
-            zf.write(os.path.join(ROOT, "LICENSE"), folder + "/LICENSE.txt")
+                zf.writestr(stem + "/" + inzip, files[source][0])
+            zf.writestr(stem + "/README.txt", flash_readme(name, version, images, offsets, note))
+            zf.write(os.path.join(ROOT, "LICENSE"), stem + "/LICENSE.txt")
             zf.write(os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"),
-                     folder + "/THIRD_PARTY_NOTICES.md")
+                     stem + "/THIRD_PARTY_NOTICES.md")
         with open(path, "rb") as fp:
-            sums.append("%s  %s" % (hashlib.sha256(fp.read()).hexdigest(), folder + ".zip"))
-
-    with open(os.path.join(out, "SHA256SUMS.txt"), "w") as fp:
-        fp.write("\n".join(sums) + "\n")
-    with open(os.path.join(out, "title.txt"), "w") as fp:
-        fp.write("%s: %s\n" % (version, title))
-    with open(os.path.join(out, "notes.md"), "w") as fp:
-        fp.write(notes)
-        fp.write("\n## Flashing\n\n"
-                 "The easiest way is the web flasher at [cardputer.philmill.dev](%s), in Chrome "
-                 "or Edge. Each zip below holds one firmware's images and the esptool command "
-                 "that writes them, in its README.txt. Bay Mud and Workshop Cardputer can share "
-                 "a board; Sistra Cardputer has a board to itself.\n" % SITE)
-    print("%s is ready: %s %s" % (out, version, title))
+            digest = hashlib.sha256(fp.read()).hexdigest()
+        with open(os.path.join(folder, "SHA256SUMS.txt"), "w") as fp:
+            fp.write("%s  %s\n" % (digest, stem + ".zip"))
+        with open(os.path.join(folder, "title.txt"), "w") as fp:
+            fp.write("%s %s: %s\n" % (name, version, title))
+        with open(os.path.join(folder, "notes.md"), "w") as fp:
+            fp.write(notes)
+            fp.write("\n## Flashing\n\n"
+                     "The easiest way is the web flasher at [cardputer.philmill.dev](%s), in "
+                     "Chrome or Edge. The zip below holds the firmware's images and the esptool "
+                     "command that writes them, in its README.txt. %s\n"
+                     % (SITE, " ".join(note.split())))
+        print("%s is ready: %s %s: %s" % (folder, name, version, title))
 
 
 def main():
@@ -409,7 +426,13 @@ def main():
                         help="package the synth last made by make synth-web in host/")
     parser.add_argument("--release", metavar="DIR",
                         help="write only the three firmwares, as release zips, to DIR")
+    parser.add_argument("--versions", action="store_true",
+                        help="print each firmware's version as JSON, and do nothing else")
     args = parser.parse_args()
+
+    if args.versions:
+        print(json.dumps(firmware_versions()))
+        return
 
     if not args.skip_build:
         # Clean first: an incremental build can miss source files added since the last one.
@@ -466,7 +489,10 @@ def main():
         parts[key] = describe(data, "firmware/" + path, offset)
 
     manifest = {
-        "version": suite_version(),
+        # Each firmware's version, as the System page will show it, by its key in parts.
+        "versions": {key: firmware_versions()[slug] for key, slug in
+                     (("baymud", "bay-mud"), ("workshop", "workshop-cardputer"),
+                      ("sistra", "sistra-cardputer"))},
         "commit": git("rev-parse", "--short", "HEAD"),
         "dirty": bool(git("status", "--porcelain", "--", "firmware")),
         "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),

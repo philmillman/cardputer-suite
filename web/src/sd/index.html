@@ -171,7 +171,9 @@
           <button id="cards-copy" type="button">Copy to card</button>
           <button id="cards-prune" type="button" class="quiet" hidden></button>
           <p class="hint">Copies the catalogue, and the firmwares of the ticked cards that
-            aren't there yet. Each is checked against the catalogue's hash before it's kept.</p>
+            aren't there yet. Each is checked against the catalogue's hash before it's kept.
+            For the few cards the catalogue says nothing about the panel of, it copies their
+            README too, which the Cardputer shows instead.</p>
         </div>
         <progress id="cards-progress" max="1" value="0" hidden></progress>
         <pre id="cards-log" class="log" hidden></pre>

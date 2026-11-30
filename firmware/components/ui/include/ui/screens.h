@@ -10,7 +10,7 @@
 
 namespace ui {
 
-constexpr const char* kFirmwareVersion = kSuiteVersion;
+constexpr const char* kFirmwareVersion = kBayMudVersion;
 
 // Shown while the board starts: the firmware's own animation, with status and any errors
 // underneath. Each firmware subclasses it for its art and gives its own kAnimationMs: how

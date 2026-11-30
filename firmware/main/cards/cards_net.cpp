@@ -57,18 +57,28 @@ struct Download {
   uint32_t total = 0;
   uint32_t done = 0;
   uint32_t reported = 0;
+  uint32_t most = 0;  // the most it may be, or 0 for any size
   bool writeFailed = false;
+  bool tooBig = false;
 };
 
 bool onStart(const platform::HttpResult& soFar, void* context) {
   auto* download = static_cast<Download*>(context);
   download->total = soFar.contentLength > 0 ? static_cast<uint32_t>(soFar.contentLength) : 0;
+  if (download->most && soFar.contentLength > static_cast<int64_t>(download->most)) {
+    download->tooBig = true;
+    return false;
+  }
   if (download->progress) download->progress(0, download->total, download->context);
   return true;
 }
 
 bool onData(const uint8_t* data, int length, void* context) {
   auto* download = static_cast<Download*>(context);
+  if (download->most && download->done + static_cast<uint32_t>(length) > download->most) {
+    download->tooBig = true;
+    return false;
+  }
   if (std::fwrite(data, 1, static_cast<size_t>(length), download->file) !=
       static_cast<size_t>(length)) {
     download->writeFailed = true;
@@ -84,7 +94,8 @@ bool onData(const uint8_t* data, int length, void* context) {
 }
 
 // Fetches `url` to `path` by way of "<path>.part", which only takes the file's place when
-// the whole of it arrived and, when `hash` is given, its hash is `sha256`. `etag` is sent
+// the whole of it arrived and, when `hash` is given, its hash is `sha256`. One bigger than
+// `download.most` is stopped, and is Damaged. `etag` is sent
 // if not empty, and the new one written back.
 cards::NetError fetchToFile(const char* url, const char* path, char* etag, size_t etagSize,
                             const char* sha256, Download& download, int& httpStatus,
@@ -112,6 +123,8 @@ cards::NetError fetchToFile(const char* url, const char* path, char* etag, size_
   cards::NetError error = cards::NetError::None;
   if (result.notModified()) {
     unchanged = true;
+  } else if (download.tooBig) {
+    error = cards::NetError::Damaged;
   } else if (download.writeFailed || (result.ok() && !closed)) {
     error = cards::NetError::SdCard;
   } else if (result.err != ESP_OK) {
@@ -247,6 +260,16 @@ bool Worker::startDownload(const cards::WriteSource& source) {
   if (free) downloadSource_ = source;
   xSemaphoreGive(lock_);
   return free && queueNet(Request::Download, cards::NetJobKind::Download, entry.title);
+}
+
+bool Worker::startReadme(int cardIndex) {
+  cards::CardEntry entry;
+  if (!card(cardIndex, entry)) return false;
+  xSemaphoreTake(lock_, portMAX_DELAY);
+  const bool free = !status_.running && !net_.running && request_ == Request::None;
+  if (free) readmeCard_ = cardIndex;
+  xSemaphoreGive(lock_);
+  return free && queueNet(Request::Readme, cards::NetJobKind::Readme, entry.title);
 }
 
 void Worker::finishNet(cards::NetError error, int httpStatus, bool unchanged) {
@@ -488,6 +511,44 @@ void Worker::download() {
       onSd_[downloadSource_.index] =
           static_cast<uint8_t>(onSd_[downloadSource_.index] | 1u << downloadSource_.variant);
     }
+    ++firmwareChanges_;
+    xSemaphoreGive(lock_);
+  }
+  finishNet(error, httpStatus);
+}
+
+// The README of a card whose panel says nothing, to wscards/readme/<id>.md. There's no
+// hash to check it against, but its address names the commit it's from.
+void Worker::readme() {
+  cards::NetError error = cards::NetError::None;
+  char url[cards::kFirmwareUrlLength + 1] = "";
+  char path[112] = "";
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  const bool found = index_.read(readmeCard_, detail_) && detail_.hasReadme() &&
+                     cards::readmePath(platform::kSdMountPoint, detail_.id, path, sizeof(path));
+  if (found) std::memcpy(url, detail_.readmeUrl, sizeof(url));
+  xSemaphoreGive(catalogLock_);
+  if (!found || !platform::sdMounted()) {
+    finishNet(cards::NetError::SdCard);
+    return;
+  }
+  if (!joinRemembered(error)) {
+    finishNet(error);
+    return;
+  }
+  char folder[48];
+  sdPath(folder, sizeof(folder), cards::kCardsFolder);
+  mkdir(folder, 0775);
+  sdPath(folder, sizeof(folder), cards::kReadmeFolder);
+  mkdir(folder, 0775);
+
+  Download download;
+  download.most = cards::kMaxReadmeBytes;
+  int httpStatus = 0;
+  bool unchanged = false;
+  error = fetchToFile(url, path, nullptr, 0, nullptr, download, httpStatus, unchanged);
+  if (error == cards::NetError::None) {
+    xSemaphoreTake(lock_, portMAX_DELAY);
     ++firmwareChanges_;
     xSemaphoreGive(lock_);
   }

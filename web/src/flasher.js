@@ -75,13 +75,14 @@ async function loadManifest() {
     const response = await fetch("firmware/manifest.json", { cache: "no-cache" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     manifest = await response.json();
-    // The version the System page will show, as the changelog numbers it.
-    const version = manifest.version ? `${manifest.version} · ` : "";
-    $("meta-baymud").textContent = version + kb(manifest.parts["baymud-firmware"].size);
-    $("meta-workshop").textContent = version + kb(manifest.parts["workshop-firmware"].size);
-    $("meta-sistra").textContent = version + kb(manifest.parts["sistra-firmware"].size);
-    $("build").textContent = (manifest.version ? `Version ${manifest.version}, built ` : "Built ") +
-      `${manifest.built} from ${manifest.commit}` + (manifest.dirty ? " with local changes" : "");
+    // Each firmware's version, as its System page will show it and the changelog numbers it.
+    const versions = manifest.versions || {};
+    for (const key of ["baymud", "workshop", "sistra"]) {
+      const version = versions[key] ? `${versions[key]} · ` : "";
+      $(`meta-${key}`).textContent = version + kb(manifest.parts[`${key}-firmware`].size);
+    }
+    $("build").textContent = `Built ${manifest.built} from ${manifest.commit}` +
+      (manifest.dirty ? " with local changes" : "");
   } catch (err) {
     setStatus(`Couldn't load the firmware list (${err.message}).`, "error");
   }

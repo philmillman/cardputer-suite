@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 
 #include "cards/catalog.h"
+#include "cards/panel.h"
 #include "cards/model.h"
 #include "cards/net_model.h"
 #include "ui/screen.h"
@@ -13,7 +15,7 @@ namespace cards {
 class NetJobScreen;
 
 constexpr const char* kProductName = "Workshop Cardputer";
-constexpr const char* kVersion = ui::kSuiteVersion;
+constexpr const char* kVersion = ui::kWorkshopVersion;
 // The word in the header's pill.
 constexpr const char* kBadge = "WS";
 
@@ -96,6 +98,85 @@ class AboutScreen : public ui::Screen {
   int visibleLines() const { return visible_; }
 };
 
+// What the Computer's panel does with a card in it: its knobs, switch, jacks and LEDs, one
+// view at a time, or the card's README when its panel says nothing. Pushed from
+// CardScreen. What it shows is read from the SD card when it's shown and let go when it's
+// hidden, so it takes no memory the rest of the time.
+//
+//   ; .     a line        , /     a screenful
+//   Space   the next view: each switch position, or each of the card's own layouts
+//   Enter   a README not on the SD card: fetch it over WiFi
+//   r       a README: fetch it again
+class PanelScreen : public ui::Screen {
+ public:
+  explicit PanelScreen(Model& model) : model_(model) {}
+
+  // Lets a README be fetched over WiFi, showing the job on `job`. Either may be null.
+  void setNet(NetModel* net, NetJobScreen* job) {
+    net_ = net;
+    netJob_ = job;
+  }
+
+  // Call before pushing: the card's place in the catalogue, and what's known of it.
+  // Borrows `card`, which must stay as it is while this is shown. It opens on the view the
+  // site shows first.
+  void begin(int index, const CardDetail& card);
+
+  const char* title() const override { return readme() ? "README" : "Panel"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void tick(uint32_t nowMs, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onHide(ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+
+  // How the text is drawn, a style for each line.
+  enum class Style : uint8_t { Heading, Item, Detail, Body };
+
+  // A README rather than a panel.
+  bool readme() const { return card_ && !card_->hasPanel() && card_->hasReadme(); }
+  // The text is in memory.
+  bool loaded() const { return text_ != nullptr; }
+  // The README isn't on the SD card.
+  bool missing() const { return missing_; }
+  int view() const { return view_ < 0 ? 0 : view_; }
+  int viewCount() const { return panel_.loaded() ? panel_.viewCount() : 1; }
+  const char* viewName() const { return panel_.loaded() ? panel_.viewName(view()) : ""; }
+  int scroll() const { return scroll_; }
+  int lineCount() const { return lineCount_; }
+  int visibleLines() const { return visible_; }
+  // One line as drawn, into `out`. False past the last.
+  bool lineAt(int index, char* out, int size, Style& style) const;
+
+ private:
+  struct Line {
+    uint16_t start = 0;
+    uint8_t length = 0;
+    Style style = Style::Body;
+  };
+  // Builds the text when `out` is set, or counts how much it needs when it isn't.
+  int build(char* out) const;
+  bool load();
+  void release();
+  void fetch(ui::App& app);
+  bool canFetch() const { return net_ && netJob_ && readme(); }
+
+  Model& model_;
+  NetModel* net_ = nullptr;
+  NetJobScreen* netJob_ = nullptr;
+  uint32_t changes_ = 0;  // net_'s firmwareChanges() when the text was read
+  int index_ = -1;
+  const CardDetail* card_ = nullptr;
+  CardPanel panel_;
+  std::unique_ptr<char[]> text_;
+  std::unique_ptr<Line[]> lines_;
+  int lineCount_ = 0;
+  int scroll_ = 0;
+  int visible_ = 10;
+  int view_ = -1;  // -1 until the panel is read: then the one the site shows first
+  bool tried_ = false;
+  bool missing_ = false;
+};
+
 // One card from the catalogue: who made it, what it does, and its firmwares. Enter on a
 // firmware that's on the SD card opens the WriteScreen for it.
 class CardScreen : public ui::Screen {
@@ -110,6 +191,7 @@ class CardScreen : public ui::Screen {
   void setNet(NetModel* net, NetJobScreen* job) {
     net_ = net;
     netJob_ = job;
+    panel_.setNet(net, job);
   }
 
   const char* title() const override { return "Card"; }
@@ -122,6 +204,7 @@ class CardScreen : public ui::Screen {
   bool loaded() const { return loaded_; }
   int selectedRow() const { return selected_; }
   const AboutScreen& about() const { return about_; }
+  const PanelScreen& panel() const { return panel_; }
   // List rows the last draw had room for; 0 before the first draw.
   int visibleRows() const { return visibleRows_; }
   // A firmware's size on the SD card as last read, 0 if it isn't there.
@@ -139,17 +222,22 @@ class CardScreen : public ui::Screen {
   uint32_t changes_ = 0;  // net_'s firmwareChanges() when the sizes were read
   int fetchRow_ = 0;      // the firmware the dialog asked about
   AboutScreen about_;
+  PanelScreen panel_{model_};
   int index_ = -1;
   bool loaded_ = false;
   CardDetail detail_;                    // about 2.8KB, so this screen is never on a stack
   uint32_t bytes_[kMaxFirmwares] = {};   // each firmware's size on the SD card, 0 if absent
-  int selected_ = 0;                     // a firmware, or the About row after them
+  int selected_ = 0;                     // a firmware, or the Panel or About row after them
   int scroll_ = 0;
   int visibleRows_ = 0;
 
   int rowCount() const;
   void build(ui::ListRow* rows) const;
   bool hasAbout() const { return detail_.summary[0] != '\0'; }
+  bool hasPanel() const { return detail_.hasPanel() || detail_.hasReadme(); }
+  // Where the panel row and the About row are; -1 when there isn't one.
+  int panelRow() const;
+  int aboutRow() const;
 };
 
 // The catalogue: every card the Workshop Computer site lists. The first page. Space cycles

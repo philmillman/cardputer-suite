@@ -4,6 +4,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <new>
+#include <string>
 
 #include "cards/net_screens.h"
 #include "screen_util.h"
@@ -452,10 +454,368 @@ void AboutScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   }
 }
 
+// ---- Panel ----
+
+namespace {
+
+constexpr int kPanelChars = kAboutChars;
+constexpr int kDetailIndent = 2;  // characters
+// As much README text as is kept for the screen.
+constexpr int kReadmeTextBytes = 12 * 1024;
+
+// The text the page is built from is lines, each starting with its style's byte.
+char styleByte(PanelScreen::Style style) { return static_cast<char>(1 + static_cast<int>(style)); }
+
+struct Builder {
+  char* out;
+  int n = 0;
+  void add(const char* text) {
+    const int length = static_cast<int>(std::strlen(text));
+    if (out) std::memcpy(out + n, text, static_cast<size_t>(length));
+    n += length;
+  }
+  void start(PanelScreen::Style style) {
+    if (out) out[n] = styleByte(style);
+    ++n;
+  }
+  void end() {
+    if (out) out[n] = '\n';
+    ++n;
+  }
+  void lineOf(PanelScreen::Style style, const char* a, const char* b = "", const char* c = "",
+              const char* d = "") {
+    start(style);
+    add(a);
+    add(b);
+    add(c);
+    add(d);
+    end();
+  }
+};
+
+// True when `heading` names the card: its title or its id, letters and digits alone, any
+// case. A README often starts with one, which the page already shows above it.
+bool namesCard(const char* heading, const CardDetail& card) {
+  auto same = [](const char* a, const char* b) {
+    for (;;) {
+      while (*a && !std::isalnum(static_cast<unsigned char>(*a))) ++a;
+      while (*b && !std::isalnum(static_cast<unsigned char>(*b))) ++b;
+      if (!*a || !*b) return !*a && !*b;
+      if (std::tolower(static_cast<unsigned char>(*a)) !=
+          std::tolower(static_cast<unsigned char>(*b))) {
+        return false;
+      }
+      ++a;
+      ++b;
+    }
+  };
+  return same(heading, card.title) || same(heading, card.id);
+}
+
+// " (as CV)" for a jack used as something its name doesn't say, else "".
+const char* usedAs(const char* name, const char* type) {
+  struct As {
+    const char* type;
+    const char* name;
+    const char* text;
+  };
+  static const As kAs[] = {{"audio", "Audio", " (as audio)"},
+                           {"cv", "CV", " (as CV)"},
+                           {"pulse", "Pulse", " (as pulse)"}};
+  for (const As& as : kAs) {
+    if (std::strcmp(type, as.type) == 0) {
+      return std::strncmp(name, as.name, std::strlen(as.name)) == 0 ? "" : as.text;
+    }
+  }
+  return "";
+}
+
+}  // namespace
+
+void PanelScreen::begin(int index, const CardDetail& card) {
+  release();
+  index_ = index;
+  card_ = &card;
+  view_ = -1;
+  scroll_ = 0;
+}
+
+void PanelScreen::release() {
+  text_.reset();
+  lines_.reset();
+  panel_.clear();
+  lineCount_ = 0;
+  tried_ = false;
+  missing_ = false;
+}
+
+void PanelScreen::onHide(ui::App& app) {
+  (void)app;
+  release();  // read again if it comes back
+}
+
+int PanelScreen::build(char* out) const {
+  Builder b{out};
+  const PanelItem* items[64];
+  const int count = panel_.items(view(), items, 64);
+  struct Section {
+    const char* heading;
+    char section;
+  };
+  static const Section kSections[] = {
+      {"KNOBS", 'c'}, {"SWITCH", 's'}, {"INPUTS", 'i'}, {"OUTPUTS", 'o'}, {"LEDS", 'l'}};
+  auto inSection = [](const PanelItem& item, char section) {
+    if (section == 's') return item.section == 'c' && std::strcmp(item.key, "z") == 0;
+    if (section == 'c') return item.section == 'c' && std::strcmp(item.key, "z") != 0;
+    return item.section == section;
+  };
+  bool first = true;
+  auto heading = [&](const char* text) {
+    if (!first) b.lineOf(Style::Body, "");
+    first = false;
+    b.lineOf(Style::Heading, text);
+  };
+  for (const Section& section : kSections) {
+    bool any = section.section == 's' && panel_.switchCount() > 0;
+    for (int i = 0; i < count && !any; ++i) any = inSection(*items[i], section.section);
+    if (!any) continue;
+    heading(section.heading);
+    bool switchItem = false;
+    for (int i = 0; i < count; ++i) {
+      const PanelItem& item = *items[i];
+      if (!inSection(item, section.section)) continue;
+      const char* name = panelItemName(item.section, item.key);
+      const bool jack = item.section == 'i' || item.section == 'o';
+      b.lineOf(Style::Item, name, item.label[0] ? ": " : "", item.label,
+               jack ? usedAs(name, item.type) : "");
+      if (item.description[0]) b.lineOf(Style::Detail, item.description);
+      switchItem = switchItem || section.section == 's';
+    }
+    if (section.section == 's') {
+      if (!switchItem) b.lineOf(Style::Item, "Switch");
+      for (int i = 0; i < panel_.switchCount(); ++i) {
+        char position[12];
+        copyText(position, sizeof(position), panel_.switchPosition(i));
+        position[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(position[0])));
+        b.lineOf(Style::Detail, position, ": ", panel_.switchText(i));
+      }
+    }
+  }
+  if (out) out[b.n] = '\0';
+  return b.n + 1;
+}
+
+bool PanelScreen::load() {
+  tried_ = true;
+  changes_ = net_ ? net_->firmwareChanges() : 0;
+  if (!card_) return false;
+  if (readme()) {
+    std::unique_ptr<char[]> text(new (std::nothrow) char[kReadmeTextBytes]);
+    if (!text) return false;
+    if (!model_.readmeText(*card_, text.get(), kReadmeTextBytes)) {
+      missing_ = true;
+      return false;
+    }
+    // Without a first heading that only names the card, and the blank line under it.
+    const char* from = text.get();
+    if (from[0] == '#' && from[1] == ' ') {
+      const char* end = std::strchr(from, '\n');
+      const std::string heading(from + 2, end ? static_cast<size_t>(end - from - 2)
+                                              : std::strlen(from + 2));
+      if (namesCard(heading.c_str(), *card_)) {
+        from = end ? end + 1 : from + std::strlen(from);
+        while (*from == '\n') ++from;
+      }
+    }
+    // Kept at the size it came to.
+    const size_t length = std::strlen(from);
+    text_.reset(new (std::nothrow) char[length + 1]);
+    if (!text_) return false;
+    std::memcpy(text_.get(), from, length + 1);
+  } else {
+    if (!model_.cardPanel(*card_, panel_)) return false;
+    if (view_ < 0) view_ = panel_.defaultView();
+    view_ = clampInt(view_, 0, panel_.viewCount() - 1);
+    const int size = build(nullptr);
+    text_.reset(new (std::nothrow) char[static_cast<size_t>(size)]);
+    if (!text_) {
+      panel_.clear();
+      return false;
+    }
+    build(text_.get());
+  }
+
+  // Wrapped to the screen, a line at a time; counted first, then noted.
+  for (int pass = 0; pass < 2; ++pass) {
+    int n = 0;
+    const char* p = text_.get();
+    while (*p) {
+      const char* end = std::strchr(p, '\n');
+      if (!end) end = p + std::strlen(p);
+      Style style = Style::Body;
+      if (*p >= 1 && *p <= 4) {
+        style = static_cast<Style>(*p - 1);
+        ++p;
+      } else if (p[0] == '#' && p[1] == ' ') {
+        style = Style::Heading;  // a README's heading
+        p += 2;
+      }
+      const int width = style == Style::Detail ? kPanelChars - kDetailIndent : kPanelChars;
+      auto note = [&](const char* start, int length) {
+        if (lines_) {
+          Line& line = lines_[n];
+          line.start = static_cast<uint16_t>(start - text_.get());
+          line.length = static_cast<uint8_t>(length);
+          line.style = style;
+        }
+        ++n;
+      };
+      if (p == end) note(p, 0);  // a blank line
+      while (p < end) {
+        const char* start;
+        int length;
+        if (!nextLine(p, width, start, length)) break;
+        note(start, length);
+      }
+      p = *end ? end + 1 : end;
+    }
+    if (pass == 0) {
+      lines_.reset(new (std::nothrow) Line[n > 0 ? n : 1]);
+      if (!lines_) {
+        release();
+        tried_ = true;
+        return false;
+      }
+    }
+    lineCount_ = n;
+  }
+  scroll_ = clampInt(scroll_, 0, std::max(0, lineCount_ - 1));
+  return true;
+}
+
+bool PanelScreen::lineAt(int index, char* out, int size, Style& style) const {
+  if (index < 0 || index >= lineCount_ || !lines_ || size <= 0) return false;
+  const Line& line = lines_[index];
+  std::snprintf(out, static_cast<size_t>(size), "%.*s", line.length, text_.get() + line.start);
+  style = line.style;
+  return true;
+}
+
+void PanelScreen::fetch(ui::App& app) {
+  if (net_->startReadme(index_)) {
+    netJob_->begin();
+    app.push(netJob_);
+  } else {
+    app.toast("Busy, try again");
+  }
+}
+
+void PanelScreen::onConfirm(int id, ui::App& app) {
+  if (id == kConfirmFetch && canFetch()) fetch(app);
+}
+
+void PanelScreen::tick(uint32_t nowMs, ui::App& app) {
+  (void)nowMs;
+  (void)app;
+  // A README that just arrived.
+  if (net_ && tried_ && net_->firmwareChanges() != changes_) release();
+}
+
+bool PanelScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  if (!tried_) load();
+  if (key.action == ui::Action::Enter && missing_) {
+    if (canFetch()) {
+      app.confirm("Fetch the README over WiFi?", this, kConfirmFetch);
+    } else {
+      app.toast("Not on the SD card yet");
+    }
+    return true;
+  }
+  if (key.action == ui::Action::Char && key.ch == 'r' && readme() && canFetch()) {
+    app.confirm(missing_ ? "Fetch the README over WiFi?" : "Fetch the README again?", this,
+                kConfirmFetch);
+    return true;
+  }
+  const int last = std::max(0, lineCount_ - visible_);
+  switch (key.action) {
+    case ui::Action::Up: scroll_ -= 1; break;
+    case ui::Action::Down: scroll_ += 1; break;
+    case ui::Action::Left: scroll_ -= visible_; break;
+    case ui::Action::Right: scroll_ += visible_; break;
+    case ui::Action::Char:
+      if (key.ch != ' ' || readme() || viewCount() < 2) return false;
+      view_ = (view() + 1) % viewCount();
+      scroll_ = 0;
+      release();
+      load();
+      return true;
+    default: return false;
+  }
+  scroll_ = clampInt(scroll_, 0, last);
+  return true;
+}
+
+void PanelScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  if (!tried_) load();
+  const int width = body.w - 2 * ui::kMargin;
+  canvas.text(ui::kMargin, body.y + 3, card_ ? card_->title : "", ui::kAccent, Font::Small,
+              width);
+  int top = body.y + kAboutTop + 3;
+  if (!readme() && viewCount() > 1) {
+    char views[64];
+    std::snprintf(views, sizeof(views), "%s  %d/%d   Space: next", viewName(), view() + 1,
+                  viewCount());
+    canvas.text(ui::kMargin, body.y + 3 + kLineStep, views, ui::kTextDim, Font::Small, width);
+    top += kLineStep;
+  }
+  if (!loaded()) {
+    const int mid = body.y + body.h / 2;
+    const char* headline = missing_ ? "Not on the SD card yet" : "Can't read this";
+    const char* hint = !missing_   ? "Check the SD card"
+                       : canFetch() ? "Enter: fetch over WiFi"
+                                    : "Fill the SD card from a computer";
+    centered(canvas, body, mid - 14, headline, ui::kText);
+    canvas.text({body.x, mid + 8, body.w, 10}, hint, ui::kTextDim, Font::Small, Align::Center);
+    return;
+  }
+  const int bottom = body.bottom() - 2;
+  visible_ = std::max(1, (bottom - top) / kLineStep);
+  scroll_ = clampInt(scroll_, 0, std::max(0, lineCount_ - visible_));
+  const int charW = Canvas::charWidth(Font::Small);
+  for (int i = scroll_; i < lineCount_ && i < scroll_ + visible_; ++i) {
+    const Line& line = lines_[i];
+    if (line.length == 0) continue;
+    char buffer[kPanelChars + 1];
+    std::snprintf(buffer, sizeof(buffer), "%.*s", line.length, text_.get() + line.start);
+    uint8_t color = ui::kText;
+    int x = ui::kMargin;
+    switch (line.style) {
+      case Style::Heading: color = ui::kAccent; break;
+      case Style::Detail: color = ui::kTextDim, x += kDetailIndent * charW; break;
+      case Style::Item:
+      case Style::Body: break;
+    }
+    canvas.text(x, top + (i - scroll_) * kLineStep, buffer, color, Font::Small);
+  }
+  if (lineCount_ > visible_) {
+    scrollMark(canvas, {body.x, top, body.w - 3, visible_ * kLineStep}, visible_, kLineStep,
+               lineCount_, scroll_);
+  }
+}
+
 // ---- Card ----
 
+int CardScreen::panelRow() const {
+  return hasPanel() ? std::max(1, detail_.firmwareCount) : -1;
+}
+
+int CardScreen::aboutRow() const {
+  return hasAbout() ? std::max(1, detail_.firmwareCount) + (hasPanel() ? 1 : 0) : -1;
+}
+
 int CardScreen::rowCount() const {
-  return std::max(1, detail_.firmwareCount) + (hasAbout() ? 1 : 0);
+  return std::max(1, detail_.firmwareCount) + (hasPanel() ? 1 : 0) + (hasAbout() ? 1 : 0);
 }
 
 void CardScreen::build(ui::ListRow* rows) const {
@@ -484,6 +844,11 @@ void CardScreen::build(ui::ListRow* rows) const {
       rows[r].valueColor = ui::kTextDim;
     }
   }
+  if (hasPanel()) {
+    rows[r].label = detail_.hasPanel() ? "Panel controls" : "README";
+    rows[r].opens = true;
+    ++r;
+  }
   if (hasAbout()) {
     rows[r].label = "About this card";
     rows[r].opens = true;
@@ -507,7 +872,7 @@ void CardScreen::begin(int index) {
   }
   if (firstOnSd >= 0) {
     selected_ = firstOnSd;
-  } else if (detail_.firmwareCount == 0 && hasAbout()) {
+  } else if (detail_.firmwareCount == 0 && rowCount() > 1) {
     selected_ = 1;  // past the "No firmware" note
   }
 }
@@ -543,7 +908,7 @@ void CardScreen::onConfirm(int id, ui::App& app) {
 bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (!loaded_) return false;
   const int count = rowCount();
-  ui::ListRow rows[kMaxFirmwares + 2];
+  ui::ListRow rows[kMaxFirmwares + 3];
   build(rows);
   selected_ = clampInt(selected_, 0, count - 1);
   if (ui::moveSelection(key, rows, count, selected_)) return true;
@@ -562,7 +927,10 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     write_.begin({WriteSource::Kind::CatalogCard, index_, row}, detail_.title, bytes_[row],
                  detail_.firmwares[row].needs16mb);
     app.push(&write_);
-  } else if (hasAbout() && !rows[selected_].info) {
+  } else if (selected_ == panelRow()) {
+    panel_.begin(index_, detail_);
+    app.push(&panel_);
+  } else if (selected_ == aboutRow()) {
     about_.begin(detail_.title, detail_.summary);
     app.push(&about_);
   }
@@ -651,7 +1019,7 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   const int visible = clampInt(room / ui::kListRowHeight, 1, count);
   visibleRows_ = visible;
   const bool hint = room - visible * ui::kListRowHeight >= kHintHeight;
-  ui::ListRow rows[kMaxFirmwares + 2];
+  ui::ListRow rows[kMaxFirmwares + 3];
   build(rows);
   selected_ = clampInt(selected_, 0, count - 1);
   const Rect area{body.x + 2, y, body.w - 4, visible * ui::kListRowHeight};

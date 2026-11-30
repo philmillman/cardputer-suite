@@ -11,7 +11,7 @@ namespace sistra {
 // The word in the header's pill.
 constexpr const char* kBadge = "SISTRA";
 constexpr const char* kName = "Sistra Cardputer";
-constexpr const char* kVersion = ui::kSuiteVersion;
+constexpr const char* kVersion = ui::kSistraVersion;
 
 // How full the sample pool in flash is, for the System page.
 struct PoolSummary {

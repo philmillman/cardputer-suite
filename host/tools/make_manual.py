@@ -713,11 +713,14 @@ def main():
     ST = styles()
     commit = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=format:%B %Y"],
                             cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    # The version the System page shows (firmware/components/ui/include/ui/version.h), so a
-    # manual can be matched to a board and to the site's changelog.
+    # Each firmware's version, as its System page shows it
+    # (firmware/components/ui/include/ui/version.h), so a manual can be matched to a board
+    # and to the site's changelog.
     header = (ROOT / "firmware/components/ui/include/ui/version.h").read_text()
-    suite = re.search(r'kSuiteVersion = "([^"]+)"', header).group(1)
-    version = f"Firmware {suite}" + (f", {commit}" if commit else "")
+    constants = {"bay-mud": "kBayMudVersion", "workshop": "kWorkshopVersion",
+                 "sistra": "kSistraVersion"}
+    versions = {key: re.search(rf'{name} = "([^"]+)"', header).group(1)
+                for key, name in constants.items()}
 
     if SITE.exists():
         shutil.rmtree(SITE)
@@ -727,6 +730,7 @@ def main():
         use_colors(book)
         ST = styles()
         blocks = book.story()
+        version = f"Firmware {versions[book.key]}" + (f", {commit}" if commit else "")
         build_pdf(book, blocks, version)
         build_html(book, blocks, version)
     use_colors(BOOKS[0])

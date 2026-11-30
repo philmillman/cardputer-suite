@@ -44,6 +44,8 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   bool card(int index, cards::CardEntry& out) const override;
   uint8_t cardOnSd(int index) const override;
   bool cardDetail(int index, cards::CardDetail& out) override;
+  bool cardPanel(const cards::CardDetail& card, cards::CardPanel& out) override;
+  bool readmeText(const cards::CardDetail& card, char* out, int size) override;
   uint32_t firmwareBytes(const char* sha256) const override;
   bool startWrite(const cards::WriteSource& source) override;
   cards::JobStatus job() const override;
@@ -61,6 +63,7 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   void wifiOff() override;
   bool startUpdate() override;
   bool startDownload(const cards::WriteSource& source) override;
+  bool startReadme(int cardIndex) override;
   uint32_t firmwareChanges() const override;
 
  private:
@@ -73,6 +76,7 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
     Join,
     Update,
     Download,
+    Readme,
     WifiOff,
     Identify,
   };
@@ -99,6 +103,7 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   void joinJob();
   void update();
   void download();
+  void readme();
   void onWriteProgress(cards::WritePhase phase, uint32_t done, uint32_t total) override;
 
   TaskHandle_t task_ = nullptr;
@@ -133,6 +138,7 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   char joinPassword_[cards::kMaxPassword + 1] = "";
   bool joinUseSaved_ = false;
   cards::WriteSource downloadSource_;
+  int readmeCard_ = -1;
   uint32_t firmwareChanges_ = 0;
   // Signal strength is asked for every couple of seconds at most; only the UI task does.
   mutable int rssi_ = 0;

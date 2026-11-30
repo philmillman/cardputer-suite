@@ -11,6 +11,8 @@
 #include <new>
 
 #include "cards/fingerprints.h"
+#include "cards/panel.h"
+#include "cards/readme_text.h"
 #include "cards/sha256.h"
 #include "cards_store.h"
 #include "esp_log.h"
@@ -59,6 +61,11 @@ uint32_t fileBytes(const char* path) {
   struct stat info;
   if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) return 0;
   return static_cast<uint32_t>(info.st_size);
+}
+
+bool fileExists(const char* path) {
+  struct stat info;
+  return stat(path, &info) == 0 && S_ISREG(info.st_mode);
 }
 
 // The file's name without its extension, for the screen.
@@ -155,6 +162,36 @@ bool Worker::cardDetail(int index, cards::CardDetail& out) {
   return ok;
 }
 
+bool Worker::cardPanel(const cards::CardDetail& card, cards::CardPanel& out) {
+  if (catalog().state != cards::CatalogState::Ready) return false;
+  char path[64];
+  std::snprintf(path, sizeof(path), "%s/%s", platform::kSdMountPoint, cards::kPanelsFile);
+  // The lock keeps a catalogue update from replacing panels.txt while it's read.
+  xSemaphoreTake(catalogLock_, portMAX_DELAY);
+  const bool ok = out.read(path, card);
+  xSemaphoreGive(catalogLock_);
+  return ok;
+}
+
+bool Worker::readmeText(const cards::CardDetail& card, char* out, int size) {
+  if (size > 0) out[0] = '\0';
+  char path[112];
+  if (!cards::readmePath(platform::kSdMountPoint, card.id, path, sizeof(path))) return false;
+  std::FILE* file = std::fopen(path, "rb");
+  if (!file) return false;
+  // More than any card's README so far; a longer one is shown as far as this goes.
+  constexpr size_t kMost = 24 * 1024;
+  std::unique_ptr<char[]> markdown(new (std::nothrow) char[kMost + 1]);
+  size_t got = 0;
+  if (markdown) got = std::fread(markdown.get(), 1, kMost, file);
+  const bool good = markdown && !std::ferror(file);
+  std::fclose(file);
+  if (!good) return false;
+  markdown[got] = '\0';
+  cards::readmeToText(markdown.get(), out, size);
+  return true;
+}
+
 uint32_t Worker::firmwareBytes(const char* sha256) const {
   char path[112];
   if (!cards::firmwarePath(platform::kSdMountPoint, sha256, path, sizeof(path))) return 0;
@@ -207,8 +244,10 @@ void Worker::findFirmwareOnSd() {
 void Worker::loadCatalog() {
   char json[64];
   char index[64];
+  char panels[64];
   std::snprintf(json, sizeof(json), "%s/%s", platform::kSdMountPoint, cards::kCatalogFile);
   std::snprintf(index, sizeof(index), "%s/%s", platform::kSdMountPoint, cards::kIndexFile);
+  std::snprintf(panels, sizeof(panels), "%s/%s", platform::kSdMountPoint, cards::kPanelsFile);
 
   xSemaphoreTake(catalogLock_, portMAX_DELAY);
   index_.close();
@@ -221,10 +260,13 @@ void Worker::loadCatalog() {
   }
   setCatalog(cards::CatalogState::Building, 0, jsonBytes);
   bool built = false;
-  if (!cards::catalogIndexIsCurrent(index, jsonBytes)) {
-    const cards::CatalogBuild build = cards::buildCatalogIndex(json, index, onCatalogProgress, this);
-    ESP_LOGI(kTag, "built the index: ok %d, %d cards, %d firmwares, %d left out", build.ok,
-             build.cards, build.firmwares, build.skipped);
+  // The panels are made with the index, so one without the other is made again.
+  if (!cards::catalogIndexIsCurrent(index, jsonBytes) || !fileExists(panels)) {
+    const cards::CatalogBuild build =
+        cards::buildCatalogIndex(json, index, onCatalogProgress, this, panels);
+    ESP_LOGI(kTag, "built the index: ok %d, %d cards, %d firmwares, %d left out, %d panels, "
+             "%d READMEs", build.ok, build.cards, build.firmwares, build.skipped, build.panels,
+             build.readmes);
     if (!build.ok) {
       setCatalog(cards::CatalogState::Broken);
       return;
@@ -237,7 +279,7 @@ void Worker::loadCatalog() {
   xSemaphoreGive(catalogLock_);
   if (!open && !built) {
     // It looked whole from its first and last lines, and wasn't. Make it again.
-    if (cards::buildCatalogIndex(json, index, onCatalogProgress, this).ok) {
+    if (cards::buildCatalogIndex(json, index, onCatalogProgress, this, panels).ok) {
       xSemaphoreTake(catalogLock_, portMAX_DELAY);
       open = index_.open(index);
       xSemaphoreGive(catalogLock_);
@@ -471,6 +513,8 @@ void Worker::run() {
       update();
     } else if (request == Request::Download) {
       download();
+    } else if (request == Request::Readme) {
+      readme();
     } else if (request == Request::WifiOff) {
       platform::wifiStop();
     } else if (request == Request::Identify) {
