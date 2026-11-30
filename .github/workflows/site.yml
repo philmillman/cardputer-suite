@@ -3,7 +3,10 @@
 # The flasher carries the released firmwares: the GitHub release zips of each version in
 # firmware/components/ui/include/ui/version.h, never images built from the branch, so a
 # change to the pages can't ship firmware that isn't released yet. The manuals, the
-# simulator and the preset editor's synth are built here from the checkout.
+# simulator and the preset editor's synth are built here from the checkout, each only when
+# something it's made from has changed: otherwise it comes from the cache of the last run
+# that built it. A cached manual names the commit it was built from, the last one that
+# changed it.
 #
 # It runs:
 #   - from the Release workflow, once the new versions are published;
@@ -95,17 +98,39 @@ jobs:
       url: https://cardputer.philmill.dev/
     env:
       CXX: clang++
+      EMSCRIPTEN_VERSION: 7.0.1
     steps:
       - uses: actions/checkout@v7
+
+      # Each keyed on what it's made from. The manuals draw the screens and read version.h,
+      # the font and the SD card page; the simulator is both firmwares and the SD card they
+      # start with; the synth is the synth alone.
+      - id: manual
+        uses: actions/cache@v6
+        with:
+          path: host/out/manual/site
+          key: site-manual-${{ hashFiles('firmware/components/**', 'host/Makefile', 'host/tools/**', 'host/tests/**', 'web/src/sd/index.html') }}
+      - id: sim
+        uses: actions/cache@v6
+        with:
+          path: host/out/sim-web
+          key: site-sim-emscripten-${{ env.EMSCRIPTEN_VERSION }}-${{ hashFiles('firmware/components/**', 'firmware/main/**', 'firmware/*.csv', 'host/Makefile', 'host/sim/**', 'host/tools/**', 'midi/**', 'profiles/**', 'demos/**') }}
+      - id: synth
+        uses: actions/cache@v6
+        with:
+          path: host/out/synth-web
+          key: site-synth-emscripten-${{ env.EMSCRIPTEN_VERSION }}-${{ hashFiles('firmware/components/synth/**', 'firmware/components/midi/**', 'host/Makefile', 'host/synth-web/**') }}
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install reportlab fonttools pillow
+      - if: steps.manual.outputs.cache-hit != 'true'
+        run: pip install reportlab fonttools pillow
 
-      - uses: emscripten-core/setup-emsdk@v16
+      - if: steps.sim.outputs.cache-hit != 'true' || steps.synth.outputs.cache-hit != 'true'
+        uses: emscripten-core/setup-emsdk@v16
         with:
-          version: 7.0.1
+          version: ${{ env.EMSCRIPTEN_VERSION }}
           actions-cache-folder: emsdk-cache
 
       # cf needs Node 22.18 or later.
@@ -129,7 +154,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - run: python3 -I web/build.py --skip-build --from-releases releases
+      - name: Build the site
+        run: |
+          skip=()
+          if [ "$MANUAL_CACHED" = "true" ]; then skip+=(--skip-manual); fi
+          if [ "$SIM_CACHED" = "true" ]; then skip+=(--skip-sim); fi
+          if [ "$SYNTH_CACHED" = "true" ]; then skip+=(--skip-synth); fi
+          echo "From the cache: ${skip[*]:-nothing}"
+          python3 -I web/build.py --skip-build --from-releases releases "${skip[@]}"
+        env:
+          MANUAL_CACHED: ${{ steps.manual.outputs.cache-hit }}
+          SIM_CACHED: ${{ steps.sim.outputs.cache-hit }}
+          SYNTH_CACHED: ${{ steps.synth.outputs.cache-hit }}
 
       - run: npx cf deploy --message "${GITHUB_SHA::7}"
         working-directory: web

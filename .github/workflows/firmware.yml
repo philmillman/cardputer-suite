@@ -1,29 +1,62 @@
-# Builds the three firmwares the flasher and the releases carry (app, cards and sistra) with
+# Builds the firmwares the flasher and the releases carry (app, cards and sistra) with
 # PlatformIO, and packages them as the release zips (web/build.py --release). The Release
-# workflow calls it. Run it by hand from the Actions tab to build without releasing, with
-# "Every build" ticked for the debug and bring-up builds in firmware/platformio.ini too.
+# workflow calls it with the releases whose version is new, and only the builds those need
+# are made (web/build.py --builds): Workshop Cardputer's zip has Bay Mud's bootloader and
+# partition table, so it needs app as well as cards. Run it by hand from the Actions tab to
+# build without releasing, with "Every build" ticked for the debug and bring-up builds in
+# firmware/platformio.ini too.
 name: Firmware
 
 on:
   workflow_dispatch:
     inputs:
+      releases:
+        description: "Only these releases, comma-separated (bay-mud, workshop-cardputer, sistra-cardputer); empty for all three"
+        type: string
+        default: ""
       all:
         description: "Every build: the debug and bring-up builds too"
         type: boolean
         default: false
   workflow_call:
+    inputs:
+      releases:
+        description: The releases to build and package, comma-separated; empty for all three
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Pick the builds
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.builds.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: builds
+        run: |
+          if [ "$ALL" = "true" ]; then
+            builds='["app", "cards", "sistra", "app-release", "cards-diag", "sistra-release", "sistra-bench", "bringup", "diag", "release"]'
+          else
+            builds=$(python3 -I web/build.py --builds "${RELEASES:-bay-mud,workshop-cardputer,sistra-cardputer}")
+          fi
+          echo "Builds: $builds"
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
+        env:
+          ALL: ${{ inputs.all }}
+          RELEASES: ${{ inputs.releases }}
+
   build:
     name: Build ${{ matrix.env }}
+    needs: plan
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        env: ${{ fromJSON(inputs.all && '["app", "cards", "sistra", "app-release", "cards-diag", "sistra-release", "sistra-bench", "bringup", "diag", "release"]' || '["app", "cards", "sistra"]') }}
+        env: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -66,20 +99,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Each build's images, in firmware/.pio/build/<build> as PlatformIO leaves them.
       - uses: actions/download-artifact@v8
         with:
-          name: firmware-app
-          path: firmware/.pio/build/app
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-cards
-          path: firmware/.pio/build/cards
-      - uses: actions/download-artifact@v8
-        with:
-          name: firmware-sistra
-          path: firmware/.pio/build/sistra
+          pattern: firmware-*
+          path: artifacts
+      - run: |
+          mkdir -p firmware/.pio/build
+          for folder in artifacts/firmware-*; do
+            mv "$folder" "firmware/.pio/build/${folder#artifacts/firmware-}"
+          done
+          ls firmware/.pio/build
 
-      - run: python3 -I web/build.py --skip-build --release out
+      - run: python3 -I web/build.py --skip-build --release out ${RELEASES:+--only "$RELEASES"}
+        env:
+          RELEASES: ${{ inputs.releases }}
 
       - uses: actions/upload-artifact@v7
         with:
