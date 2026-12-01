@@ -41,13 +41,6 @@ The board starts in the mode used last, and the mode menu (Fn+`` ` ``) switches 
 start-up, a red skull's lid cracks open and the Bay Mud logo flies out, while a
 synthesized voice sings its name. USB MIDI works as a device and as a host.
 
-**Works on the board:** all three modes, with presets, projects and LFO setups kept in
-flash; USB MIDI both ways, including with an H4MIDI and a minichord; six voices on every
-preset at a 58% peak CPU load.
-
-Bluetooth MIDI was tried and taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md)
-has why.
-
 ## Workshop Cardputer
 
 [![Workshop Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=workshop-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=workshop-cardputer&expanded=true)
@@ -64,10 +57,6 @@ Computer is restarted into the new firmware.
 | Cards | A card | Writing |
 |---|---|---|
 | ![The Cards page: the catalogue](docs/images/screen-workshop-cards.png) | ![A card's page: its maker, version and firmware](docs/images/screen-workshop-card.png) | ![Writing a card, 40% done](docs/images/screen-workshop-writing.png) |
-
-**Works on the board:** joining WiFi, fetching the catalogue and firmware, writing cards
-that run, naming the card in the slot, and recovering from an empty slot and a pulled
-cable.
 
 ## Sistra Cardputer
 
@@ -96,9 +85,6 @@ colours of Sistra's records.
 | ![The Patterns page: sixteen tracks playing](docs/images/screen-sistra-patterns.png) | ![The Steps page: a hi-hat with a ratchet](docs/images/screen-sistra-steps.png) | ![The Sound page: a texture with a ping-pong loop](docs/images/screen-sistra-sound.png) |
 
 It has its own flash layout, so it goes on a board by itself.
-
-**Works on the board:** starting up, the screens and their colours, and trimming on the
-Sound page.
 
 ## Sharing a board
 
@@ -190,10 +176,7 @@ workflow can also be run by hand, say to retry one that failed.
 per firmware; `--only workshop-cardputer` makes just that one, `--builds` prints the
 builds a release needs, and `--versions` prints the three versions.
 
-Up to 0.3.0 the three firmwares were numbered together. Each has its own changelog section
-and release for each of those versions it was built in (`bay-mud-v0.3.0` and so on), so
-the badge in each firmware's section shows its latest. Once a release is published, the
-workflow deploys the web flasher with it, as below.
+Once a release is published, the workflow deploys the web flasher with it, as below.
 
 ## The web flasher
 
@@ -281,7 +264,7 @@ mode changes all run as on the board. It needs SDL2 (`brew install sdl2`);
 [host/sim/README.md](host/sim/README.md) has the keys and what it can't check.
 
 The TriplePlay simulator is `host/tools/tripleplay_sim.py`. Sending real MIDI with it
-needs `pip install mido python-rtmidi`, and that path hasn't been run yet.
+needs `pip install mido python-rtmidi`.
 
 ## Layout
 
