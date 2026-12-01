@@ -1,6 +1,8 @@
 # Cardputer Suite
 
-*by øart*
+[![Flash it in your browser](https://img.shields.io/badge/flash-in%20your%20browser-8a4baf)](https://cardputer.philmill.dev)
+[![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Three firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
 built on the same drivers and the same UI, and flashed from a browser at
@@ -9,7 +11,7 @@ built on the same drivers and the same UI, and flashed from a browser at
 | [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) |
 |---|---|---|
 | Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards | Portative sampler and step sequencer |
-| [Manual](docs/bay-mud-manual.pdf) · [How it works](docs/ui.md) | [Manual](docs/workshop-manual.pdf) · [How it works](docs/cards.md) | [Manual](docs/sistra-manual.pdf) · [How it works](docs/sistra.md) |
+| [Manual](docs/bay-mud-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=baymud) | [Manual](docs/workshop-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=workshop) | [Manual](docs/sistra-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=sistra) |
 
 ## Bay Mud
 
@@ -43,9 +45,8 @@ synthesized voice sings its name. USB MIDI works as a device and as a host.
 flash; USB MIDI both ways, including with an H4MIDI and a minichord; six voices on every
 preset at a 58% peak CPU load.
 
-**Still to check:** the device presets on real gear, DIN MIDI, a real TriplePlay, the
-battery states, per-track synth sounds in the Sequencer, and presets from the web editor. Bluetooth MIDI was tried and
-taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md) has why.
+Bluetooth MIDI was tried and taken out; [docs/bluetooth-midi-notes.md](docs/bluetooth-midi-notes.md)
+has why.
 
 ## Workshop Cardputer
 
@@ -67,9 +68,6 @@ Computer is restarted into the new firmware.
 **Works on the board:** joining WiFi, fetching the catalogue and firmware, writing cards
 that run, naming the card in the slot, and recovering from an empty slot and a pulled
 cable.
-
-**Still to check:** a card too small for its firmware, writing your own files, and the
-voltage on the cable.
 
 ## Sistra Cardputer
 
@@ -101,9 +99,6 @@ It has its own flash layout, so it goes on a board by itself.
 
 **Works on the board:** starting up, the screens and their colours, and trimming on the
 Sound page.
-
-**Still to check:** the mic, the peak CPU load with all 24 voices, free memory, how fast
-samples load, and following MIDI clock from real gear.
 
 ## Sharing a board
 
