@@ -404,6 +404,7 @@ extern "C" void app_main(void) {
   // The Sequencer's tracks can copy the user presets' sounds, so it reads them too.
   if (guitarMode || seqMode) loadGuitarState();
   app::engineStart(gSettings.mode);
+  app::engineSetFastCc(gSettings.fastCc);
   if (guitarMode) gGuitar.begin();
   app::seqMode().setSoundLibrary(&gGuitar);
   if (seqMode) app::seqMode().begin();

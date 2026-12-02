@@ -21,7 +21,6 @@ constexpr int kLfoHistory = 120;  // scope samples per slot
 struct LfoSettings {
   uint8_t inputChannel = 0xFF;  // the channel whose notes fire envelopes; 0xFF is any
   bool sendClock = false;       // send MIDI clock and Start/Stop with the internal tempo
-  bool fastOutput = false;      // twice the CC rate, for USB without DIN
   uint8_t slotProfile[kLfoSlots] = {};  // the profile whose CC names a slot shows
 };
 
@@ -92,7 +91,6 @@ class LfoMode {
   const LfoSettings& settings() const { return settings_; }
   void setInputChannel(uint8_t channel);
   void setSendClock(bool on);
-  void setFastOutput(bool on);
   // For the output: false for clock and Start/Stop that shouldn't go out.
   bool shouldSend(const midi::Event& e) const;
 

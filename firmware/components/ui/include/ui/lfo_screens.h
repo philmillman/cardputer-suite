@@ -65,7 +65,7 @@ class LfoScopeScreen : public Screen {
   LfoMode& lfo_;
 };
 
-// Tempo, clock, and how notes and CCs come in and go out.
+// Tempo, clock, and which notes fire envelopes.
 class LfoClockScreen : public Screen {
  public:
   explicit LfoClockScreen(LfoMode& lfo) : lfo_(lfo) {}
@@ -75,7 +75,7 @@ class LfoClockScreen : public Screen {
   void onConfirm(int id, App& app) override;
 
  private:
-  enum Row { kTempo, kClock, kTransport, kSendClock, kRate, kInput, kReset, kRows };
+  enum Row { kTempo, kClock, kTransport, kSendClock, kInput, kReset, kRows };
   void build(ListRow* rows);
   LfoMode& lfo_;
   int selected_ = 0;

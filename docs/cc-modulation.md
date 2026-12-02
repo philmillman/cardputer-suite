@@ -73,8 +73,8 @@ limit heavy modulation could delay clock or lose note-offs. Modulators take turn
 limit is reached, so none of them stalls. The first value of an envelope or a retriggered
 LFO goes out straight away and doesn't count toward the limit.
 
-`Sequencer::setCcPerUpdate` changes the limit. LFO mode's Fast CC rate sets it to 8, for
-USB without DIN.
+`Sequencer::setCcPerUpdate` changes the limit. The System page's Fast CC rate sets it to 8,
+for USB without DIN, in the Sequencer and in LFO mode.
 
 Neither figure has been tested on hardware yet. Bring-up should check them with several
 modulators running on a real synth.

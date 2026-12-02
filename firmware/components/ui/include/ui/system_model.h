@@ -75,6 +75,9 @@ class SystemModel {
   virtual void setStartupSound(bool on) = 0;
   virtual bool waitForKey() const = 0;
   virtual void setWaitForKey(bool on) = 0;
+  // Whether the Sequencer's and LFO mode's modulators send CCs at twice the rate.
+  virtual bool fastCc() const { return false; }
+  virtual void setFastCc(bool on) { (void)on; }
 
   // These save the choice and restart the board.
   virtual void requestUsbRole(UsbRole role) = 0;

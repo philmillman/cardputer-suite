@@ -106,7 +106,6 @@ void LfoMode::apply() {
   Lock lock(*this);
   sequencer_.setClockSource(project_.externalClock ? seq::ClockSource::External
                                                    : seq::ClockSource::Internal);
-  sequencer_.setCcPerUpdate(settings_.fastOutput ? 8 : 4);
 }
 
 void LfoMode::setSlot(int slot) { slot_ = std::clamp(slot, 0, kLfoSlots - 1); }
@@ -235,12 +234,6 @@ void LfoMode::setSendClock(bool on) {
   settingsDirty_ = true;
 }
 
-void LfoMode::setFastOutput(bool on) {
-  settings_.fastOutput = on;
-  settingsDirty_ = true;
-  apply();
-}
-
 bool LfoMode::shouldSend(const midi::Event& e) const {
   if (e.type() == midi::kControlChange) {
     for (int s = 0; s < kLfoSlots; ++s) {
@@ -320,7 +313,7 @@ int LfoMode::encodeSettings(uint8_t* out, int size) const {
   out[1] = kVersion;
   out[2] = settings_.inputChannel;
   out[3] = settings_.sendClock ? 1 : 0;
-  out[4] = settings_.fastOutput ? 1 : 0;
+  out[4] = 0;  // was the CC rate, now one of the board's settings
   for (int i = 0; i < kLfoSlots; ++i) {
     const uint16_t hash = profiles().nameHash(settings_.slotProfile[i]);
     out[5 + 2 * i] = static_cast<uint8_t>(hash & 0xFF);
@@ -338,7 +331,6 @@ bool LfoMode::decodeSettings(const uint8_t* data, int size) {
   LfoSettings s;
   s.inputChannel = (data[2] < 16) ? data[2] : 0xFF;
   s.sendClock = data[3] != 0;
-  s.fastOutput = data[4] != 0;
   for (int i = 0; i < kLfoSlots; ++i) {
     if (version == 1) {
       // Indexes: one past the end falls back to 0 in the library, so any is safe to keep.

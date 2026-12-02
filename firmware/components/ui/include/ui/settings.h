@@ -21,10 +21,11 @@ struct Settings {
   uint8_t brightness = 50;  // percent
   bool startupSound = true;
   bool waitForKey = true;  // the splash stays up until a key is pressed
+  bool fastCc = false;     // modulators send twice the CCs, for USB without DIN
 };
 
 constexpr int kMinBrightness = 5;
-constexpr int kSettingsBlobSize = 9;
+constexpr int kSettingsBlobSize = 10;
 
 // Returns the bytes written, or 0 if `size` is too small.
 int encodeSettings(const Settings& settings, uint8_t* out, int size);

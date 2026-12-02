@@ -493,6 +493,10 @@ void SystemScreen::build(App& app, ListRow* rows) {
   copyText(wait.value, sizeof(wait.value), system.waitForKey() ? "On" : "Off");
   wait.valueColor = system.waitForKey() ? kText : kTextDim;
 
+  ListRow& rate = rows[kCcRate];
+  rate.label = "CC rate";
+  copyText(rate.value, sizeof(rate.value), system.fastCc() ? "Fast, USB only" : "Normal");
+
   ListRow& battery = rows[kBattery];
   battery.label = "Battery";
   battery.info = true;
@@ -534,6 +538,9 @@ void SystemScreen::change(App& app, int direction, bool big) {
       break;
     case kWaitForKey:
       system.setWaitForKey(!system.waitForKey());
+      break;
+    case kCcRate:
+      system.setFastCc(!system.fastCc());
       break;
     case kUsbRole: {
       const bool host = app.status().usbRole == UsbRole::Host;
@@ -577,6 +584,7 @@ bool SystemScreen::onKey(const KeyAction& key, App& app) {
       break;
     case kStartupSound:
     case kWaitForKey:
+    case kCcRate:
       change(app, 1, false);
       break;
     default:

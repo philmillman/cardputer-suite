@@ -107,6 +107,12 @@ void BoardSystem::setBrightness(uint8_t percent) {
   changed();
 }
 
+void BoardSystem::setFastCc(bool on) {
+  settings_.fastCc = on;
+  engineSetFastCc(on);
+  changed();
+}
+
 void BoardSystem::applySettings() {
   display_.setBrightness(static_cast<uint8_t>(settings_.brightness * 255 / 100));
   audio().setVolumeRegister(settings_.volume);

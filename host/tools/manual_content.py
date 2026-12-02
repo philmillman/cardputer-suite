@@ -363,8 +363,8 @@ def bay_mud():
         ["<m>2 Edit</m>", "The slot's source, device, channel, CC, low and high, then the LFO or "
          "envelope"],
         ["<m>3 Scope</m>", "The slot's value over the last 6 seconds"],
-        ["<m>4 Clock</m>", "Tempo, clock source, sending clock, CC rate, which notes fire "
-         "envelopes, and reset"],
+        ["<m>4 Clock</m>", "Tempo, clock source, sending clock, which notes fire envelopes, "
+         "and reset"],
         ["<m>5 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += [P("<k>Space</k> starts and stops, <k>t</k> taps the tempo, and <k>-</k> and <k>=</k> "
@@ -396,7 +396,8 @@ def bay_mud():
     s += [P("On the internal clock, <b>Send clock</b> sends MIDI clock and Start/Stop so other "
             "gear follows. On an external clock, start, stop and tempo come in over USB or DIN, "
             "and nothing is sent back.")]
-    s += [P("<b>CC rate</b> <m>Normal</m> sends at most 4 CCs every 2 ticks across all slots, about "
+    s += [P("<b>CC rate</b> is on the System page, for the Sequencer's modulators too. "
+            "<m>Normal</m> sends at most 4 CCs every 2 ticks across all slots, about "
             "384 a second at 120 BPM, which a DIN cable handles easily. <m>Fast</m> doubles it, "
             "for USB only. Only changed values are sent, so slow LFOs barely use any.")]
 
@@ -528,6 +529,8 @@ port = midi        # midi: USB and DIN; synth: the Cardputer's own
         ["Flash mode", "Restarts into the flasher"],
         ["Startup sound", "On or off"],
         ["Press any key", "Whether the splash waits for a key"],
+        ["CC rate", "Normal, or Fast for USB only: how many CCs the Sequencer's and LFO mode's "
+         "modulators may send"],
         ["Battery", "Charge and voltage, or charging, or switched off"],
     ], [64, W - 64])
     s += [P("Settings are saved a couple of seconds after the last change.", "dim")]

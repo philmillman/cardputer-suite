@@ -599,6 +599,13 @@ void engineStart(ui::Mode mode) {
   }
 }
 
+void engineSetFastCc(bool fast) {
+  if (!gSeqLock) return;  // a mode with no sequencer
+  xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY);
+  gSequencer.setCcPerUpdate(fast ? 8 : 4);
+  xSemaphoreGiveRecursive(gSeqLock);
+}
+
 void enginePanic() {
   gPanic.store(true, std::memory_order_relaxed);
   gSeqPanic.store(true, std::memory_order_relaxed);
