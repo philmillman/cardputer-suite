@@ -76,9 +76,9 @@ bool LfoSlotsScreen::onKey(const KeyAction& key, App& app) {
     case Action::Back:
       if (key.ch != kKeyDelete) return false;
       {
-        LfoMode::Lock lock(lfo_);
-        lfo_.mod(lfo_.slot()).source = seq::ModSource::Off;
-        lfo_.edited();
+        char question[24];
+        std::snprintf(question, sizeof(question), "Clear slot %d?", lfo_.slot() + 1);
+        app.confirm(question, this, kConfirmClear);
       }
       return true;
     case Action::Char:
@@ -87,6 +87,8 @@ bool LfoSlotsScreen::onKey(const KeyAction& key, App& app) {
         lfo_.togglePlay();
       } else if (key.ch == 't') {
         lfo_.tap();
+      } else if (key.ch == 'm') {
+        lfo_.toggleSlot(lfo_.slot());
       } else if (key.ch == 'l') {
         picker_.openSetups(app);
       } else {
@@ -95,6 +97,14 @@ bool LfoSlotsScreen::onKey(const KeyAction& key, App& app) {
       return true;
     default: return false;
   }
+}
+
+void LfoSlotsScreen::onConfirm(int id, App& app) {
+  if (id != kConfirmClear) return;
+  lfo_.clearSlot(lfo_.slot());
+  char text[24];
+  std::snprintf(text, sizeof(text), "Slot %d cleared", lfo_.slot() + 1);
+  app.toast(text);
 }
 
 void LfoSlotsScreen::draw(Canvas& canvas, const Rect& body, App& app) {

@@ -524,3 +524,62 @@ TEST(lfo_project_open_starts_the_slots_afresh) {
   r.ticks(4);
   CHECK_EQ(r.ccCount(0, 20), 2);
 }
+
+TEST(lfo_slots_page_m_turns_a_slot_off_and_back_on) {
+  LfoRig& r = *freshLfo();
+  seq::CcMod& m = r.lfo.mod(0);
+  m.source = seq::ModSource::Envelope;
+  m.cc = 43;
+  r.lfo.takeDirty();
+  r.keys("m");
+  CHECK(m.source == seq::ModSource::Off);
+  CHECK(r.lfo.takeDirty());
+  r.keys("m");
+  CHECK(m.source == seq::ModSource::Envelope);
+  CHECK_EQ(m.cc, 43);
+  CHECK(r.lfo.takeDirty());
+  // Each slot remembers its own, and one that was never on comes on as an LFO.
+  r.keys("m down m");
+  CHECK(m.source == seq::ModSource::Off);
+  CHECK(r.lfo.mod(1).source == seq::ModSource::Lfo);
+  r.keys("up m");
+  CHECK(m.source == seq::ModSource::Envelope);
+  // A reset forgets.
+  r.keys("m");
+  r.lfo.resetSlots();
+  r.keys("m");
+  CHECK(m.source == seq::ModSource::Lfo);
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(lfo_slots_page_del_clears_a_slot) {
+  LfoRig& r = *freshLfo();
+  const seq::CcMod empty = r.lfo.mod(2);
+  seq::CcMod& m = r.lfo.mod(2);
+  m.source = seq::ModSource::Envelope;
+  m.cc = 43;
+  m.channel = 5;
+  m.low = 100;
+  r.lfo.setProfile(2, 1);
+  r.lfo.mod(3).source = seq::ModSource::Lfo;
+  r.lfo.takeDirty();
+  r.lfo.takeSettingsDirty();
+  r.keys("down down del");
+  CHECK_EQ(r.app.stackDepth(), 1);  // asks first
+  r.keys("back");
+  CHECK(m.source == seq::ModSource::Envelope);
+  CHECK(!r.lfo.takeDirty());
+  r.keys("del y");
+  CHECK(m.source == seq::ModSource::Off);
+  CHECK_EQ(m.cc, empty.cc);
+  CHECK_EQ(m.channel, empty.channel);
+  CHECK_EQ(m.low, empty.low);
+  CHECK_EQ(r.lfo.profile(2), 0);
+  CHECK(r.lfo.mod(3).source == seq::ModSource::Lfo);  // the others stay
+  CHECK(r.lfo.takeDirty());
+  CHECK(r.lfo.takeSettingsDirty());
+  r.keys("m");  // nothing of the envelope is left
+  CHECK(m.source == seq::ModSource::Lfo);
+  CHECK_EQ(r.fake.depth, 0);
+}

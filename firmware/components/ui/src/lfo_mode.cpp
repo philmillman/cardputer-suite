@@ -97,6 +97,11 @@ int nextEnvTime(int ticks, int direction) { return stepThrough(kEnvTimes, ticks,
 LfoMode::LfoMode(seq::Project& project, seq::Sequencer& sequencer, SeqBackend& backend)
     : project_(project), sequencer_(sequencer), backend_(backend) {
   std::memset(history_, kNoValue, sizeof(history_));
+  forgetSources();
+}
+
+void LfoMode::forgetSources() {
+  for (seq::ModSource& s : lastSource_) s = seq::ModSource::Lfo;
 }
 
 seq::CcMod& LfoMode::mod(int slot) {
@@ -223,6 +228,28 @@ void LfoMode::refreshSlots() {
   for (int s = 0; s < kLfoSlots; ++s) refreshSlot(s);
 }
 
+void LfoMode::toggleSlot(int slot) {
+  Lock lock(*this);
+  seq::CcMod& m = mod(slot);
+  if (m.source == seq::ModSource::Off) {
+    m.source = lastSource_[slot];
+  } else {
+    lastSource_[slot] = m.source;
+    m.source = seq::ModSource::Off;
+  }
+  dirty_ = true;
+}
+
+void LfoMode::clearSlot(int slot) {
+  {
+    Lock lock(*this);
+    mod(slot) = defaultMod(slot);
+    lastSource_[slot] = seq::ModSource::Lfo;
+    std::memset(history_[slot], kNoValue, sizeof(history_[slot]));
+  }
+  setProfile(slot, 0, false);
+}
+
 void LfoMode::resetSlots() {
   {
     Lock lock(*this);
@@ -238,6 +265,7 @@ void LfoMode::resetSlots() {
   for (uint8_t& p : settings_.slotProfile) p = 0;
   for (bool& b : blocked_) b = false;
   keepBlocked_ = 0;
+  forgetSources();
   sdName_[0] = '\0';  // a new project, so saving it doesn't replace the old one
   std::memset(history_, kNoValue, sizeof(history_));
   settingsDirty_ = true;
@@ -406,6 +434,7 @@ bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
     // An external clock that's running keeps the new LFOs on its bars.
     carriesOn = following && project_.externalClock;
     if (!carriesOn) sequencer_.stop();
+    forgetSources();
     for (int s = 0; s < kLfoSlots; ++s) {
       seq::CcMod& m = mod(s);
       if (m.source == seq::ModSource::Off) continue;
@@ -413,7 +442,7 @@ bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
       if (rig.hashes[s] != 0 && p == 0) ++missingDevices_;
       // Without its chart, it's off, and turning it back on sends nothing until it has
       // another CC or device.
-      if ((rig.blocked & (1u << s)) && profiles().device(p) < 0) m.source = seq::ModSource::Off;
+      if ((rig.blocked & (1u << s)) && profiles().device(p) < 0) toggleSlot(s);
     }
   }
   apply();

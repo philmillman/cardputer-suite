@@ -80,6 +80,11 @@ class LfoMode : public SdProjectOwner {
   void refreshSlot(int slot);
   void refreshSlots();
   void resetSlots();
+  // Turns a slot off, or back on as what it was. One with nothing remembered, as after a
+  // restart, comes on as an LFO.
+  void toggleSlot(int slot);
+  // Back to an empty slot: off, with its own CC, on channel 1 and no device.
+  void clearSlot(int slot);
   void edited() { dirty_ = true; }
 
   // ---- Transport
@@ -127,6 +132,7 @@ class LfoMode : public SdProjectOwner {
  private:
   void apply();
   void defaults();
+  void forgetSources();
   void encodeRig(std::vector<uint8_t>& out);
   bool decodeSd(const std::vector<uint8_t>& bytes);
 
@@ -144,6 +150,7 @@ class LfoMode : public SdProjectOwner {
   uint16_t missingSlots_ = 0;  // slots whose device decodeSettings() didn't find
   LfoSettings settings_;
   int slot_ = 0;
+  seq::ModSource lastSource_[kLfoSlots];  // what a slot that's off goes back to
   bool dirty_ = false;
   bool settingsDirty_ = false;
   uint8_t history_[kLfoSlots][kLfoHistory];

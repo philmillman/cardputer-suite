@@ -334,7 +334,7 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 
 | Page | What it does |
 |---|---|
-| 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
+| 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, `m` turns a slot off or back on, and Del clears it, after a yes |
 | 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
 | 4 Clock | Tempo, clock source, sending clock, and which notes fire envelopes |
@@ -342,7 +342,10 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 | 6 System | See below |
 
 Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. `l` on
-Slots loads a ready-made setup; see [Device presets](#device-presets).
+Slots loads a ready-made setup; see [Device presets](#device-presets). A slot `m` turns
+back on is the LFO, envelope or motion slot it was. That's remembered until a restart, a reset or
+opening a project; after that, or on an empty slot, it comes on as an LFO.
+A cleared slot is off, on its own CC, channel 1 and MIDI out.
 
 **Motion** sends the board's tilt (X or Y) or how hard it's shaken, from low to high, level
 in the middle. It runs whether or not the transport does, and sends only when the value
