@@ -9,6 +9,7 @@
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
 #include "seq/project.h"
+#include "seq/project_io.h"
 #include "seq/sequencer.h"
 #include "test.h"
 #include "ui/app.h"
@@ -536,9 +537,119 @@ TEST(lfo_project_without_its_charts) {
   CHECK(r.lfo.loadSd("pedal"));
   CHECK(r.lfo.mod(0).source == seq::ModSource::Off);  // nothing here knows to block it
   CHECK_EQ(r.lfo.mod(0).cc, 56);
+  r.lfo.mod(0).source = seq::ModSource::Lfo;  // turned back on, it still can't send
+  CHECK(!r.lfo.shouldSend(r.cc(1, 56)));
   CHECK(r.lfo.mod(1).source == seq::ModSource::Lfo);
+  CHECK(r.lfo.shouldSend(r.cc(1, 14)));
   CHECK_EQ(r.lfo.profile(1), 0);
   char note[48];
   CHECK(r.lfo.openedNote(note, sizeof(note)));
   CHECK(std::strcmp(note, "Opened. 2 slots' devices not found") == 0);
+}
+
+namespace {
+
+// A slot on a Bad Mood's factory reset, moved by the board, and one on a CC that's fine.
+void setUpRisky(DeviceRig& r) {
+  for (int s = 0; s < 2; ++s) {
+    r.lfo.setProfile(s, profileFor("Chase Bliss Bad Mood"));
+    r.lfo.mod(s).source = seq::ModSource::Motion;
+    r.lfo.mod(s).channel = 1;
+  }
+  r.lfo.setCc(0, 56);
+  r.lfo.setCc(1, 14);
+}
+
+}  // namespace
+
+TEST(lfo_start_never_sends_a_blocked_cc) {
+  DeviceRig& r = *freshRig();
+  setUpRisky(r);
+  CHECK(r.lfo.saveWorking());
+  r.lfo.resetSlots();
+  uint8_t blob[LfoMode::kSettingsBlobSize];
+  r.lfo.setProfile(0, profileFor("Chase Bliss Bad Mood"));
+  r.lfo.setProfile(1, profileFor("Chase Bliss Bad Mood"));
+  r.lfo.encodeSettings(blob, sizeof(blob));
+
+  // A start: nothing known about the slots yet.
+  seq::Sequencer sequencer{r.project, r.fake};
+  LfoMode lfo{r.project, sequencer, r.fake};
+  WatchedStore watched;
+  watched.lfo = &lfo;
+  lfo.setDeviceStore(&watched);
+  CHECK(lfo.decodeSettings(blob, sizeof(blob)));
+  lfo.begin();
+  CHECK(watched.reads > 0);
+  CHECK_EQ(watched.leaks, 0);
+  CHECK(lfo.blocked(0));
+  CHECK(!lfo.blocked(1));
+  CHECK(!lfo.takeDirty());
+  profiles().clearLoaded();
+}
+
+TEST(lfo_start_without_the_card_keeps_blocked_slots_blocked) {
+  DeviceRig& r = *freshRig();
+  setUpRisky(r);
+  uint8_t blob[LfoMode::kSettingsBlobSize];
+  r.lfo.encodeSettings(blob, sizeof(blob));
+  CHECK(r.lfo.saveWorking());
+
+  profiles().clearLoaded();
+  CHECK(r.lfo.decodeSettings(blob, sizeof(blob)));
+  r.lfo.begin();
+  CHECK(r.lfo.blocked(0));
+  CHECK(!r.lfo.shouldSend(r.cc(1, 56)));
+  CHECK(!r.lfo.blocked(1));
+  CHECK(r.lfo.mod(0).source == seq::ModSource::Motion);  // it's there when the card is back
+  // Saving now doesn't forget it.
+  CHECK(r.lfo.saveWorking());
+  r.lfo.begin();
+  CHECK(r.lfo.blocked(0));
+
+  // With the card back, the chart decides again.
+  const std::vector<uint8_t> working = r.fake.files[0];
+  loadDeviceProfiles();
+  CHECK(r.lfo.decodeSettings(blob, sizeof(blob)));
+  r.lfo.begin();
+  CHECK(r.lfo.blocked(0));
+  r.lfo.setCc(0, 14);
+  CHECK(!r.lfo.blocked(0));
+
+  // Without it, choosing another CC is the player's own choice.
+  profiles().clearLoaded();
+  CHECK(r.lfo.decodeSettings(blob, sizeof(blob)));
+  r.fake.files[0] = working;
+  r.lfo.begin();
+  CHECK(r.lfo.blocked(0));
+  r.lfo.setCc(0, 56);  // no change
+  CHECK(r.lfo.blocked(0));
+  r.lfo.setCc(0, 20);
+  CHECK(!r.lfo.blocked(0));
+}
+
+TEST(lfo_start_from_an_older_working_copy) {
+  DeviceRig& r = *freshRig();
+  setUpRisky(r);
+  uint8_t blob[LfoMode::kSettingsBlobSize];
+  r.lfo.encodeSettings(blob, sizeof(blob));
+  // Up to 0.3.0 it was the slots alone.
+  std::vector<uint8_t>& file = r.fake.files[0];
+  file.resize(static_cast<size_t>(seq::encodeProject(r.project, nullptr, 0)));
+  seq::encodeProject(r.project, file.data(), static_cast<int>(file.size()));
+
+  CHECK(r.lfo.decodeSettings(blob, sizeof(blob)));
+  r.lfo.begin();
+  CHECK_EQ(r.lfo.mod(0).cc, 56);
+  CHECK(r.lfo.blocked(0));
+  CHECK(!r.lfo.blocked(1));
+  CHECK(r.lfo.takeDirty());  // saved again in the new format
+
+  // With no card either, nothing says which were blocked, so both are.
+  profiles().clearLoaded();
+  CHECK(r.lfo.decodeSettings(blob, sizeof(blob)));
+  r.lfo.begin();
+  CHECK(r.lfo.blocked(0));
+  CHECK(r.lfo.blocked(1));
+  CHECK(!r.lfo.blocked(2));
 }

@@ -412,7 +412,9 @@ def bay_mud():
             "a new rig at the same tempo.")]
     s += [P("A project finds its devices by name. A slot whose device isn't on this card goes to "
             "MIDI out with the same CC, and a message says how many there are. A slot that was "
-            "<font color=\"#FF5A55\">blocked</font> turns Off instead.")]
+            "<font color=\"#FF5A55\">blocked</font> turns Off instead, "
+            "and sends nothing until it gets another CC or device. Blocked slots stay blocked when "
+            "the board starts without the card, too.")]
 
     # ---- Device presets
     s += chapter("MIDI", "Device presets",

@@ -5,6 +5,7 @@
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
 #include "seq/project.h"
+#include "seq/project_io.h"
 #include "seq/sequencer.h"
 #include "test.h"
 #include "ui/app.h"
@@ -475,8 +476,9 @@ TEST(lfo_project_bad_file_changes_nothing) {
   r.fake.sdFiles["bad"][5] = 16;  // no such channel
   CHECK(!r.lfo.loadSd("bad"));
   // The Sequencer's kind of project.
-  CHECK(r.lfo.saveWorking());
-  r.fake.sdFiles["bad"] = r.fake.files[0];
+  std::vector<uint8_t>& mud = r.fake.sdFiles["bad"];
+  mud.resize(static_cast<size_t>(seq::encodeProject(r.project, nullptr, 0)));
+  seq::encodeProject(r.project, mud.data(), static_cast<int>(mud.size()));
   CHECK(!r.lfo.loadSd("bad"));
   CHECK(r.lfo.mod(3).source == seq::ModSource::Envelope);
   CHECK_EQ(r.lfo.settings().inputChannel, 6);
