@@ -17,6 +17,11 @@ constexpr int kProjectSlots = 8;
 // Projects saved to the SD card, as <name>.mud. Names are letters, numbers, spaces, - and _.
 constexpr const char* kSdProjectsFolder = "/sd/baymud/projects";
 constexpr const char* kSdProjectExtension = ".mud";
+// LFO mode's, as <name>.lfo.
+constexpr const char* kSdLfosFolder = "/sd/baymud/lfos";
+constexpr const char* kSdLfoExtension = ".lfo";
+// Bigger than any real project, which is a few KB; a file this size isn't one.
+constexpr int kMaxSdProjectBytes = 128 * 1024;
 constexpr int kSdNameLength = 24;
 // Keeps the characters a project name may have, up to kSdNameLength. Returns its length.
 int cleanProjectName(const char* text, char* out, int size);
@@ -59,8 +64,8 @@ class SeqBackend {
   virtual bool writeFile(int slot, const uint8_t* data, int size) = 0;
   virtual int readFile(int slot, uint8_t* out, int capacity) = 0;
 
-  // Projects on the SD card, by name: kSdProjectsFolder/<name>.mud, so they can be shared
-  // and backed up. Without a card these fail, as they do here for a backend with no SD.
+  // The mode's projects on the SD card, by name, in kSdProjectsFolder or kSdLfosFolder, so they
+  // can be shared and backed up. Without a card these fail, as they do here for a backend with no SD.
   struct SdName {
     char text[kSdNameLength + 1] = "";
   };
@@ -88,12 +93,31 @@ class SeqBackend {
   }
 };
 
+// A mode that keeps projects on the SD card, for the screens both modes share
+// (ui/sd_projects.h).
+class SdProjectOwner {
+ public:
+  virtual ~SdProjectOwner() = default;
+  virtual SeqBackend& backend() = 0;
+  // To and from the SD card, by name. Loading checks the whole file first.
+  virtual bool saveSd(const char* name) = 0;
+  virtual bool loadSd(const char* name) = 0;
+  // The name last saved or opened on the SD card, offered when saving again.
+  virtual const char* sdName() const = 0;
+  // Something to say about the project just opened, instead of its name. False for nothing.
+  virtual bool openedNote(char* out, int size) const {
+    (void)out;
+    (void)size;
+    return false;
+  }
+};
+
 enum class StepParam : uint8_t { Note, Velocity, Gate, Probability, Ratchet };
 
 // Sequencer mode's state and editing. Everything that touches the project or sequencer
 // must hold a Lock, since the sequencer task uses them too. The lock is recursive, so a
 // screen can hold it while calling these.
-class SeqMode {
+class SeqMode : public SdProjectOwner {
  public:
   class Lock {
    public:
@@ -111,7 +135,7 @@ class SeqMode {
   seq::Project& project() { return project_; }
   const seq::Project& project() const { return project_; }
   seq::Sequencer& sequencer() { return sequencer_; }
-  SeqBackend& backend() { return backend_; }
+  SeqBackend& backend() override { return backend_; }
 
   // Loads the working copy, or starts a new project. Call once at start-up.
   void begin();
@@ -180,11 +204,9 @@ class SeqMode {
   int slotSize(int slot) { return backend_.fileSize(slot); }
   bool saveSlot(int slot);
   bool loadSlot(int slot);
-  // To and from the SD card, by name. Loading checks the whole file first.
-  bool saveSd(const char* name);
-  bool loadSd(const char* name);
-  // The name last saved or opened on the SD card, offered when saving again.
-  const char* sdName() const { return sdName_; }
+  bool saveSd(const char* name) override;
+  bool loadSd(const char* name) override;
+  const char* sdName() const override { return sdName_; }
   void newProject();
 
  private:

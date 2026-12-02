@@ -432,10 +432,8 @@ bool SeqMode::saveSd(const char* name) {
 }
 
 bool SeqMode::loadSd(const char* name) {
-  // Bigger than any real project, which is a few KB; a file this size isn't one.
-  constexpr int kMaxBytes = 128 * 1024;
   const int size = backend_.sdProjectSize(name);
-  if (size <= 0 || size > kMaxBytes) return false;
+  if (size <= 0 || size > kMaxSdProjectBytes) return false;
   std::vector<uint8_t> bytes(static_cast<size_t>(size));
   if (backend_.readSdProject(name, bytes.data(), size) != size) return false;
   if (!loadBytes(bytes)) return false;

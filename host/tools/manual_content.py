@@ -363,9 +363,10 @@ def bay_mud():
         ["<m>2 Edit</m>", "The slot's source, device, channel, CC, low and high, then the LFO or "
          "envelope"],
         ["<m>3 Scope</m>", "The slot's value over the last 6 seconds"],
-        ["<m>4 Clock</m>", "Tempo, clock source, sending clock, which notes fire envelopes, "
-         "and reset"],
-        ["<m>5 System</m>", "Settings shared by every mode"],
+        ["<m>4 Clock</m>", "Tempo, clock source, sending clock, and which notes fire "
+         "envelopes"],
+        ["<m>5 Project</m>", "Save to the SD card, open from it, or reset every slot"],
+        ["<m>6 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += [P("<k>Space</k> starts and stops, <k>t</k> taps the tempo, and <k>-</k> and <k>=</k> "
             "change it on Slots. On the internal clock the LFOs start moving as soon as the mode "
@@ -400,6 +401,18 @@ def bay_mud():
             "<m>Normal</m> sends at most 4 CCs every 2 ticks across all slots, about "
             "384 a second at 120 BPM, which a DIN cable handles easily. <m>Fast</m> doubles it, "
             "for USB only. Only changed values are sent, so slow LFOs barely use any.")]
+    s += h2("Saving projects")
+    s += screens([("lfo_project", "Project"),
+                  ("lfo_project_sd", "Open from SD card: the projects on the card")])
+    s += [P("The slots in use are kept in flash and saved 5 seconds after your last edit, so they "
+            "survive a restart. <b>Save to SD card</b> asks for a name and saves the whole rig to "
+            "<m>/baymud/lfos</m> on the card, as <m>name.lfo</m>: the 16 slots and their devices, "
+            "the tempo, the clock source, <b>Notes from</b> and <b>Send clock</b>. <b>Open from SD "
+            "card</b> lists them; <k>Enter</k> opens one after a yes. <b>Reset all slots</b> starts "
+            "a new rig at the same tempo.")]
+    s += [P("A project finds its devices by name. A slot whose device isn't on this card goes to "
+            "MIDI out with the same CC, and a message says how many there are. A slot that was "
+            "<font color=\"#FF5A55\">blocked</font> turns Off instead.")]
 
     # ---- Device presets
     s += chapter("MIDI", "Device presets",
@@ -487,6 +500,7 @@ env: cc = Mix, trigger = note, attack = 1/8, decay = 1/2, sustain = 40, release 
 /midi/devices/            device CC charts, pencilresearch CSV
 /midi/setups/             ready-made LFO setups, one .txt per device
 /baymud/projects/         sequencer projects, one .mud each
+/baymud/lfos/             LFO projects, one .lfo each
 """)
     s += [P("The SD card page at <m>cardputer.philmill.dev/sd</m>, in Chrome or Edge, fills "
             "<m>/midi</m> from a card reader: the charts that come with Bay Mud and their setups, "

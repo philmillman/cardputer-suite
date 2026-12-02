@@ -460,3 +460,85 @@ TEST(lfo_settings_find_devices_by_name) {
   CHECK_EQ(r.lfo.profile(3), 1);
   profiles().clearLoaded();
 }
+
+// ---- LFO projects and devices ----
+
+namespace {
+
+// The repo's charts, checking as each one is read that nothing can be sent yet: the board's
+// sequencer task keeps running while a project opens.
+class WatchedStore : public DeviceStore {
+ public:
+  LfoMode* lfo = nullptr;
+  int reads = 0;
+  int leaks = 0;
+  int deviceCount() const override { return store().deviceCount(); }
+  const char* deviceName(int index) const override { return store().deviceName(index); }
+  bool readDevice(int index, DeviceMap& out, int* errorLine) override {
+    ++reads;
+    if (lfo && lfo->shouldSend(midi::Event::cc(1, 56, 64))) ++leaks;
+    return store().readDevice(index, out, errorLine);
+  }
+  bool readSetups(int index, const DeviceMap& device, SetupFile& out, int* errorLine) override {
+    return store().readSetups(index, device, out, errorLine);
+  }
+};
+
+}  // namespace
+
+TEST(lfo_project_opening_never_sends_a_blocked_cc) {
+  DeviceRig& r = *freshRig();
+  WatchedStore watched;
+  r.lfo.setDeviceStore(&watched);
+  // CC 56 is a factory reset on a Bad Mood. Motion sends while stopped too.
+  r.lfo.setProfile(0, profileFor("Hologram Microcosm"));
+  r.lfo.setProfile(1, profileFor("Chase Bliss Bad Mood"));
+  r.lfo.mod(1).source = seq::ModSource::Motion;
+  r.lfo.mod(1).channel = 1;
+  r.lfo.setCc(1, 56);
+  CHECK(r.lfo.blocked(1));
+  CHECK(r.lfo.saveSd("risky"));
+  r.lfo.resetSlots();
+  CHECK(r.lfo.shouldSend(midi::Event::cc(1, 56, 64)));
+
+  watched.lfo = &r.lfo;
+  watched.reads = 0;
+  CHECK(r.lfo.loadSd("risky"));
+  CHECK(watched.reads > 0);
+  CHECK_EQ(watched.leaks, 0);
+  CHECK(r.lfo.blocked(1));
+  CHECK(!r.lfo.blocked(2));
+  CHECK_EQ(r.lfo.profile(1), profileFor("Chase Bliss Bad Mood"));
+  char note[48];
+  CHECK(!r.lfo.openedNote(note, sizeof(note)));
+  r.lfo.setDeviceStore(&store());
+  profiles().clearLoaded();
+}
+
+TEST(lfo_project_without_its_charts) {
+  DeviceRig& r = *freshRig();
+  const int mood = profileFor("Chase Bliss Bad Mood");
+  for (int s = 0; s < 3; ++s) {
+    r.lfo.setProfile(s, mood);
+    r.lfo.mod(s).channel = 1;
+  }
+  r.lfo.mod(0).source = seq::ModSource::Lfo;
+  r.lfo.setCc(0, 56);
+  r.lfo.mod(1).source = seq::ModSource::Lfo;
+  r.lfo.setCc(1, 14);
+  r.lfo.setCc(2, 15);  // left Off
+  CHECK(r.lfo.blocked(0));
+  CHECK(!r.lfo.blocked(1));
+  CHECK(r.lfo.saveSd("pedal"));
+
+  // A board whose card has no charts.
+  profiles().clearLoaded();
+  CHECK(r.lfo.loadSd("pedal"));
+  CHECK(r.lfo.mod(0).source == seq::ModSource::Off);  // nothing here knows to block it
+  CHECK_EQ(r.lfo.mod(0).cc, 56);
+  CHECK(r.lfo.mod(1).source == seq::ModSource::Lfo);
+  CHECK_EQ(r.lfo.profile(1), 0);
+  char note[48];
+  CHECK(r.lfo.openedNote(note, sizeof(note)));
+  CHECK(std::strcmp(note, "Opened. 2 slots' devices not found") == 0);
+}

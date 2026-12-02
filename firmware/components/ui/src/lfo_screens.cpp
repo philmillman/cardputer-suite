@@ -351,8 +351,8 @@ void LfoScopeScreen::draw(Canvas& canvas, const Rect& body, App& app) {
 // ---- Clock ----
 
 void LfoClockScreen::build(ListRow* rows) {
-  static const char* const kLabels[kRows] = {"Tempo",      "Clock",      "Transport",
-                                             "Send clock", "Notes from", "Reset all slots"};
+  static const char* const kLabels[kRows] = {"Tempo", "Clock", "Transport", "Send clock",
+                                             "Notes from"};
   for (int i = 0; i < kRows; ++i) {
     rows[i] = ListRow{};
     rows[i].label = kLabels[i];
@@ -375,10 +375,10 @@ void LfoClockScreen::build(ListRow* rows) {
     std::snprintf(rows[kInput].value, sizeof(rows[kInput].value), "Channel %d",
                   st.inputChannel + 1);
   }
-  rows[kReset].opens = true;
 }
 
 bool LfoClockScreen::onKey(const KeyAction& key, App& app) {
+  (void)app;
   ListRow rows[kRows];
   {
     LfoMode::Lock lock(lfo_);
@@ -410,18 +410,9 @@ bool LfoClockScreen::onKey(const KeyAction& key, App& app) {
       lfo_.setInputChannel(next == 0 ? 0xFF : static_cast<uint8_t>(next - 1));
       break;
     }
-    case kReset:
-      if (enter) app.confirm("Reset all 16 slots?", this, kReset);
-      break;
     default: break;
   }
   return true;
-}
-
-void LfoClockScreen::onConfirm(int id, App& app) {
-  if (id != kReset) return;
-  lfo_.resetSlots();
-  app.toast("All slots reset");
 }
 
 void LfoClockScreen::draw(Canvas& canvas, const Rect& body, App& app) {
@@ -431,6 +422,66 @@ void LfoClockScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     LfoMode::Lock lock(lfo_);
     build(rows);
   }
+  drawList(canvas, body.inset(2), rows, kRows, selected_, scroll_);
+}
+
+// ---- Project ----
+
+void LfoProjectScreen::build(ListRow* rows) {
+  static const char* const kLabels[kRows] = {"Save to SD card", "Open from SD card",
+                                             "Reset all slots"};
+  for (int i = 0; i < kRows; ++i) {
+    rows[i] = ListRow{};
+    rows[i].label = kLabels[i];
+    rows[i].opens = true;
+  }
+  if (lfo_.sdName()[0]) {
+    std::snprintf(rows[kSdSave].value, sizeof(rows[kSdSave].value), "%s", lfo_.sdName());
+    rows[kSdSave].valueColor = kTextDim;
+  }
+}
+
+bool LfoProjectScreen::onKey(const KeyAction& key, App& app) {
+  ListRow rows[kRows];
+  build(rows);
+  if (moveSelection(key, rows, kRows, selected_)) return true;
+  if (key.action == Action::Char && key.pressed && key.ch == ' ') {
+    lfo_.togglePlay();
+    return true;
+  }
+  if (key.action == Action::Char && key.pressed && key.ch == 't') {
+    lfo_.tap();
+    return true;
+  }
+  if (key.action != Action::Enter) return false;
+  // Saving and opening must not be called with the lock held, or the sequencer would wait on
+  // the SD card.
+  switch (selected_) {
+    case kSdSave: sdSaver_.ask(app, this, kSdSave); break;
+    case kSdOpen: sdList_.open(app); break;
+    case kReset: app.confirm("Reset all 16 slots?", this, kReset); break;
+    default: break;
+  }
+  return true;
+}
+
+void LfoProjectScreen::onText(int id, const char* text, App& app) {
+  if (id == kSdSave) sdSaver_.onText(text, app, this, kSdSave);
+}
+
+void LfoProjectScreen::onConfirm(int id, App& app) {
+  if (id == kSdSave) {
+    sdSaver_.save(app);
+  } else if (id == kReset) {
+    lfo_.resetSlots();
+    app.toast("All slots reset");
+  }
+}
+
+void LfoProjectScreen::draw(Canvas& canvas, const Rect& body, App& app) {
+  (void)app;
+  ListRow rows[kRows];
+  build(rows);
   drawList(canvas, body.inset(2), rows, kRows, selected_, scroll_);
 }
 

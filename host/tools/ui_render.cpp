@@ -88,6 +88,7 @@ struct ModePages {
   ui::LfoEditScreen lfoEdit{lfoMode, lfoPicker};
   ui::LfoScopeScreen lfoScope{lfoMode};
   ui::LfoClockScreen lfoClock{lfoMode};
+  ui::LfoProjectScreen lfoProjectPage{lfoMode};
   ui::SystemScreen system;
 
   void addTo(ui::App& app, ui::Mode mode) {
@@ -103,6 +104,7 @@ struct ModePages {
         app.addPage(&lfoEdit);
         app.addPage(&lfoScope);
         app.addPage(&lfoClock);
+        app.addPage(&lfoProjectPage);
         break;
       default:
         app.addPage(&perform);
@@ -429,6 +431,14 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_scope_env", "down down fn+3", rig);
   addLfo("lfo_scope_off", "down down down down fn+3", rig);
   addLfo("lfo_clock", "fn+4", rig);
+  auto saved = [rig](ui::LfoMode& l) {
+    rig(l);
+    l.saveSd("ambient pedals");
+    l.saveSd("Sledge swells");
+    l.saveSd("live rig");
+  };
+  addLfo("lfo_project", "fn+5", saved);
+  addLfo("lfo_project_sd", "fn+5 down enter", saved);
   add("system", Mode::GuitarSynth, "fn+8");
   add("manual", Mode::GuitarSynth, "fn+h");
   add("system_volume", Mode::GuitarSynth, "fn+8 down inc inc binc", nullptr);

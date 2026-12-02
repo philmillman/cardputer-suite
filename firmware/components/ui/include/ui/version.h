@@ -9,7 +9,7 @@ namespace ui {
 // Release workflow read them from here too. A new build of one firmware changes its line
 // here and adds its section at the top of the changelog. Up to 0.3.0 the three were
 // numbered together, and each has a section for each of those versions it was built in.
-constexpr const char* kBayMudVersion = "0.3.0";     // bay-mud
+constexpr const char* kBayMudVersion = "0.3.1";     // bay-mud
 constexpr const char* kWorkshopVersion = "0.4.1";   // workshop-cardputer
 constexpr const char* kSistraVersion = "0.3.0";     // sistra-cardputer
 

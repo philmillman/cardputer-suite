@@ -5,6 +5,7 @@
 #include "ui/lfo_mode.h"
 #include "ui/mod_rows.h"
 #include "ui/screen.h"
+#include "ui/sd_projects.h"
 #include "ui/setups.h"
 #include "ui/widgets.h"
 
@@ -72,12 +73,31 @@ class LfoClockScreen : public Screen {
   const char* title() const override { return "Clock"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
-  void onConfirm(int id, App& app) override;
 
  private:
-  enum Row { kTempo, kClock, kTransport, kSendClock, kInput, kReset, kRows };
+  enum Row { kTempo, kClock, kTransport, kSendClock, kInput, kRows };
   void build(ListRow* rows);
   LfoMode& lfo_;
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
+// Saving the whole rig to the SD card, opening one, and starting over.
+class LfoProjectScreen : public Screen {
+ public:
+  explicit LfoProjectScreen(LfoMode& lfo) : lfo_(lfo) {}
+  const char* title() const override { return "Project"; }
+  bool onKey(const KeyAction& key, App& app) override;
+  void draw(Canvas& canvas, const Rect& body, App& app) override;
+  void onConfirm(int id, App& app) override;
+  void onText(int id, const char* text, App& app) override;
+
+ private:
+  enum Row { kSdSave, kSdOpen, kReset, kRows };
+  void build(ListRow* rows);
+  LfoMode& lfo_;
+  SdProjectListScreen sdList_{lfo_, "No projects in baymud/lfos"};
+  SdProjectSaver sdSaver_{lfo_};
   int selected_ = 0;
   int scroll_ = 0;
 };

@@ -349,7 +349,9 @@ FirmwareSynth gFirmwareSynth;
 
 class FirmwareSeq : public ui::SeqBackend {
  public:
-  explicit FirmwareSeq(const char* prefix) : prefix_(prefix) {}
+  // Flash files start with `prefix`; SD projects are <sdFolder>/<name><sdExtension>.
+  FirmwareSeq(const char* prefix, const char* sdFolder, const char* sdExtension)
+      : prefix_(prefix), sdFolder_(sdFolder), sdExtension_(sdExtension) {}
   void lock() override { xSemaphoreTakeRecursive(gSeqLock, portMAX_DELAY); }
   void unlock() override { xSemaphoreGiveRecursive(gSeqLock); }
   uint64_t nowMicros() override { return static_cast<uint64_t>(esp_timer_get_time()); }
@@ -377,18 +379,18 @@ class FirmwareSeq : public ui::SeqBackend {
     return loadFile(fileName(slot, name, sizeof(name)), out, capacity);
   }
 
-  // Projects on the SD card, in /sd/baymud/projects.
+  // Projects on the SD card.
   int listSdProjects(SdName* out, int max) override {
-    return listSdFolder(ui::kSdProjectsFolder, ui::kSdProjectExtension, out, max);
+    return listSdFolder(sdFolder_, sdExtension_, out, max);
   }
   int sdProjectSize(const char* name) override {
-    return sdFileSize(ui::kSdProjectsFolder, name, ui::kSdProjectExtension);
+    return sdFileSize(sdFolder_, name, sdExtension_);
   }
   bool writeSdProject(const char* name, const uint8_t* data, int size) override {
-    return writeSdFile(ui::kSdProjectsFolder, name, ui::kSdProjectExtension, data, size);
+    return writeSdFile(sdFolder_, name, sdExtension_, data, size);
   }
   int readSdProject(const char* name, uint8_t* out, int capacity) override {
-    return readSdFile(ui::kSdProjectsFolder, name, ui::kSdProjectExtension, out, capacity);
+    return readSdFile(sdFolder_, name, sdExtension_, out, capacity);
   }
 
  private:
@@ -401,10 +403,12 @@ class FirmwareSeq : public ui::SeqBackend {
     return out;
   }
   const char* prefix_;
+  const char* sdFolder_;
+  const char* sdExtension_;
 };
 // Only one mode runs, so both share the project and sequencer, with their own files.
-FirmwareSeq gFirmwareSeq("project");
-FirmwareSeq gFirmwareLfo("lfo");
+FirmwareSeq gFirmwareSeq("project", ui::kSdProjectsFolder, ui::kSdProjectExtension);
+FirmwareSeq gFirmwareLfo("lfo", ui::kSdLfosFolder, ui::kSdLfoExtension);
 ui::SeqMode gSeqMode(gProject, gSequencer, gFirmwareSeq);
 ui::LfoMode gLfoMode(gProject, gSequencer, gFirmwareLfo);
 
