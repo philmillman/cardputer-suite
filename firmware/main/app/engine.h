@@ -40,6 +40,8 @@ bool usbSend(const midi::Event& event);
 // ms. It runs on its own task and frees its memory when done; the audio task waits for it.
 void playStartupSound(uint32_t startAtMs);
 void engineStart(ui::Mode mode);
+// The most CCs the modulators send: Normal suits DIN, and fast, twice that, is for USB only.
+void engineSetFastCc(bool fast);
 // The audio engine as the Guitar Synth screens see it. Call from the UI task only.
 ui::SynthBackend& synthBackend();
 // MIDI from USB and DIN, for the Guitar Synth log, program change and learn. Realtime

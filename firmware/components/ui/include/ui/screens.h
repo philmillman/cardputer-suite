@@ -193,6 +193,7 @@ class SystemScreen : public Screen {
     kFlasher,
     kStartupSound,
     kWaitForKey,
+    kCcRate,
     kBattery,
     kMotion,
     kVersion,

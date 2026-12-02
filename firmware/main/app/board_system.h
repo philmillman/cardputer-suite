@@ -30,6 +30,8 @@ class BoardSystem : public ui::SystemModel {
     settings_.waitForKey = on;
     changed();
   }
+  bool fastCc() const override { return settings_.fastCc; }
+  void setFastCc(bool on) override;
 
   void requestUsbRole(ui::UsbRole role) override;
   void requestMode(ui::Mode mode) override;

@@ -53,6 +53,8 @@ class FakeSystem : public ui::SystemModel {
   void setStartupSound(bool on) override { sound = on; }
   bool waitForKey() const override { return waitKey; }
   void setWaitForKey(bool on) override { waitKey = on; }
+  bool fastCc() const override { return ccFast; }
+  void setFastCc(bool on) override { ccFast = on; }
   void requestUsbRole(ui::UsbRole role) override {
     requestedRole = static_cast<int>(role);
   }
@@ -74,6 +76,7 @@ class FakeSystem : public ui::SystemModel {
   uint8_t bright = 50;
   bool sound = true;
   bool waitKey = true;
+  bool ccFast = false;
   int requestedRole = -1;
   int requestedMode = -1;
   bool flasherRequested = false;

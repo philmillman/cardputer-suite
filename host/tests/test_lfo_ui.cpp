@@ -258,7 +258,6 @@ TEST(lfo_settings_blob) {
   LfoRig& r = *freshLfo();
   r.lfo.setInputChannel(7);
   r.lfo.setSendClock(true);
-  r.lfo.setFastOutput(true);
   r.lfo.setProfile(3, 1);
   uint8_t blob[LfoMode::kSettingsBlobSize];
   CHECK_EQ(r.lfo.encodeSettings(blob, sizeof(blob)), LfoMode::kSettingsBlobSize);
@@ -266,7 +265,6 @@ TEST(lfo_settings_blob) {
   CHECK(other.lfo.decodeSettings(blob, sizeof(blob)));
   CHECK_EQ(other.lfo.settings().inputChannel, 7);
   CHECK(other.lfo.settings().sendClock);
-  CHECK(other.lfo.settings().fastOutput);
   CHECK_EQ(other.lfo.profile(3), 1);
   const uint8_t junk[30] = {'X'};
   CHECK(!other.lfo.decodeSettings(junk, sizeof(junk)));
@@ -337,7 +335,7 @@ TEST(lfo_edit_page_sets_up_slot) {
 TEST(lfo_clock_page_reset_needs_confirm) {
   LfoRig& r = *freshLfo();
   r.lfo.mod(4).source = seq::ModSource::Lfo;
-  r.keys("fn+4 down down down down down down enter");
+  r.keys("fn+4 down down down down down enter");
   CHECK(r.lfo.mod(4).source == seq::ModSource::Lfo);
   r.keys("y");
   CHECK(r.lfo.mod(4).source == seq::ModSource::Off);
@@ -345,7 +343,7 @@ TEST(lfo_clock_page_reset_needs_confirm) {
 
 TEST(lfo_clock_page_input_channel_cycles) {
   LfoRig& r = *freshLfo();
-  r.keys("fn+4 down down down down down inc");
+  r.keys("fn+4 down down down down inc");
   CHECK_EQ(r.lfo.settings().inputChannel, 0);
   r.keys("dec dec");
   CHECK_EQ(r.lfo.settings().inputChannel, 15);

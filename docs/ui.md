@@ -337,7 +337,7 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 | 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
 | 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
-| 4 Clock | Tempo, clock source, sending clock, CC rate, which notes fire envelopes, and resetting every slot |
+| 4 Clock | Tempo, clock source, sending clock, which notes fire envelopes, and resetting every slot |
 | 5 System | See below |
 
 Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. `l` on
@@ -361,10 +361,10 @@ needed. How the stages behave is in `docs/cc-modulation.md`.
 other gear follows. With an external clock, Start, Stop and tempo come from USB or DIN,
 and nothing is sent back.
 
-**CC rate.** Normal sends at most 4 CCs every 2 ticks across all 16 slots, about 384 a
-second at 120 BPM, which a DIN cable handles comfortably. With all 16 moving, each slot
-updates about 24 times a second. **Fast** doubles that, for USB only. Only changed values
-count, so slow LFOs barely use any.
+**CC rate**, on the System page, limits how many CCs go out. Normal sends at most 4 every 2
+ticks across all 16 slots, about 384 a second at 120 BPM, which a DIN cable handles
+comfortably. With all 16 moving, each slot updates about 24 times a second. **Fast** doubles
+that, for USB only. Only changed values count, so slow LFOs barely use any.
 
 ## Device presets
 
@@ -479,10 +479,11 @@ The last page in every mode.
 | Flash mode | Restarts into the flasher |
 | Startup sound | On or off |
 | Press any key | Whether the splash waits for a key |
+| CC rate | Normal, or Fast for USB only: how many CCs the Sequencer's and LFO mode's modulators may send |
 | Battery | Charge and voltage, or "charging" and the voltage |
 
-Volume, brightness, the startup sound, the key wait, mode and USB role are saved to NVS 2
-seconds after the last change.
+Volume, brightness, the startup sound, the key wait, the CC rate, mode and USB role are
+saved to NVS 2 seconds after the last change.
 So is the Guitar Synth sound, so a learned pedal doesn't write flash on every move.
 
 ## Storage

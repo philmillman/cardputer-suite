@@ -351,8 +351,8 @@ void LfoScopeScreen::draw(Canvas& canvas, const Rect& body, App& app) {
 // ---- Clock ----
 
 void LfoClockScreen::build(ListRow* rows) {
-  static const char* const kLabels[kRows] = {"Tempo", "Clock",       "Transport",     "Send clock",
-                                             "CC rate", "Notes from", "Reset all slots"};
+  static const char* const kLabels[kRows] = {"Tempo",      "Clock",      "Transport",
+                                             "Send clock", "Notes from", "Reset all slots"};
   for (int i = 0; i < kRows; ++i) {
     rows[i] = ListRow{};
     rows[i].label = kLabels[i];
@@ -369,8 +369,6 @@ void LfoClockScreen::build(ListRow* rows) {
   std::snprintf(rows[kSendClock].value, sizeof(rows[kSendClock].value), "%s",
                 st.sendClock ? "Yes" : "No");
   if (p.externalClock) rows[kSendClock].valueColor = kTextDim;
-  std::snprintf(rows[kRate].value, sizeof(rows[kRate].value), "%s",
-                st.fastOutput ? "Fast, USB only" : "Normal");
   if (st.inputChannel == 0xFF) {
     std::snprintf(rows[kInput].value, sizeof(rows[kInput].value), "Any channel");
   } else {
@@ -405,7 +403,6 @@ bool LfoClockScreen::onKey(const KeyAction& key, App& app) {
     case kClock: lfo_.setExternalClock(!lfo_.project().externalClock); break;
     case kTransport: lfo_.togglePlay(); break;
     case kSendClock: lfo_.setSendClock(!st.sendClock); break;
-    case kRate: lfo_.setFastOutput(!st.fastOutput); break;
     case kInput: {
       // Any, then channels 1 to 16.
       const int index = st.inputChannel == 0xFF ? 0 : st.inputChannel + 1;

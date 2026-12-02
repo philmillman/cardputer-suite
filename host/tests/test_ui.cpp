@@ -735,3 +735,27 @@ TEST(synth_sting_renders_and_ends) {
   CHECK(peak < 1.0f);
   CHECK(!sting.render(block));
 }
+
+TEST(ui_settings_cc_rate) {
+  Settings in;
+  CHECK(!in.fastCc);
+  in.fastCc = true;
+  uint8_t blob[kSettingsBlobSize];
+  encodeSettings(in, blob, sizeof(blob));
+  Settings out;
+  CHECK(decodeSettings(blob, sizeof(blob), out));
+  CHECK(out.fastCc);
+  // A blob from before the setting existed: Normal, with the rest kept.
+  CHECK(decodeSettings(blob, 9, out));
+  CHECK(!out.fastCc);
+  CHECK(out.waitForKey);
+}
+
+TEST(ui_system_cc_rate_toggles) {
+  Rig r;
+  r.keys("tab down down down down down down down down enter");
+  CHECK(r.system.ccFast);
+  CHECK(r.system.waitKey);
+  r.keys("dec");
+  CHECK(!r.system.ccFast);
+}
