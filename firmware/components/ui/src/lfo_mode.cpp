@@ -20,11 +20,38 @@ constexpr int kEnvTimes[] = {0, 6, 12, 24, 48, 96, 192, 384, 768, 1536};
 constexpr uint8_t kNoValue = 0xFF;
 constexpr uint8_t kVersion = 2;  // 1 saved profile indexes, 2 saves name hashes
 
-// A project on the SD card: this, the version, the input channel, whether the clock is sent,
+// A project on the SD card, and the working copy: this, the version, the input channel, whether the clock is sent,
 // each slot's device as a hash of its name, a bit for each blocked slot, and the slots and
 // tempo as a seq::Project.
 constexpr uint8_t kSdMagic[4] = {'B', 'M', 'L', 'F'};
 constexpr uint8_t kSdVersion = 1;
+
+struct Rig {
+  uint8_t inputChannel = 0xFF;
+  bool sendClock = false;
+  uint16_t hashes[kLfoSlots] = {};
+  uint16_t blocked = 0;
+  const uint8_t* slots = nullptr;  // a checked seq::Project encoding
+  int slotsSize = 0;
+};
+
+// Checks the whole file. False for anything that isn't one.
+bool readRig(const uint8_t* data, int size, Rig& out) {
+  seq::Reader r{data, size};
+  for (uint8_t b : kSdMagic) {
+    if (r.u8() != b) return false;
+  }
+  if (r.u8() != kSdVersion) return false;
+  out.inputChannel = r.u8();
+  if (out.inputChannel > 15 && out.inputChannel != 0xFF) return false;
+  out.sendClock = r.u8() != 0;
+  for (uint16_t& hash : out.hashes) hash = r.u16();
+  out.blocked = r.u16();
+  if (!r.ok) return false;
+  out.slots = data + r.n;
+  out.slotsSize = size - r.n;
+  return seq::decodeProject(out.slots, out.slotsSize, nullptr);
+}
 
 template <int N>
 int stepThrough(const int (&values)[N], int ticks, int direction) {
@@ -91,22 +118,38 @@ void LfoMode::defaults() {
 }
 
 void LfoMode::begin() {
-  bool loaded = false;
   const int size = backend_.fileSize(0);
   std::vector<uint8_t> bytes(static_cast<size_t>(std::max(size, 0)));
-  const bool valid = size > 0 && backend_.readFile(0, bytes.data(), size) == size &&
-                     seq::decodeProject(bytes.data(), size, nullptr);
+  const bool read = size > 0 && backend_.readFile(0, bytes.data(), size) == size;
+  Rig rig;
+  bool valid = read && readRig(bytes.data(), size, rig);
+  bool older = false;
+  if (read && !valid && seq::decodeProject(bytes.data(), size, nullptr)) {
+    // Up to 0.3.0 it was the slots alone. Which were blocked isn't in there, so any whose
+    // device is missing may have been.
+    rig.slots = bytes.data();
+    rig.slotsSize = size;
+    rig.blocked = missingSlots_;
+    valid = older = true;
+  }
   {
     Lock lock(*this);
     sequencer_.stop();
-    if (valid) loaded = seq::decodeProject(bytes.data(), size, &project_);
-    if (!loaded) defaults();
+    // The sequencer task is running, and Motion slots send with the transport stopped, so
+    // every slot stays blocked until refreshSlots() has read its chart.
+    for (bool& b : blocked_) b = true;
+    keepBlocked_ = valid ? rig.blocked : 0;
+    if (!valid || !seq::decodeProject(rig.slots, rig.slotsSize, &project_)) defaults();
   }
   apply();
   refreshSlots();
+  {
+    Lock lock(*this);
+    sequencer_.resetMods();
+  }
   // LFOs only move while the transport runs, so the internal clock starts straight away.
   if (!project_.externalClock) togglePlay();
-  dirty_ = false;
+  dirty_ = older;  // saved again, with the blocked slots
 }
 
 void LfoMode::apply() {
@@ -121,6 +164,7 @@ void LfoMode::setProfile(int slot, int profile, bool takeChannel) {
   {
     Lock lock(*this);
     settings_.slotProfile[slot] = static_cast<uint8_t>(profile);
+    keepBlocked_ = static_cast<uint16_t>(keepBlocked_ & ~(1u << slot));
     const int channel = profiles().at(profile).channel;
     if (takeChannel && channel >= 0) mod(slot).channel = static_cast<int8_t>(channel);
     settingsDirty_ = true;
@@ -132,6 +176,7 @@ void LfoMode::setProfile(int slot, int profile, bool takeChannel) {
 void LfoMode::setCc(int slot, uint8_t cc) {
   {
     Lock lock(*this);
+    if (mod(slot).cc != cc) keepBlocked_ = static_cast<uint16_t>(keepBlocked_ & ~(1u << slot));
     mod(slot).cc = cc;
     dirty_ = true;
   }
@@ -166,6 +211,8 @@ void LfoMode::refreshSlot(int slot) {
     // A device whose chart can't be read now: nothing is known to be safe, so block it
     // rather than risk an Action.
     block = true;
+  } else {
+    block = (keepBlocked_ & (1u << slot)) != 0;
   }
   Lock lock(*this);
   blocked_[slot] = block;
@@ -190,6 +237,7 @@ void LfoMode::resetSlots() {
   }
   for (uint8_t& p : settings_.slotProfile) p = 0;
   for (bool& b : blocked_) b = false;
+  keepBlocked_ = 0;
   sdName_[0] = '\0';  // a new project, so saving it doesn't replace the old one
   std::memset(history_, kNoValue, sizeof(history_));
   settingsDirty_ = true;
@@ -307,15 +355,11 @@ bool LfoMode::takeSettingsDirty() {
 
 bool LfoMode::saveWorking() {
   std::vector<uint8_t> bytes;
-  {
-    Lock lock(*this);
-    bytes.resize(static_cast<size_t>(seq::encodeProject(project_, nullptr, 0)));
-    seq::encodeProject(project_, bytes.data(), static_cast<int>(bytes.size()));
-  }
+  encodeRig(bytes);
   return backend_.writeFile(0, bytes.data(), static_cast<int>(bytes.size()));
 }
 
-void LfoMode::encodeSd(std::vector<uint8_t>& out) {
+void LfoMode::encodeRig(std::vector<uint8_t>& out) {
   Lock lock(*this);
   auto write = [&](seq::Writer& w) {
     for (uint8_t b : kSdMagic) w.u8(b);
@@ -339,25 +383,14 @@ void LfoMode::encodeSd(std::vector<uint8_t>& out) {
 }
 
 bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
-  seq::Reader r{bytes.data(), static_cast<int>(bytes.size())};
-  for (uint8_t b : kSdMagic) {
-    if (r.u8() != b) return false;
-  }
-  if (r.u8() != kSdVersion) return false;
+  Rig rig;
+  if (!readRig(bytes.data(), static_cast<int>(bytes.size()), rig)) return false;
   LfoSettings settings;
-  settings.inputChannel = r.u8();
-  if (settings.inputChannel > 15 && settings.inputChannel != 0xFF) return false;
-  settings.sendClock = r.u8() != 0;
-  uint16_t hashes[kLfoSlots];
+  settings.inputChannel = rig.inputChannel;
+  settings.sendClock = rig.sendClock;
   for (int s = 0; s < kLfoSlots; ++s) {
-    hashes[s] = r.u16();
-    settings.slotProfile[s] = static_cast<uint8_t>(profiles().findHash(hashes[s]));
+    settings.slotProfile[s] = static_cast<uint8_t>(profiles().findHash(rig.hashes[s]));
   }
-  const uint16_t wasBlocked = r.u16();
-  if (!r.ok) return false;
-  const uint8_t* slots = r.data + r.n;
-  const int size = r.size - r.n;
-  if (!seq::decodeProject(slots, size, nullptr)) return false;
 
   bool carriesOn = false;
   missingDevices_ = 0;
@@ -367,7 +400,8 @@ bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
     // Motion slots send with the transport stopped too, so every slot stays blocked until
     // refreshSlots() has read its chart.
     for (bool& b : blocked_) b = true;
-    seq::decodeProject(slots, size, &project_);
+    keepBlocked_ = rig.blocked;
+    seq::decodeProject(rig.slots, rig.slotsSize, &project_);
     settings_ = settings;
     // An external clock that's running keeps the new LFOs on its bars.
     carriesOn = following && project_.externalClock;
@@ -376,9 +410,10 @@ bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
       seq::CcMod& m = mod(s);
       if (m.source == seq::ModSource::Off) continue;
       const int p = settings_.slotProfile[s];
-      if (hashes[s] != 0 && p == 0) ++missingDevices_;
-      // Without its chart, nothing here would block it.
-      if ((wasBlocked & (1u << s)) && profiles().device(p) < 0) m.source = seq::ModSource::Off;
+      if (rig.hashes[s] != 0 && p == 0) ++missingDevices_;
+      // Without its chart, it's off, and turning it back on sends nothing until it has
+      // another CC or device.
+      if ((rig.blocked & (1u << s)) && profiles().device(p) < 0) m.source = seq::ModSource::Off;
     }
   }
   apply();
@@ -398,7 +433,7 @@ bool LfoMode::saveSd(const char* name) {
   char clean[kSdNameLength + 1];
   if (cleanProjectName(name, clean, sizeof(clean)) == 0) return false;
   std::vector<uint8_t> bytes;
-  encodeSd(bytes);
+  encodeRig(bytes);
   if (!backend_.writeSdProject(clean, bytes.data(), static_cast<int>(bytes.size()))) return false;
   std::snprintf(sdName_, sizeof(sdName_), "%s", clean);
   return true;
@@ -445,6 +480,7 @@ bool LfoMode::decodeSettings(const uint8_t* data, int size) {
   if (version == 2 && size < kSettingsBlobSize) return false;
   if (version != 1 && version != 2) return false;
   LfoSettings s;
+  uint16_t missing = 0;
   s.inputChannel = (data[2] < 16) ? data[2] : 0xFF;
   s.sendClock = data[3] != 0;
   for (int i = 0; i < kLfoSlots; ++i) {
@@ -454,9 +490,11 @@ bool LfoMode::decodeSettings(const uint8_t* data, int size) {
     } else {
       const auto hash = static_cast<uint16_t>(data[5 + 2 * i] | (data[6 + 2 * i] << 8));
       s.slotProfile[i] = static_cast<uint8_t>(profiles().findHash(hash));
+      if (hash != 0 && s.slotProfile[i] == 0) missing = static_cast<uint16_t>(missing | (1u << i));
     }
   }
   settings_ = s;
+  missingSlots_ = missing;
   return true;
 }
 

@@ -377,12 +377,15 @@ carry on in time, and otherwise they wait for Start. Reset all slots keeps the t
 clock, and the next save asks for a new name.
 
 Names, and writing to a temporary file first, are as for the Sequencer's projects. The file
-(`LfoMode::encodeSd`) is a header and then the slots in the sequencer's project format.
+(`LfoMode::encodeRig`) is a header and then the slots in the sequencer's project format. The
+working copy in flash is the same; one from 0.3.0 or before, the slots alone, still loads.
 
 A project remembers each slot's device by name. When some aren't on this card, a message
 says how many slots that is; they go to MIDI out and keep their CC. A slot that was
-`blocked` when it was saved turns Off instead, since without the chart nothing would block
-it. While a project opens, no CC goes out until the charts have been read.
+`blocked` when it was saved turns Off instead, and stays blocked until it gets another CC or
+device, since without the chart nothing else would block it. Starting without the card keeps
+blocked slots blocked the same way, but doesn't turn them Off. While a project opens, and at
+start-up, no CC goes out until the charts have been read.
 
 ## Device presets
 
@@ -560,7 +563,8 @@ framebuffer holds palette indexes, and the display converts them as it sends.
   holds it for each tick, and screens hold it while they read or change the project.
   Saving encodes the project under the lock and writes to flash after letting go of it.
 - `ui::LfoMode` runs LFO mode on the same sequencer task and lock, with a project that has
-  no steps: slot n is `mods[n % 4]` of track n / 4. Its slots save in the project format.
+  no steps: slot n is `mods[n % 4]` of track n / 4. They save in the project format, after a
+  header.
   `ui/sd_projects.h` has the SD card list and the save questions both modes use.
   `Sequencer::gateOn` and `gateOff` let incoming notes fire envelopes without playing
   anything. `ui::ProfileLibrary` holds the built-in and SD profiles.

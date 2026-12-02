@@ -52,7 +52,8 @@ class LfoMode : public SdProjectOwner {
   void setDeviceStore(DeviceStore* store) { store_ = store; }
   DeviceStore* deviceStore() { return store_; }
 
-  // Loads the working copy, or sets up empty slots, and starts the internal clock.
+  // Loads the working copy, or sets up empty slots, and starts the internal clock. Call it
+  // after decodeSettings(). As when opening a project, no blocked CC is sent.
   void begin();
 
   // ---- Slots
@@ -103,7 +104,8 @@ class LfoMode : public SdProjectOwner {
   // The value `age` samples ago, from 0, or -1 when there's none.
   int history(int slot, int age) const;
 
-  // ---- Saving. The slots save as a project in file slot 0; the settings separately.
+  // ---- Saving. The slots save in file slot 0, in the format of a project on the SD card; the
+  // settings separately, and those are the ones begin() uses.
   bool takeDirty();
   bool takeSettingsDirty();
   bool saveWorking();
@@ -125,7 +127,7 @@ class LfoMode : public SdProjectOwner {
  private:
   void apply();
   void defaults();
-  void encodeSd(std::vector<uint8_t>& out);
+  void encodeRig(std::vector<uint8_t>& out);
   bool decodeSd(const std::vector<uint8_t>& bytes);
 
   seq::Project& project_;
@@ -135,6 +137,11 @@ class LfoMode : public SdProjectOwner {
   std::unique_ptr<DeviceMap> map_;
   int mapDevice_ = -1;
   bool blocked_[kLfoSlots] = {};
+  // A bit for each slot that was blocked when it was saved. While its device isn't found, as
+  // with no SD card in, it stays blocked. Choosing a device or CC
+  // clears it.
+  uint16_t keepBlocked_ = 0;
+  uint16_t missingSlots_ = 0;  // slots whose device decodeSettings() didn't find
   LfoSettings settings_;
   int slot_ = 0;
   bool dirty_ = false;
