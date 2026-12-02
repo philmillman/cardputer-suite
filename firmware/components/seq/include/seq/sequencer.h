@@ -53,6 +53,9 @@ class Sequencer {
   void gateOff(uint8_t track) { noteEnded(track); }
   // The CC value a modulator last sent, or -1.
   int modValue(uint8_t track, uint8_t mod) const { return mods_[track][mod].lastValue; }
+  // Forgets where every modulator was: envelopes go idle and the next values are sent even
+  // if they're the ones sent last. For a project swapped in while running.
+  void resetMods();
   // The board's motion, for Motion modulators and Shake envelopes: tilt -1..1, shake 0..1,
   // and a count that goes up with each shake.
   void setMotion(float tiltX, float tiltY, float shake, uint32_t shakes) {

@@ -72,6 +72,7 @@ ui::LfoSlotsScreen gLfoSlotsPage(app::lfoMode(), gLfoPicker);
 ui::LfoEditScreen gLfoEditPage(app::lfoMode(), gLfoPicker);
 ui::LfoScopeScreen gLfoScopePage(app::lfoMode());
 ui::LfoClockScreen gLfoClockPage(app::lfoMode());
+ui::LfoProjectScreen gLfoProjectPage(app::lfoMode());
 ui::SystemScreen gSystemPage;
 
 // Kept across a reset, so after a crash the next start can say how far it got.
@@ -149,6 +150,7 @@ void addPages(ui::Mode mode) {
       gApp.addPage(&gLfoEditPage);
       gApp.addPage(&gLfoScopePage);
       gApp.addPage(&gLfoClockPage);
+      gApp.addPage(&gLfoProjectPage);
       break;
     default:
       gApp.addPage(&gPerformPage);

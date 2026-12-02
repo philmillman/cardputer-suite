@@ -1197,6 +1197,18 @@ TEST(motion_follows_its_axis_and_range) {
   CHECK_EQ(ccAt(r, 1000000), 60);
 }
 
+TEST(reset_mods_sends_the_same_value_again) {
+  Rig r;
+  setUpMotion(r, MotionAxis::TiltX);
+  r.seq->setMotion(0.0f, 0.0f, 0.0f, 0);
+  r.advance(20);
+  CHECK_EQ(modCcs(r).size(), 1u);
+  r.seq->resetMods();
+  CHECK_EQ(r.seq->modValue(1, 0), -1);
+  r.advance(20);
+  CHECK_EQ(countValue(r, 64), 2);
+}
+
 TEST(motion_on_a_muted_track_is_quiet) {
   Rig r;
   setUpMotion(r, MotionAxis::TiltX);

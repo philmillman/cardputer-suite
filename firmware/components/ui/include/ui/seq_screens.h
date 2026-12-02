@@ -3,6 +3,7 @@
 
 #include "ui/mod_rows.h"
 #include "ui/screen.h"
+#include "ui/sd_projects.h"
 #include "ui/seq_mode.h"
 #include "ui/widgets.h"
 
@@ -116,28 +117,9 @@ class TrackScreen : public Screen {
 };
 
 // Tempo, clock, the internal synth's preset, the pattern, and saving.
-// The projects saved on the SD card. Enter opens one, after a confirm.
-class SdProjectListScreen : public Screen {
- public:
-  static constexpr int kMax = 48;
-  explicit SdProjectListScreen(SeqMode& seq) : seq_(seq) {}
-  const char* title() const override { return "SD card"; }
-  bool onKey(const KeyAction& key, App& app) override;
-  void draw(Canvas& canvas, const Rect& body, App& app) override;
-  void onConfirm(int id, App& app) override;
-  void refresh();
-
- private:
-  SeqMode& seq_;
-  SeqBackend::SdName names_[kMax];
-  int count_ = -1;  // -1: no card
-  int selected_ = 0;
-  int scroll_ = 0;
-};
-
 class ProjectScreen : public Screen {
  public:
-  explicit ProjectScreen(SeqMode& seq) : seq_(seq), sdList_(seq) {}
+  explicit ProjectScreen(SeqMode& seq) : seq_(seq) {}
   const char* title() const override { return "Project"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
@@ -162,8 +144,8 @@ class ProjectScreen : public Screen {
   };
   void build(ListRow* rows, App& app);
   SeqMode& seq_;
-  SdProjectListScreen sdList_;
-  char pendingName_[kSdNameLength + 1] = "";  // waiting on an overwrite confirm
+  SdProjectListScreen sdList_{seq_, "No projects in baymud/projects"};
+  SdProjectSaver sdSaver_{seq_};
   int selected_ = kTempo;
   int scroll_ = 0;
   int slot_ = 1;

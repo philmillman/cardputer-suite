@@ -31,7 +31,8 @@ A synth, sequencer and LFO firmware, with three modes used one at a time:
   and live recording, playing the internal synth or external gear through synth profiles.
 - **LFO:** 16 LFOs and envelopes sent to CCs on external gear, free-running or synced to
   MIDI clock, with a scope. It reads CC charts and ready-made setups for 17 devices from
-  the SD card, and never sends a CC that would save, erase or reset the device.
+  the SD card, and never sends a CC that would save, erase or reset the device. Whole rigs
+  save to the SD card as projects.
 
 | Guitar Synth | Sequencer | LFO |
 |---|---|---|

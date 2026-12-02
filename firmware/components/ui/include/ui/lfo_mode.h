@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "midi/event.h"
 #include "seq/project.h"
@@ -27,7 +28,7 @@ struct LfoSettings {
 // Slots on a device profile check each CC against the device's chart: one that's an Action
 // there (save, erase, factory reset...) is blocked, and never sent.
 
-class LfoMode {
+class LfoMode : public SdProjectOwner {
  public:
   // The sequencer task's lock, through the backend, as for SeqMode.
   class Lock {
@@ -43,7 +44,7 @@ class LfoMode {
 
   LfoMode(seq::Project& project, seq::Sequencer& sequencer, SeqBackend& backend);
 
-  SeqBackend& backend() { return backend_; }
+  SeqBackend& backend() override { return backend_; }
   seq::Project& project() { return project_; }
   seq::Sequencer& sequencer() { return sequencer_; }
 
@@ -106,6 +107,16 @@ class LfoMode {
   bool takeDirty();
   bool takeSettingsDirty();
   bool saveWorking();
+  // Projects on the SD card: the slots and their devices, the tempo and clock, and which
+  // notes fire envelopes. Opening one never sends a CC its devices' charts block: nothing
+  // goes out until the charts are read, and a slot that was blocked when it was saved turns
+  // Off when its device isn't on this card. Other slots whose device isn't keep working, on
+  // MIDI out.
+  bool saveSd(const char* name) override;
+  bool loadSd(const char* name) override;
+  const char* sdName() const override { return sdName_; }
+  // How many slots' devices weren't found.
+  bool openedNote(char* out, int size) const override;
   // Each slot's profile is saved as a hash of its name, so adding a file doesn't move it.
   static constexpr int kSettingsBlobSize = 5 + 2 * kLfoSlots;
   int encodeSettings(uint8_t* out, int size) const;
@@ -114,6 +125,8 @@ class LfoMode {
  private:
   void apply();
   void defaults();
+  void encodeSd(std::vector<uint8_t>& out);
+  bool decodeSd(const std::vector<uint8_t>& bytes);
 
   seq::Project& project_;
   seq::Sequencer& sequencer_;
@@ -129,6 +142,8 @@ class LfoMode {
   uint8_t history_[kLfoSlots][kLfoHistory];
   int historyHead_ = 0;
   int historyCount_ = 0;
+  char sdName_[kSdNameLength + 1] = "";
+  int missingDevices_ = 0;  // in the project last opened
 };
 
 // Lengths in ticks as music: "1/16", "1/8T", "2 bars", "0".

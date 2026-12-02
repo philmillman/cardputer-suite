@@ -6,6 +6,7 @@
 #include <new>
 #include <vector>
 
+#include "seq/binary_io.h"
 #include "seq/project_io.h"
 #include "ui/device_store.h"
 #include "ui/profiles.h"
@@ -18,6 +19,12 @@ constexpr int kLfoPeriods[] = {24, 32, 48, 64, 96, 192, 384, 768, 1536, 3072, 61
 constexpr int kEnvTimes[] = {0, 6, 12, 24, 48, 96, 192, 384, 768, 1536};
 constexpr uint8_t kNoValue = 0xFF;
 constexpr uint8_t kVersion = 2;  // 1 saved profile indexes, 2 saves name hashes
+
+// A project on the SD card: this, the version, the input channel, whether the clock is sent,
+// each slot's device as a hash of its name, a bit for each blocked slot, and the slots and
+// tempo as a seq::Project.
+constexpr uint8_t kSdMagic[4] = {'B', 'M', 'L', 'F'};
+constexpr uint8_t kSdVersion = 1;
 
 template <int N>
 int stepThrough(const int (&values)[N], int ticks, int direction) {
@@ -183,6 +190,7 @@ void LfoMode::resetSlots() {
   }
   for (uint8_t& p : settings_.slotProfile) p = 0;
   for (bool& b : blocked_) b = false;
+  sdName_[0] = '\0';  // a new project, so saving it doesn't replace the old one
   std::memset(history_, kNoValue, sizeof(history_));
   settingsDirty_ = true;
   dirty_ = true;
@@ -305,6 +313,114 @@ bool LfoMode::saveWorking() {
     seq::encodeProject(project_, bytes.data(), static_cast<int>(bytes.size()));
   }
   return backend_.writeFile(0, bytes.data(), static_cast<int>(bytes.size()));
+}
+
+void LfoMode::encodeSd(std::vector<uint8_t>& out) {
+  Lock lock(*this);
+  auto write = [&](seq::Writer& w) {
+    for (uint8_t b : kSdMagic) w.u8(b);
+    w.u8(kSdVersion);
+    w.u8(settings_.inputChannel);
+    w.u8(settings_.sendClock ? 1 : 0);
+    uint16_t blocked = 0;
+    for (int s = 0; s < kLfoSlots; ++s) {
+      w.u16(profiles().nameHash(settings_.slotProfile[s]));
+      if (blocked_[s]) blocked = static_cast<uint16_t>(blocked | (1u << s));
+    }
+    w.u16(blocked);
+  };
+  seq::Writer count{nullptr};
+  write(count);
+  const int slots = seq::encodeProject(project_, nullptr, 0);
+  out.resize(static_cast<size_t>(count.n + slots));
+  seq::Writer w{out.data()};
+  write(w);
+  seq::encodeProject(project_, out.data() + w.n, slots);
+}
+
+bool LfoMode::decodeSd(const std::vector<uint8_t>& bytes) {
+  seq::Reader r{bytes.data(), static_cast<int>(bytes.size())};
+  for (uint8_t b : kSdMagic) {
+    if (r.u8() != b) return false;
+  }
+  if (r.u8() != kSdVersion) return false;
+  LfoSettings settings;
+  settings.inputChannel = r.u8();
+  if (settings.inputChannel > 15 && settings.inputChannel != 0xFF) return false;
+  settings.sendClock = r.u8() != 0;
+  uint16_t hashes[kLfoSlots];
+  for (int s = 0; s < kLfoSlots; ++s) {
+    hashes[s] = r.u16();
+    settings.slotProfile[s] = static_cast<uint8_t>(profiles().findHash(hashes[s]));
+  }
+  const uint16_t wasBlocked = r.u16();
+  if (!r.ok) return false;
+  const uint8_t* slots = r.data + r.n;
+  const int size = r.size - r.n;
+  if (!seq::decodeProject(slots, size, nullptr)) return false;
+
+  bool carriesOn = false;
+  missingDevices_ = 0;
+  {
+    Lock lock(*this);
+    const bool following = playing() && project_.externalClock;
+    // Motion slots send with the transport stopped too, so every slot stays blocked until
+    // refreshSlots() has read its chart.
+    for (bool& b : blocked_) b = true;
+    seq::decodeProject(slots, size, &project_);
+    settings_ = settings;
+    // An external clock that's running keeps the new LFOs on its bars.
+    carriesOn = following && project_.externalClock;
+    if (!carriesOn) sequencer_.stop();
+    for (int s = 0; s < kLfoSlots; ++s) {
+      seq::CcMod& m = mod(s);
+      if (m.source == seq::ModSource::Off) continue;
+      const int p = settings_.slotProfile[s];
+      if (hashes[s] != 0 && p == 0) ++missingDevices_;
+      // Without its chart, nothing here would block it.
+      if ((wasBlocked & (1u << s)) && profiles().device(p) < 0) m.source = seq::ModSource::Off;
+    }
+  }
+  apply();
+  refreshSlots();
+  {
+    Lock lock(*this);
+    sequencer_.resetMods();
+    std::memset(history_, kNoValue, sizeof(history_));
+    if (!carriesOn && !project_.externalClock) sequencer_.start();
+  }
+  settingsDirty_ = true;
+  dirty_ = true;  // the working copy becomes this project
+  return true;
+}
+
+bool LfoMode::saveSd(const char* name) {
+  char clean[kSdNameLength + 1];
+  if (cleanProjectName(name, clean, sizeof(clean)) == 0) return false;
+  std::vector<uint8_t> bytes;
+  encodeSd(bytes);
+  if (!backend_.writeSdProject(clean, bytes.data(), static_cast<int>(bytes.size()))) return false;
+  std::snprintf(sdName_, sizeof(sdName_), "%s", clean);
+  return true;
+}
+
+bool LfoMode::loadSd(const char* name) {
+  const int size = backend_.sdProjectSize(name);
+  if (size <= 0 || size > kMaxSdProjectBytes) return false;
+  std::vector<uint8_t> bytes(static_cast<size_t>(size));
+  if (backend_.readSdProject(name, bytes.data(), size) != size) return false;
+  if (!decodeSd(bytes)) return false;
+  std::snprintf(sdName_, sizeof(sdName_), "%s", name);
+  return true;
+}
+
+bool LfoMode::openedNote(char* out, int size) const {
+  if (missingDevices_ == 0) return false;
+  std::snprintf(out, static_cast<size_t>(size),
+                missingDevices_ == 1 ? "Opened. %d slot's device not found"
+                                     : "Opened. %d slots' devices not found",
+                missingDevices_);
+  return true;
 }
 
 int LfoMode::encodeSettings(uint8_t* out, int size) const {

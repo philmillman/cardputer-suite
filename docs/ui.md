@@ -337,8 +337,9 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 | 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, and Del turns a slot off |
 | 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
-| 4 Clock | Tempo, clock source, sending clock, which notes fire envelopes, and resetting every slot |
-| 5 System | See below |
+| 4 Clock | Tempo, clock source, sending clock, and which notes fire envelopes |
+| 5 Project | Saving to the SD card, opening from it, and resetting every slot |
+| 6 System | See below |
 
 Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. `l` on
 Slots loads a ready-made setup; see [Device presets](#device-presets).
@@ -365,6 +366,23 @@ and nothing is sent back.
 ticks across all 16 slots, about 384 a second at 120 BPM, which a DIN cable handles
 comfortably. With all 16 moving, each slot updates about 24 times a second. **Fast** doubles
 that, for USB only. Only changed values count, so slow LFOs barely use any.
+
+**Saving.** The slots in use are kept in flash and saved 5 seconds after the last edit. Save
+to SD card, on Project, asks for a name and writes the whole rig to
+`/baymud/lfos/<name>.lfo`: the 16 slots, their devices, the tempo, the clock source, **Notes
+from** and **Send clock**. The CC rate is the board's, so it isn't in the file. Open from SD
+card lists the folder and opens one after a yes, checking the whole file first. On the
+internal clock the LFOs start moving as it opens; on an external clock that's running they
+carry on in time, and otherwise they wait for Start. Reset all slots keeps the tempo and
+clock, and the next save asks for a new name.
+
+Names, and writing to a temporary file first, are as for the Sequencer's projects. The file
+(`LfoMode::encodeSd`) is a header and then the slots in the sequencer's project format.
+
+A project remembers each slot's device by name. When some aren't on this card, a message
+says how many slots that is; they go to MIDI out and keep their CC. A slot that was
+`blocked` when it was saved turns Off instead, since without the chart nothing would block
+it. While a project opens, no CC goes out until the charts have been read.
 
 ## Device presets
 
@@ -492,7 +510,7 @@ So is the Guitar Synth sound, so a learned pedal doesn't write flash on every mo
 |---|---|
 | NVS | Settings, the Guitar Synth sound, guitar setup and MIDI learn, and LFO mode's clock and input settings |
 | `storage` partition, LittleFS at `/data` | User presets in `user_presets.bin` (version 2: whole sounds; version 1, factory presets and macros, still loads), the project in use in `project_working.bin`, save slots in `project1.bin` to `project8.bin`, and LFO slots in `lfo_working.bin` |
-| microSD at `/sd` | Synth profiles in `/profiles`, device charts and setups in `/midi`, and Sequencer projects in `/baymud/projects` |
+| microSD at `/sd` | Synth profiles in `/profiles`, device charts and setups in `/midi`, Sequencer projects in `/baymud/projects`, and LFO projects in `/baymud/lfos` |
 
 The `storage` partition is new in `partitions.csv`, after the 4MB app. It's formatted on
 first use. A missing SD card is never an error.
@@ -543,6 +561,7 @@ framebuffer holds palette indexes, and the display converts them as it sends.
   Saving encodes the project under the lock and writes to flash after letting go of it.
 - `ui::LfoMode` runs LFO mode on the same sequencer task and lock, with a project that has
   no steps: slot n is `mods[n % 4]` of track n / 4. Its slots save in the project format.
+  `ui/sd_projects.h` has the SD card list and the save questions both modes use.
   `Sequencer::gateOn` and `gateOff` let incoming notes fire envelopes without playing
   anything. `ui::ProfileLibrary` holds the built-in and SD profiles.
 - `seq/project_io.h` saves a project field by field, with only the used steps, so a typical

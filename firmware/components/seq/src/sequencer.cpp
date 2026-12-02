@@ -113,6 +113,19 @@ void Sequencer::start() {
   }
 }
 
+void Sequencer::resetMods() {
+  for (auto& track : mods_) {
+    for (ModState& state : track) {
+      state.lastValue = -1;
+      state.stage = EnvStage::Idle;
+      state.level = 0.0f;
+      state.lfoOrigin = 0;
+      state.lastCycle = kNoCycle;
+      state.randomB = static_cast<uint8_t>(nextRandom() & 0x7F);
+    }
+  }
+}
+
 void Sequencer::stop() {
   if (!playing_) {
     allSoundingOff();

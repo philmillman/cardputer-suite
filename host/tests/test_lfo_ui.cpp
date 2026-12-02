@@ -47,6 +47,7 @@ struct LfoRig {
   LfoEditScreen edit{lfo, picker};
   LfoScopeScreen scope{lfo};
   LfoClockScreen clock{lfo};
+  LfoProjectScreen projectPage{lfo};
   uint32_t now = 1000;
 
   LfoRig() {
@@ -54,6 +55,7 @@ struct LfoRig {
     app.addPage(&edit);
     app.addPage(&scope);
     app.addPage(&clock);
+    app.addPage(&projectPage);
     lfo.begin();
     app.tick(now);
   }
@@ -332,13 +334,16 @@ TEST(lfo_edit_page_sets_up_slot) {
   CHECK_EQ(r.fake.depth, 0);
 }
 
-TEST(lfo_clock_page_reset_needs_confirm) {
+TEST(lfo_project_page_reset_needs_confirm) {
   LfoRig& r = *freshLfo();
   r.lfo.mod(4).source = seq::ModSource::Lfo;
-  r.keys("fn+4 down down down down down enter");
+  r.keys("fn+5 down down enter");
   CHECK(r.lfo.mod(4).source == seq::ModSource::Lfo);
+  r.lfo.saveSd("rig");
   r.keys("y");
   CHECK(r.lfo.mod(4).source == seq::ModSource::Off);
+  // It's a new project, so saving it doesn't offer the old one's name.
+  CHECK_EQ(r.lfo.sdName()[0], '\0');
 }
 
 TEST(lfo_clock_page_input_channel_cycles) {
@@ -383,4 +388,137 @@ TEST(lfo_edit_page_sets_up_motion) {
   CHECK(r.lfo.mod(0).source == seq::ModSource::Envelope);
   r.keys("down down down down down down dec");  // Trigger: Every note -> Each shake
   CHECK(r.lfo.mod(0).env.trigger == seq::EnvTrigger::Shake);
+}
+
+// ---- Projects on the SD card ----
+
+TEST(lfo_project_page_saves_and_opens) {
+  LfoRig& r = *freshLfo();
+  seq::CcMod& m = r.lfo.mod(9);
+  m.source = seq::ModSource::Lfo;
+  m.cc = 43;
+  m.channel = 2;
+  m.low = 100;
+  m.high = 20;
+  m.lfo.periodTicks = 768;
+  r.lfo.setBpm(9700);
+  r.lfo.setInputChannel(4);
+  r.lfo.setSendClock(true);
+  r.lfo.setProfile(9, 1);
+  r.keys("fn+5 enter r i g ? 1 enter");
+  CHECK_EQ(r.fake.sdFiles.count("rig1"), 1u);
+  CHECK(std::strcmp(r.lfo.sdName(), "rig1") == 0);
+  CHECK_EQ(r.fake.lockedWrites, 0);
+
+  // Another name that's on the card asks first.
+  r.fake.sdFiles["other"] = {1, 2, 3};
+  r.keys("enter del del del del o t h e r enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  r.keys("back");
+  CHECK_EQ(r.fake.sdFiles["other"].size(), 3u);
+
+  r.keys("down down enter y");  // Reset all slots
+  r.lfo.setBpm(12000);
+  r.lfo.setInputChannel(0xFF);
+  r.lfo.setSendClock(false);
+  r.lfo.takeDirty();
+  r.lfo.takeSettingsDirty();
+  r.keys("up enter down enter y");  // Open: other, then rig1
+  CHECK_EQ(r.app.stackDepth(), 0);
+  CHECK(std::strcmp(r.lfo.sdName(), "rig1") == 0);
+  const seq::CcMod& back = r.lfo.mod(9);
+  CHECK(back.source == seq::ModSource::Lfo);
+  CHECK_EQ(back.cc, 43);
+  CHECK_EQ(back.channel, 2);
+  CHECK_EQ(back.low, 100);
+  CHECK_EQ(back.high, 20);
+  CHECK_EQ(back.lfo.periodTicks, 768);
+  CHECK_EQ(r.project.bpmHundredths, 9700u);
+  CHECK_EQ(r.lfo.settings().inputChannel, 4);
+  CHECK(r.lfo.settings().sendClock);
+  CHECK_EQ(r.lfo.profile(9), 1);
+  // The working copy and settings save it, so it's there after a restart.
+  CHECK(r.lfo.takeDirty());
+  CHECK(r.lfo.takeSettingsDirty());
+  CHECK(r.lfo.playing());
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(lfo_project_without_a_card) {
+  LfoRig& r = *freshLfo();
+  r.fake.sdCard = false;
+  r.lfo.mod(2).source = seq::ModSource::Lfo;
+  CHECK(!r.lfo.saveSd("rig"));
+  CHECK(!r.lfo.loadSd("rig"));
+  r.keys("fn+5 down enter");
+  CHECK_EQ(r.app.stackDepth(), 1);  // the list, saying there's no card
+  r.keys("enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+  CHECK(r.lfo.mod(2).source == seq::ModSource::Lfo);
+}
+
+TEST(lfo_project_bad_file_changes_nothing) {
+  LfoRig& r = *freshLfo();
+  CHECK(r.lfo.saveSd("empty"));
+  const std::vector<uint8_t> good = r.fake.sdFiles["empty"];
+  r.lfo.mod(3).source = seq::ModSource::Envelope;
+  r.lfo.setInputChannel(6);
+  // Cut short anywhere, or with something after the end.
+  for (size_t n = 0; n < good.size(); n += 7) {
+    r.fake.sdFiles["bad"].assign(good.begin(), good.begin() + static_cast<long>(n));
+    CHECK(!r.lfo.loadSd("bad"));
+  }
+  r.fake.sdFiles["bad"] = good;
+  r.fake.sdFiles["bad"].push_back(0);
+  CHECK(!r.lfo.loadSd("bad"));
+  r.fake.sdFiles["bad"] = good;
+  r.fake.sdFiles["bad"][5] = 16;  // no such channel
+  CHECK(!r.lfo.loadSd("bad"));
+  // The Sequencer's kind of project.
+  CHECK(r.lfo.saveWorking());
+  r.fake.sdFiles["bad"] = r.fake.files[0];
+  CHECK(!r.lfo.loadSd("bad"));
+  CHECK(r.lfo.mod(3).source == seq::ModSource::Envelope);
+  CHECK_EQ(r.lfo.settings().inputChannel, 6);
+  CHECK(r.lfo.playing());
+  CHECK(std::strcmp(r.lfo.sdName(), "empty") == 0);
+}
+
+TEST(lfo_project_open_and_the_clock) {
+  LfoRig& r = *freshLfo();
+  CHECK(r.lfo.saveSd("internal"));
+  r.lfo.setExternalClock(true);
+  CHECK(r.lfo.saveSd("external"));
+  // Stopped, waiting for Start: it still waits.
+  CHECK(r.lfo.loadSd("external"));
+  CHECK(!r.lfo.playing());
+  // Already following a clock: it carries on.
+  r.lfo.input(midi::Event::realtime(midi::kStart));
+  CHECK(r.lfo.loadSd("external"));
+  CHECK(r.lfo.playing());
+  // The internal clock starts by itself, and an external one doesn't take that over.
+  r.lfo.input(midi::Event::realtime(midi::kStop));
+  CHECK(r.lfo.loadSd("internal"));
+  CHECK(r.lfo.playing());
+  CHECK(r.lfo.loadSd("external"));
+  CHECK(!r.lfo.playing());
+}
+
+TEST(lfo_project_open_starts_the_slots_afresh) {
+  LfoRig& r = *freshLfo();
+  seq::CcMod& m = r.lfo.mod(0);
+  m.source = seq::ModSource::Motion;
+  m.motion.axis = seq::MotionAxis::Shake;
+  m.cc = 20;
+  m.channel = 0;
+  CHECK(r.lfo.saveSd("shake"));
+  r.sequencer.setMotion(0.0f, 0.0f, 1.0f, 0);
+  r.ticks(4);
+  CHECK_EQ(r.ccCount(0, 20), 1);
+  r.lfo.sample();
+  // The board hasn't moved, but the gear may have: the value goes out again.
+  CHECK(r.lfo.loadSd("shake"));
+  CHECK_EQ(r.lfo.history(0, 0), -1);
+  r.ticks(4);
+  CHECK_EQ(r.ccCount(0, 20), 2);
 }
