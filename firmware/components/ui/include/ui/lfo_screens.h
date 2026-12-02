@@ -20,8 +20,10 @@ class LfoSlotsScreen : public Screen {
   const char* title() const override { return "Slots"; }
   bool onKey(const KeyAction& key, App& app) override;
   void draw(Canvas& canvas, const Rect& body, App& app) override;
+  void onConfirm(int id, App& app) override;
 
  private:
+  enum { kConfirmClear = 1 };
   LfoMode& lfo_;
   LfoPickerScreen& picker_;
 };

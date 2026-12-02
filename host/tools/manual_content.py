@@ -359,7 +359,7 @@ def bay_mud():
     s += table([
         ["Page", "What's on it"],
         ["<m>1 Slots</m>", "The 16 slots, 8 at a time. Up and down pick a slot, left and right "
-         "switch eights, <k>Enter</k> edits, <k>Del</k> turns a slot off, <k>l</k> loads a setup"],
+         "switch eights, <k>Enter</k> edits, <k>m</k> turns a slot off or back on, <k>Del</k> clears it, <k>l</k> loads a setup"],
         ["<m>2 Edit</m>", "The slot's source, device, channel, CC, low and high, then the LFO or "
          "envelope"],
         ["<m>3 Scope</m>", "The slot's value over the last 6 seconds"],
@@ -371,6 +371,9 @@ def bay_mud():
     s += [P("<k>Space</k> starts and stops, <k>t</k> taps the tempo, and <k>-</k> and <k>=</k> "
             "change it on Slots. On the internal clock the LFOs start moving as soon as the mode "
             "starts.")]
+    s += [P("A slot <k>m</k> turns back on is the LFO, envelope or motion slot it was. After a "
+            "restart, a reset or opening a project, it comes on as an LFO. <k>Del</k> asks first, then empties "
+            "the slot, its device included.")]
     s += h2("LFOs")
     s += screens([("lfo_edit_lfo", "Edit: an LFO slot"), ("lfo_scope", "Scope: the last 6 seconds")])
     s += [P("Shapes are <m>Sine</m>, <m>Triangle</m>, <m>Ramp</m>, <m>Saw</m>, <m>Square</m>, "
@@ -588,7 +591,8 @@ port = midi        # midi: USB and DIN; synth: the Cardputer's own
         ["<k>Space</k>  <k>t</k>", "Play and stop, tap tempo"],
         ["<k>l</k>", "Load a setup, on Slots"],
         ["<k>Enter</k> on Device or CC", "Pick from a list, on Edit"],
-        ["<k>Del</k>", "Turn the slot off, on Slots"],
+        ["<k>m</k>", "Turn the slot off, or back on, on Slots"],
+        ["<k>Del</k>", "Clear the slot, on Slots"],
     ], [80, W - 80])
     return s
 
