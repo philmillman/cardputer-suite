@@ -94,22 +94,30 @@ jobs:
 
   package:
     name: Package the release zips
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       # Each build's images, in firmware/.pio/build/<build> as PlatformIO leaves them.
+      # download-artifact gives each artifact a folder of its own, unless there's only one,
+      # which it unpacks straight into artifacts/.
       - uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
           path: artifacts
       - run: |
           mkdir -p firmware/.pio/build
-          for folder in artifacts/firmware-*; do
-            mv "$folder" "firmware/.pio/build/${folder#artifacts/firmware-}"
-          done
+          if [ -f artifacts/firmware.bin ]; then
+            mv artifacts "firmware/.pio/build/$(echo "$BUILDS" | jq -r '.[0]')"
+          else
+            for folder in artifacts/firmware-*; do
+              mv "$folder" "firmware/.pio/build/${folder#artifacts/firmware-}"
+            done
+          fi
           ls firmware/.pio/build
+        env:
+          BUILDS: ${{ needs.plan.outputs.builds }}
 
       - run: python3 -I web/build.py --skip-build --release out ${RELEASES:+--only "$RELEASES"}
         env:
