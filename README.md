@@ -42,6 +42,11 @@ The board starts in the mode used last, and the mode menu (Fn+`` ` ``) switches 
 start-up, a red skull's lid cracks open and the Bay Mud logo flies out, while a
 synthesized voice sings its name. USB MIDI works as a device and as a host.
 
+DIN MIDI, in and out, is currently supported through an
+[M5Stack Unit MIDI](https://share.google/B21epg5iuBuKpO2yM) on the Grove port, with the
+Grove switch set to +5VOUT. The Sequencer and LFO modes send to USB and DIN together,
+clock included.
+
 ## Workshop Cardputer
 
 [![Workshop Cardputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=workshop-cardputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=workshop-cardputer&expanded=true)
