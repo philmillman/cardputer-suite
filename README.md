@@ -121,6 +121,19 @@ Each firmware's versions are also [GitHub releases](https://github.com/philmillm
 tagged with the firmware's name (`workshop-cardputer-v0.4.0`), each with a zip of its
 images, a README with the `esptool.py` command that writes them, and the licences.
 
+For M5Burner, Launcher, esptool or any other tool that takes one file, each release also
+has the firmware in one image written at 0x0 (`bay-mud-0.4.0.bin`), and the flasher page
+has them under [Download the files](https://cardputer.philmill.dev/#downloads):
+
+```bash
+esptool.py --chip esp32s3 write_flash 0x0 bay-mud-0.4.0.bin
+```
+
+Each one has its app in the board's first slot, where Launcher installs from. So
+Workshop Cardputer's goes in Bay Mud's place (the zip and the web flasher keep the two
+side by side), and Sistra Cardputer's has a smaller sample pool, about 97 seconds, that
+fits beside Launcher.
+
 ## The SD card
 
 Each firmware reads things off the microSD card: Bay Mud its LFO device charts in `/midi`,
