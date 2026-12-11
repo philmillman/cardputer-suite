@@ -733,22 +733,26 @@ def workshop():
         ["<m>beta</m>, <m>wip</m>", "Its maker says it's not finished"],
         ["<m>16MB</m>", "It needs a 16MB card"],
         ["<m>no firmware</m>", "The catalogue lists the card, but no firmware for it"],
+        ["<m>4</m> and a star", "You've given it four stars"],
     ], [80, W - 80])
     s += table([
         ["Key", "On Cards"],
         ["<k>;  .</k>", "Up and down"],
         ["<k>,  /</k>", "A screenful up or down"],
         ["A letter or digit", "Jump to the next card starting with it"],
-        ["<k>Space</k>", "Show all cards, then those on the SD card, then those not on it"],
-        ["<k>=</k> or <k>-</k>", "Sort A to Z by title, or the most recently updated first"],
+        ["<k>Space</k>", "Show all cards, then those on the SD card, then those not on it, "
+                         "then those you've given stars"],
+        ["<k>=</k> <k>-</k>", "Sort A to Z by title, the most recently updated first, or the "
+                              "most stars first"],
         ["<k>Enter</k>", "Open the card"],
     ], [80, W - 80])
     s += screens([("cards_list_on_sd", "Space: only cards on the SD card"),
                   ("cards_list_jump", "A letter jumps to a card")])
     s += [P("The page's title says which cards are showing, and how many: <m>All cards 148</m>, "
-            "<m>On SD card 3</m>, <m>Not on SD 137</m>. Cards are listed A to Z by title; "
-            "<k>=</k> lists the ones most recently updated on the Workshop Computer site first, "
-            "and pressing it again goes back to A to Z.")]
+            "<m>On SD card 3</m>, <m>Not on SD 137</m>, <m>Rated 12</m>. Cards are listed A to Z "
+            "by title; <k>=</k> lists the ones most recently updated on the Workshop Computer "
+            "site first, then the ones with the most stars first, then goes back to A to Z. "
+            "<k>-</k> steps the other way.")]
     s += h2("A card's page")
     s += screens([("cards_card", "A card: its maker, version and firmware"),
                   ("cards_about", "About this card")])
@@ -759,6 +763,37 @@ def workshop():
                   ("cards_card_not_on_sd", "Not on the SD card: Enter fetches it")])
     s += [P("A firmware that needs a 16MB card says so, here and again before it's written. "
             "<k>Enter</k> on one that isn't on the SD card offers to fetch it over WiFi first.")]
+    s += h2("Stars and notes")
+    s += screens([("cards_card_score", "Four stars for Amber Drift"),
+                  ("cards_list_rated", "Space: only the cards with stars")])
+    s += [P("Under a card's firmware, <m>Score</m> shows the stars you've given it, to keep "
+            "track of the cards you've tried and what you thought of them. They're yours alone: "
+            "they stay on the SD card.")]
+    s += table([
+        ["Key", "On a card's page"],
+        ["<k>1</k> to <k>5</k>", "Give the card that many stars"],
+        ["<k>0</k>", "Take its stars away"],
+        ["<k>=</k> <k>-</k> or <k>Enter</k>", "On the Score row: one more or one fewer"],
+    ], [80, W - 80])
+    s += screens([("cards_notes", "A note on Amber Drift"),
+                  ("cards_notes_edit", "Editing it")])
+    s += [P("<m>Notes</m> holds a note of your own on the card: reminders, settings that "
+            "worked, what to try next. A card with no note opens ready to type. Otherwise "
+            "<k>Enter</k> starts editing.")]
+    s += table([
+        ["Key", "Editing a note"],
+        ["Any key", "Types it, with <k>Shift</k> for capitals and the symbols on the keycaps"],
+        ["<k>Fn</k> <k>;  .  ,  /</k>", "Move the cursor up, down, left and right"],
+        ["<k>Enter</k>", "A new line"],
+        ["<k>Del</k>", "Rub out"],
+        ["<k>`</k>", "Finish, and say whether to save"],
+    ], [80, W - 80])
+    s += [P("While a note is being edited, <k>Tab</k> and the <k>Fn</k> shortcuts wait until "
+            "it's finished, so nothing typed is lost. Saving a note with nothing in it deletes "
+            "it. Notes are plain text files on the SD card, so a longer one is easier to write "
+            "on a computer (see <m>The SD card</m>). The board shows accented letters and curly "
+            "quotes as their nearest plain ones, and up to 4096 characters; a longer note shows "
+            "its start and can only be changed on a computer.")]
     s += h2("Panel controls")
     s += screens([("cards_panel", "What the knobs, switch and jacks do"),
                   ("cards_panel_down", "Space: the switch held Down")])
@@ -852,6 +887,8 @@ def workshop():
 /wscards/readme/            READMEs of cards that don't describe their panel
 /wscards/uf2/               the catalogue's firmware, named by hash
 /wscards/local/             your own .uf2 files
+/wscards/notes/<id>.txt     your note on each card
+/wscards/scores.txt         the stars you've given cards
 """)
     s += [P("With WiFi, Update the catalogue fills the card, and each firmware arrives the first "
             "time it's written. Without WiFi, fill the card from a computer with a card reader: "
@@ -862,6 +899,12 @@ def workshop():
     s += code("python3 tools/fetch_cards.py /Volumes/SDCARD")
     s += [P("<m>--no-firmware</m> takes the catalogue alone, and <m>--only \"simple midi\"</m> "
             "takes matching cards.")]
+    s += [P("Your notes and stars are plain text, for reading, copying off or writing on any "
+            "computer. A note is <m>notes/</m> and the card's id, as the catalogue gives it, with "
+            "<m>.txt</m>: <m>notes/05_chord_blimey.txt</m>. <m>scores.txt</m> has a line for each "
+            "card with stars: its id, a tab or a space, and a number from 1 to 5. A line "
+            "starting with <m>#</m> is a comment. Neither the SD card page nor the script "
+            "touches them.")]
     s += sd_tool("workshop", "With the SD card in this computer's card reader, in Chrome or Edge, "
                  "this copies the catalogue and the cards you tick to it, each checked against "
                  "its hash.")

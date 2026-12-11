@@ -58,7 +58,9 @@ Writes firmware to the program card in a Music Thing Modular
 laptop. It knows every card in the Workshop Computer's catalogue, fetches their firmware
 over WiFi, and writes it to the card in a Computer's slot. It also writes your own `.uf2`
 files from the SD card. Every write is checked first, read back afterwards, and the
-Computer is restarted into the new firmware.
+Computer is restarted into the new firmware. You can give each card stars and keep a note
+on it, to remember what you've tried; both are plain text on the SD card, so notes can be
+written on a computer too.
 
 | Cards | A card | Writing |
 |---|---|---|
