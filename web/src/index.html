@@ -44,7 +44,8 @@
     </header>
 
     <p id="unsupported" class="notice error" hidden>This browser can't talk to USB serial
-      ports. Use Chrome or Edge on a computer.</p>
+      ports. Use Chrome or Edge on a computer, or <a href="#downloads">download the
+      files</a> for another tool.</p>
 
     <section class="step">
       <div class="chapter-head"><span class="pill">1</span><h2>Choose what to flash</h2></div>
@@ -126,6 +127,22 @@
         <summary>Log</summary>
         <pre id="log"></pre>
       </details>
+    </section>
+
+    <section class="step" id="downloads">
+      <div class="chapter-head"><span class="pill">or</span><h2>Download the files</h2></div>
+      <p>For M5Burner, Launcher, esptool or another flasher: each firmware in one file, written
+        at 0x0. Settings and the SD card are left alone.</p>
+      <div class="table"><table id="downloads-table">
+        <thead><tr><th>Firmware</th><th>One file</th><th>Flashing it</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="hint">With esptool, in download mode:</p>
+      <pre id="downloads-esptool">esptool.py --chip esp32s3 write_flash 0x0 bay-mud.bin</pre>
+      <p class="hint">Each firmware's <a href="https://github.com/philmillman/cardputer-suite/releases">GitHub
+        releases</a> have the same file, and a zip of the separate images with the esptool
+        command that writes them, which keeps Bay Mud and Workshop Cardputer side by side the
+        way this page does.</p>
     </section>
   </main>
 

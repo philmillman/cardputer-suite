@@ -466,6 +466,8 @@ label.row { display: block; margin: 4px 0; }
    and the state only breaks between words. */
 #samples-table td:nth-child(-n+2) { overflow-wrap: anywhere; }
 #samples-table td:nth-child(3) { white-space: nowrap; }
+.sha { display: block; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--dim);
+  overflow-wrap: anywhere; }
 .m-state.good { color: var(--good); }
 .m-state.bad { color: var(--bad); }
 
