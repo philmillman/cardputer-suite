@@ -13,6 +13,7 @@
 #include "cards/fingerprints.h"
 #include "cards/panel.h"
 #include "cards/readme_text.h"
+#include "cards/scores.h"
 #include "cards/sha256.h"
 #include "cards_store.h"
 #include "esp_log.h"
@@ -192,6 +193,38 @@ bool Worker::readmeText(const cards::CardDetail& card, char* out, int size) {
   return true;
 }
 
+uint8_t Worker::cardScore(int index) const {
+  if (index < 0 || index >= cards::CatalogIndex::kMaxCards) return 0;
+  return catalog().state == cards::CatalogState::Ready ? scores_[index] : 0;
+}
+
+bool Worker::setCardScore(int index, const cards::CardDetail& card, uint8_t stars) {
+  if (index < 0 || index >= cards::CatalogIndex::kMaxCards || !card.id[0]) return false;
+  if (catalog().state != cards::CatalogState::Ready || !platform::sdMounted()) return false;
+  if (stars > cards::kMaxStars) stars = cards::kMaxStars;
+  if (scores_[index] == stars) return true;
+  char path[64];
+  char temp[68];
+  std::snprintf(path, sizeof(path), "%s/%s", platform::kSdMountPoint, cards::kScoresFile);
+  std::snprintf(temp, sizeof(temp), "%s.new", path);
+  std::FILE* out = std::fopen(temp, "wb");
+  if (!out) return false;
+  std::FILE* in = std::fopen(path, "rb");
+  bool ok = cards::rewriteScores(in, out, card.id, stars);
+  if (in) std::fclose(in);
+  ok = std::fclose(out) == 0 && ok;
+  if (!ok || !cards::replaceFile(temp, path)) {
+    std::remove(temp);
+    ESP_LOGW(kTag, "couldn't write %s", path);
+    return false;
+  }
+  scores_[index] = stars;
+  ++scoreChanges_;
+  return true;
+}
+
+uint32_t Worker::scoreChanges() const { return scoreChanges_; }
+
 uint32_t Worker::firmwareBytes(const char* sha256) const {
   char path[112];
   if (!cards::firmwarePath(platform::kSdMountPoint, sha256, path, sizeof(path))) return 0;
@@ -200,9 +233,18 @@ uint32_t Worker::firmwareBytes(const char* sha256) const {
 
 // Reads the firmware folder once and notes, for each card, which of its firmwares are in
 // it. Asking the SD card about each file by name would walk the folder a hundred and
-// fifty times over.
+// fifty times over. Each card's stars are looked up from scores.txt on the same pass.
 void Worker::findFirmwareOnSd() {
   std::memset(onSd_, 0, sizeof(onSd_));
+  std::memset(scores_, 0, sizeof(scores_));
+  cards::ScoreTable scores;
+  {
+    char path[64];
+    std::snprintf(path, sizeof(path), "%s/%s", platform::kSdMountPoint, cards::kScoresFile);
+    std::FILE* file = std::fopen(path, "rb");
+    if (!scores.load(file)) ESP_LOGW(kTag, "no memory for the scores");
+    if (file) std::fclose(file);
+  }
   std::unique_ptr<uint64_t[]> present(new (std::nothrow) uint64_t[kMaxFirmwareFiles]);
   if (!present) return;
   int count = 0;
@@ -223,7 +265,9 @@ void Worker::findFirmwareOnSd() {
   for (int i = 0; i < cards; ++i) {
     xSemaphoreTake(catalogLock_, portMAX_DELAY);
     uint8_t bits = 0;
+    uint8_t stars = 0;
     if (index_.read(i, detail_)) {
+      stars = scores.stars(detail_.id);
       for (int f = 0; f < detail_.firmwareCount; ++f) {
         uint64_t prefix = 0;
         if (hashPrefix(detail_.firmwares[f].sha256, prefix) &&
@@ -233,6 +277,7 @@ void Worker::findFirmwareOnSd() {
       }
     }
     onSd_[i] = bits;
+    scores_[i] = stars;
     xSemaphoreGive(catalogLock_);
     if (i % 16 == 0) {
       setCatalog(cards::CatalogState::Building, static_cast<uint32_t>(i),

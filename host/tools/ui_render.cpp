@@ -667,6 +667,17 @@ std::vector<CardsScenario> cardsScenarios() {
   add("cards_list_jump", "m", catalogue);
   add("cards_list_on_sd", "space", catalogue);
   add("cards_list_to_fetch", "space space", catalogue);
+  // A few cards given stars.
+  auto rated = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.cardList[0].stars = 4;   // Amber Drift
+    c.cardList[2].stars = 5;   // Basil Echo
+    c.cardList[5].stars = 2;   // Copper Loop
+    c.cardList[11].stars = 3;  // Ivory Grains
+  };
+  add("cards_list_stars", "", rated);
+  add("cards_list_rated", "space space space", rated);
+  add("cards_list_by_stars", "inc inc", rated);
   // Only cards with no firmware or all of it there: nothing left to fetch.
   add("cards_list_filter_empty", "space space", [](FakeCards& c, FakeSystem&) {
     c.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "", {{"Alpha Delay", 262144, true, false}});
@@ -683,6 +694,7 @@ std::vector<CardsScenario> cardsScenarios() {
     c.catalogStatus.state = cards::CatalogState::Broken;
   });
   add("cards_card", "enter", catalogue);
+  add("cards_card_score", "enter down", rated);
   add("cards_card_two_firmwares", "b enter", catalogue);
   add("cards_card_16mb", "f enter", catalogue);
   add("cards_card_no_firmware", "g enter", catalogue);
@@ -692,9 +704,9 @@ std::vector<CardsScenario> cardsScenarios() {
     fillCatalogue(c);
     c.detailFails = true;
   });
-  add("cards_about", "w w enter down down down down enter", catalogue);
-  add("cards_about_scrolled", "w w enter down down down down enter down down down down down "
-                              "down down down",
+  add("cards_about", "w w enter down down down down down enter", catalogue);
+  add("cards_about_scrolled", "w w enter down down down down down enter down down down down "
+                              "down down down down",
       catalogue);
   add("cards_write_insert_16mb", "f enter enter", bootCatalogue);
   // A panel on Amber Drift, with a view for each switch position, and a README for Glass
@@ -725,14 +737,14 @@ std::vector<CardsScenario> cardsScenarios() {
                 "| Control | What it does |\n|---|---|\n| Main | Pitch |\n| X | Decay |\n"
                 "| Pulse In 1 | Strikes a bell |\n\n## Building\n\n```\nmake\n```\n");
   };
-  add("cards_card_panel_row", "enter down", panels);
-  add("cards_panel", "enter down enter", panels);
-  add("cards_panel_scrolled", "enter down enter down down down down down down down down down "
-                              "down down down",
+  add("cards_card_panel_row", "enter down down", panels);
+  add("cards_panel", "enter down down enter", panels);
+  add("cards_panel_scrolled", "enter down down enter down down down down down down down down "
+                              "down down down down",
       panels);
-  add("cards_panel_down", "enter down enter space", panels);
-  add("cards_readme", "g enter enter", panels);
-  add("cards_readme_missing", "g enter enter", [](FakeCards& c, FakeSystem&) {
+  add("cards_panel_down", "enter down down enter space", panels);
+  add("cards_readme", "g enter down enter", panels);
+  add("cards_readme_missing", "g enter down enter", [](FakeCards& c, FakeSystem&) {
     fillCatalogue(c);
     c.setReadme(9, "", false);
   });

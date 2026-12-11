@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 
@@ -178,7 +179,9 @@ class PanelScreen : public ui::Screen {
 };
 
 // One card from the catalogue: who made it, what it does, and its firmwares. Enter on a
-// firmware that's on the SD card opens the WriteScreen for it.
+// firmware that's on the SD card opens the WriteScreen for it. Below them, the stars the
+// user has given the card: 1 to 5 give it that many from anywhere on the page, 0 takes
+// them away, and = - or Enter on the Score row step them.
 class CardScreen : public ui::Screen {
  public:
   CardScreen(Model& model, WriteScreen& write) : model_(model), write_(write) {}
@@ -211,9 +214,15 @@ class CardScreen : public ui::Screen {
   uint32_t bytesOnSd(int row) const {
     return row >= 0 && row < kMaxFirmwares ? bytes_[row] : 0;
   }
+  // Where the Score row is.
+  int scoreRow() const { return std::max(1, detail_.firmwareCount); }
 
  private:
+  // The firmwares (or the note that there are none), Score, Panel or README, and About.
+  static constexpr int kMaxRows = kMaxFirmwares + 3;
+
   void readSizes();
+  void setScore(int stars, ui::App& app);
 
   Model& model_;
   WriteScreen& write_;
@@ -241,13 +250,14 @@ class CardScreen : public ui::Screen {
 };
 
 // The catalogue: every card the Workshop Computer site lists. The first page. Space cycles
-// the list between all of them, the ones with firmware on the SD card, and the ones with
-// firmware still to fetch. = and - switch the order between A to Z by title and the most
-// recently updated first.
+// the list between all of them, the ones with firmware on the SD card, the ones with
+// firmware still to fetch, and the ones the user has given stars. = steps the order from
+// A to Z by title, to the most recently updated first, to the most stars first; - steps
+// back.
 class CardsScreen : public ui::Screen {
  public:
-  enum class View : uint8_t { All, OnSd, ToFetch };
-  enum class Sort : uint8_t { Title, Updated };
+  enum class View : uint8_t { All, OnSd, ToFetch, Rated };
+  enum class Sort : uint8_t { Title, Updated, Stars };
 
   CardsScreen(Model& model, CardScreen& card) : model_(model), card_(card) {}
 
@@ -256,8 +266,8 @@ class CardsScreen : public ui::Screen {
   void setNet(NetModel* net) { net_ = net; }
 
   // Says which cards are showing and how many, so two views that look alike can be told
-  // apart: "All cards 148", "On SD card 3", "Not on SD 137". The header has room for about
-  // 15 characters beside the page dots.
+  // apart: "All cards 148", "On SD card 3", "Not on SD 137", "Rated 12". The header has
+  // room for about 15 characters beside the page dots.
   const char* title() const override;
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
   void tick(uint32_t nowMs, ui::App& app) override;
@@ -282,6 +292,8 @@ class CardsScreen : public ui::Screen {
   void sync(int count);
   void setView(View view);
   void setSort(Sort sort);
+  // The view or the order depends on the stars.
+  bool byStars() const;
   // Puts every card in order_, sorted as sort_ says.
   void order(int count);
 
@@ -302,6 +314,7 @@ class CardsScreen : public ui::Screen {
   int listCount_ = 0;
   int builtCount_ = -1;       // the catalogue size the list was built for, -1 for no list
   uint32_t builtChanges_ = 0;  // net_'s firmwareChanges() then
+  uint32_t builtScores_ = 0;   // the model's scoreChanges() then
   uint32_t lastTickMs_ = 0;
   uint32_t builtMs_ = 0;
   mutable char title_[20] = "";

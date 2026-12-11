@@ -10,6 +10,7 @@
 #include "cards/panel.h"
 #include "cards/readme_text.h"
 #include "cards/net_model.h"
+#include "cards/scores.h"
 #include "ui/keys.h"
 
 // Stands in for the Workshop Cardputer's board in the desktop renderer and the UI tests.
@@ -73,6 +74,23 @@ class FakeCards : public cards::Model {
     cards::readmeToText(it->second.c_str(), out, size);
     return true;
   }
+
+  uint8_t cardScore(int index) const override {
+    if (index < 0 || index >= static_cast<int>(cardList.size())) return 0;
+    return cardList[static_cast<size_t>(index)].stars;
+  }
+  bool setCardScore(int index, const cards::CardDetail& card, uint8_t stars) override {
+    if (!sd || scoreFails || catalogStatus.state != cards::CatalogState::Ready || index < 0 ||
+        index >= static_cast<int>(cardList.size()) ||
+        std::strcmp(cardList[static_cast<size_t>(index)].detail.id, card.id) != 0) {
+      return false;
+    }
+    if (stars > cards::kMaxStars) stars = cards::kMaxStars;
+    cardList[static_cast<size_t>(index)].stars = stars;
+    ++scoreCount;
+    return true;
+  }
+  uint32_t scoreChanges() const override { return scoreCount; }
 
   bool startWrite(const cards::WriteSource& source) override {
     if (jobStatus.running || source.index < 0) return false;
@@ -214,6 +232,7 @@ class FakeCards : public cards::Model {
     cards::CardEntry entry;
     uint8_t onSd = 0;                          // bit i: firmware i is on the SD card
     uint32_t bytes[cards::kMaxFirmwares] = {};  // each firmware's size when it is
+    uint8_t stars = 0;
   };
 
   cards::LinkStatus linkStatus;
@@ -225,6 +244,8 @@ class FakeCards : public cards::Model {
   std::map<std::string, std::string> readmes;  // by card id: its README.md
   bool panelFails = false;
   int panelReads = 0;
+  bool scoreFails = false;    // setCardScore says the SD card can't be written
+  uint32_t scoreCount = 0;    // what scoreChanges() says
   unsigned long long shaCounter = 0;
   bool sd = true;
   std::vector<cards::LocalFile> files;
