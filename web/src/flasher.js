@@ -96,11 +96,11 @@ function showDownloads(single) {
     const link = element("a", saveAs);
     link.href = file.path;
     link.download = saveAs;
-    const release = element("a", "release");
+    const release = element("a", "GitHub release");
     release.href = `${RELEASES}${slug}-v${file.version}`;
     const row = rows.insertRow();
     row.insertCell().append(element("strong", name), ` ${file.version}`);
-    row.insertCell().append(link, ` ${kb(file.size)}`, element("span", `SHA-256 ${file.sha256}`, "sha"));
+    row.insertCell().append(link, ` ${kb(file.size).replace(" ", "\u00a0")}`, element("span", `SHA-256 ${file.sha256}`, "sha"));
     row.insertCell().append(`${file.note} `, release);
   }
   const first = Object.keys(RELEASE_NAMES).find((slug) => single[slug]);
