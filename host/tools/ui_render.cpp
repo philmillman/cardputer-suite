@@ -695,6 +695,19 @@ std::vector<CardsScenario> cardsScenarios() {
   });
   add("cards_card", "enter", catalogue);
   add("cards_card_score", "enter down", rated);
+  // A note on Amber Drift, as if written on a computer.
+  auto noted = [](FakeCards& c, FakeSystem&) {
+    fillCatalogue(c);
+    c.cardList[0].stars = 4;
+    c.notes[c.cardList[0].detail.id] =
+        "Lovely with a slow LFO into CV 1.\n\nSet Drift to noon first, or it wanders off "
+        "before the loop is long enough to hear.\n\nTry: Hold up, then record a chord.";
+  };
+  add("cards_card_notes_row", "enter down down", noted);
+  add("cards_notes", "enter down down enter", noted);
+  add("cards_notes_edit", "enter down down enter enter fn+; fn+; fn+; fn+;", noted);
+  add("cards_notes_new", "c c enter down down enter", noted);
+  add("cards_notes_save", "enter down down enter enter ! back", noted);
   add("cards_card_two_firmwares", "b enter", catalogue);
   add("cards_card_16mb", "f enter", catalogue);
   add("cards_card_no_firmware", "g enter", catalogue);
@@ -704,9 +717,9 @@ std::vector<CardsScenario> cardsScenarios() {
     fillCatalogue(c);
     c.detailFails = true;
   });
-  add("cards_about", "w w enter down down down down down enter", catalogue);
-  add("cards_about_scrolled", "w w enter down down down down down enter down down down down "
-                              "down down down down",
+  add("cards_about", "w w enter down down down down down down enter", catalogue);
+  add("cards_about_scrolled", "w w enter down down down down down down enter down down down "
+                              "down down down down down",
       catalogue);
   add("cards_write_insert_16mb", "f enter enter", bootCatalogue);
   // A panel on Amber Drift, with a view for each switch position, and a README for Glass
@@ -737,14 +750,14 @@ std::vector<CardsScenario> cardsScenarios() {
                 "| Control | What it does |\n|---|---|\n| Main | Pitch |\n| X | Decay |\n"
                 "| Pulse In 1 | Strikes a bell |\n\n## Building\n\n```\nmake\n```\n");
   };
-  add("cards_card_panel_row", "enter down down", panels);
-  add("cards_panel", "enter down down enter", panels);
-  add("cards_panel_scrolled", "enter down down enter down down down down down down down down "
-                              "down down down down",
+  add("cards_card_panel_row", "enter down down down", panels);
+  add("cards_panel", "enter down down down enter", panels);
+  add("cards_panel_scrolled", "enter down down down enter down down down down down down down "
+                              "down down down down down",
       panels);
-  add("cards_panel_down", "enter down down enter space", panels);
-  add("cards_readme", "g enter down enter", panels);
-  add("cards_readme_missing", "g enter down enter", [](FakeCards& c, FakeSystem&) {
+  add("cards_panel_down", "enter down down down enter space", panels);
+  add("cards_readme", "g enter down down enter", panels);
+  add("cards_readme_missing", "g enter down down enter", [](FakeCards& c, FakeSystem&) {
     fillCatalogue(c);
     c.setReadme(9, "", false);
   });

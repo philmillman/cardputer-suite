@@ -32,8 +32,17 @@ class Screen {
   virtual bool playView() const { return false; }
   // Drawn on top of the screen below it, like a dialog. It gets every key but Panic.
   virtual bool overlay() const { return false; }
+  // Gets every key but Panic, as an overlay does, while drawn as a screen of its own: for
+  // typing that a page change mustn't throw away.
+  virtual bool holdsKeys() const { return false; }
   // Called when a confirm dialog this screen opened gets a yes.
   virtual void onConfirm(int id, App& app) {
+    (void)id;
+    (void)app;
+  }
+  // Called when a confirm dialog this screen opened gets a no: No picked with Enter, or n.
+  // Back, which leaves the question unanswered, calls neither.
+  virtual void onDecline(int id, App& app) {
     (void)id;
     (void)app;
   }

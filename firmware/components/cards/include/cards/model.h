@@ -133,6 +133,16 @@ class Model {
   // again.
   virtual uint32_t scoreChanges() const = 0;
 
+  // The user's note on a card (notes/<id>.txt), folded to what the screen can draw
+  // (foldPlainText), into `out`. Returns its length, 0 when it has none, or -1 when it can't
+  // be read. `cut` says there was more than fits in `out`.
+  virtual int noteText(const CardDetail& card, char* out, int size, bool& cut) = 0;
+  // Writes a card's note in place of what was there; an empty one deletes it. False when
+  // the SD card can't be written.
+  virtual bool saveNote(const CardDetail& card, const char* text) = 0;
+  // The size of a card's note on the SD card, 0 when it has none.
+  virtual uint32_t noteBytes(const CardDetail& card) const = 0;
+
   // False when a job is already running or the source doesn't exist. A catalogue card's
   // firmware has to be on the SD card.
   virtual bool startWrite(const WriteSource& source) = 0;

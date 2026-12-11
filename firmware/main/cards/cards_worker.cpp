@@ -225,6 +225,51 @@ bool Worker::setCardScore(int index, const cards::CardDetail& card, uint8_t star
 
 uint32_t Worker::scoreChanges() const { return scoreChanges_; }
 
+int Worker::noteText(const cards::CardDetail& card, char* out, int size, bool& cut) {
+  cut = false;
+  if (size > 0) out[0] = '\0';
+  char path[112];
+  if (!cards::notePath(platform::kSdMountPoint, card.id, path, sizeof(path))) return -1;
+  std::FILE* file = std::fopen(path, "rb");
+  if (!file) return fileExists(path) ? -1 : 0;
+  // Accented letters take two bytes and become one, so read twice what can be shown.
+  constexpr size_t kMost = 2 * cards::kMaxNoteBytes;
+  std::unique_ptr<char[]> raw(new (std::nothrow) char[kMost + 1]);
+  size_t got = 0;
+  if (raw) got = std::fread(raw.get(), 1, kMost + 1, file);
+  const bool good = raw && !std::ferror(file);
+  std::fclose(file);
+  if (!good) return -1;
+  const bool more = got > kMost;
+  if (more) got = kMost;
+  const int length = cards::foldPlainText(raw.get(), static_cast<int>(got), out, size, cut);
+  cut = cut || more;
+  return length;
+}
+
+bool Worker::saveNote(const cards::CardDetail& card, const char* text) {
+  if (!platform::sdMounted()) return false;
+  char path[112];
+  if (!cards::notePath(platform::kSdMountPoint, card.id, path, sizeof(path))) return false;
+  if (!text || !text[0]) {
+    std::remove(path);
+    return !fileExists(path);
+  }
+  char folder[64];
+  std::snprintf(folder, sizeof(folder), "%s/%s", platform::kSdMountPoint, cards::kNotesFolder);
+  mkdir(folder, 0775);
+  const bool ok =
+      cards::writeFileReplacing(path, text, static_cast<uint32_t>(std::strlen(text)));
+  if (!ok) ESP_LOGW(kTag, "couldn't write %s", path);
+  return ok;
+}
+
+uint32_t Worker::noteBytes(const cards::CardDetail& card) const {
+  char path[112];
+  if (!cards::notePath(platform::kSdMountPoint, card.id, path, sizeof(path))) return 0;
+  return fileBytes(path);
+}
+
 uint32_t Worker::firmwareBytes(const char* sha256) const {
   char path[112];
   if (!cards::firmwarePath(platform::kSdMountPoint, sha256, path, sizeof(path))) return 0;

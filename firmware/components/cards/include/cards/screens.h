@@ -8,6 +8,7 @@
 #include "cards/model.h"
 #include "cards/net_model.h"
 #include "ui/screen.h"
+#include "ui/text_edit.h"
 #include "ui/version.h"
 #include "ui/widgets.h"
 
@@ -178,10 +179,71 @@ class PanelScreen : public ui::Screen {
   bool missing_ = false;
 };
 
+// The user's own note on a card: plain text, kept on the SD card as notes/<id>.txt so it
+// can be written and read on a computer too. Pushed from CardScreen. The note is read when
+// it's shown and let go when it's hidden, unless it's being edited.
+//
+// Reading   ; .  a line     , /  a screenful     Enter  edit
+// Editing   every plain key types, with Shift for capitals and the symbols on the keycaps;
+//           Fn with ; . , / moves the cursor; Enter breaks the line; Del rubs out; `
+//           finishes, asking whether to save a change. Tab and the Fn shortcuts do nothing
+//           until it's finished, so nothing typed is lost.
+//
+// A note with nothing in it opens ready to type. One longer than kMaxNoteBytes shows its
+// start, and can't be edited here.
+class NotesScreen : public ui::Screen {
+ public:
+  explicit NotesScreen(Model& model) : model_(model) {}
+
+  // Call before pushing. Borrows `card`, which must stay as it is while this is shown.
+  void begin(const CardDetail& card);
+
+  const char* title() const override { return "Note"; }
+  bool playView() const override { return editing_; }
+  bool holdsKeys() const override { return editing_; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+  void onHide(ui::App& app) override;
+  void onConfirm(int id, ui::App& app) override;
+  void onDecline(int id, ui::App& app) override;
+
+  bool editing() const { return editing_; }
+  // The note is in memory.
+  bool loaded() const { return edit_.active(); }
+  // It couldn't be read.
+  bool failed() const { return failed_; }
+  // It's longer than can be shown whole.
+  bool cut() const { return cut_; }
+  const ui::TextEdit& text() const { return edit_; }
+  int scroll() const { return scroll_; }
+  int visibleLines() const { return visible_; }
+  // Goes up each time the note is written to the SD card.
+  uint32_t saves() const { return saves_; }
+
+ private:
+  bool load();
+  void startEditing();
+  void finish(ui::App& app);
+  void save(ui::App& app);
+  // Scrolls so the cursor's row shows.
+  void follow();
+
+  Model& model_;
+  const CardDetail* card_ = nullptr;
+  ui::TextEdit edit_;
+  bool tried_ = false;  // load() has been tried since begin() or the last release
+  bool failed_ = false;
+  bool cut_ = false;
+  bool editing_ = false;
+  int scroll_ = 0;
+  int visible_ = 10;
+  uint32_t saves_ = 0;
+};
+
 // One card from the catalogue: who made it, what it does, and its firmwares. Enter on a
 // firmware that's on the SD card opens the WriteScreen for it. Below them, the stars the
 // user has given the card: 1 to 5 give it that many from anywhere on the page, 0 takes
-// them away, and = - or Enter on the Score row step them.
+// them away, and = - or Enter on the Score row step them. Then the user's note on it.
 class CardScreen : public ui::Screen {
  public:
   CardScreen(Model& model, WriteScreen& write) : model_(model), write_(write) {}
@@ -208,20 +270,27 @@ class CardScreen : public ui::Screen {
   int selectedRow() const { return selected_; }
   const AboutScreen& about() const { return about_; }
   const PanelScreen& panel() const { return panel_; }
+  const NotesScreen& notes() const { return notes_; }
+  // The size of the card's note on the SD card as last read, 0 for none.
+  uint32_t noteBytes() const { return noteBytes_; }
   // List rows the last draw had room for; 0 before the first draw.
   int visibleRows() const { return visibleRows_; }
   // A firmware's size on the SD card as last read, 0 if it isn't there.
   uint32_t bytesOnSd(int row) const {
     return row >= 0 && row < kMaxFirmwares ? bytes_[row] : 0;
   }
-  // Where the Score row is.
+  // Where the Score row is, and the Notes row under it.
   int scoreRow() const { return std::max(1, detail_.firmwareCount); }
+  int notesRow() const { return scoreRow() + 1; }
 
  private:
-  // The firmwares (or the note that there are none), Score, Panel or README, and About.
-  static constexpr int kMaxRows = kMaxFirmwares + 3;
+  // The firmwares (or the line saying there are none), Score, Notes, Panel or README, and
+  // About.
+  static constexpr int kMaxRows = kMaxFirmwares + 4;
 
   void readSizes();
+  // Looks at the note's size again when it's been saved.
+  void readNote();
   void setScore(int stars, ui::App& app);
 
   Model& model_;
@@ -232,6 +301,9 @@ class CardScreen : public ui::Screen {
   int fetchRow_ = 0;      // the firmware the dialog asked about
   AboutScreen about_;
   PanelScreen panel_{model_};
+  NotesScreen notes_{model_};
+  uint32_t noteBytes_ = 0;   // the note's size on the SD card, 0 for none
+  uint32_t noteSaves_ = 0;   // notes_.saves() when it was read
   int index_ = -1;
   bool loaded_ = false;
   CardDetail detail_;                    // about 2.8KB, so this screen is never on a stack

@@ -57,4 +57,8 @@ struct KeyAction {
 // On a play view the plain keys are all notes, so the arrows need Fn there.
 KeyAction mapKey(const RawKey& key, bool playView);
 
+// What Shift gives on a US keyboard, which is what the Cardputer's keycaps show: capitals,
+// and the symbols over the digits and punctuation. Anything else comes back as it is.
+char shiftedChar(char c);
+
 }  // namespace ui

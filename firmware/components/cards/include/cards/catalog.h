@@ -71,6 +71,11 @@ constexpr const char* kPanelsFile = "wscards/panels.txt";
 constexpr const char* kReadmeFolder = "wscards/readme";
 // Bigger than any README is likely to be, and as much as the page will read.
 constexpr uint32_t kMaxReadmeBytes = 65536;
+// The user's own notes on a card: notes/<id>.txt, plain text, written on the board or on a
+// computer. Nothing else writes in this folder.
+constexpr const char* kNotesFolder = "wscards/notes";
+// As much of a note as the board shows and edits.
+constexpr int kMaxNoteBytes = 4096;
 // A firmware is kept under the hash the catalogue gives for it, so two files can never be
 // mistaken for each other and a changed one never overwrites the old: <hash>.uf2 here.
 constexpr const char* kFirmwareFolder = "wscards/uf2";
@@ -124,6 +129,17 @@ bool readmeRawUrl(const char* pageUrl, char* out, int size);
 // "<root>/wscards/readme/<id>.md", where a card's README is kept. The id's characters other
 // than letters, digits, '-' and '_' become '_'. False when the id is empty or it doesn't fit.
 bool readmePath(const char* root, const char* cardId, char* out, int size);
+
+// "<root>/wscards/notes/<id>.txt", where the user's note on a card is kept. The id's
+// characters change as for readmePath(). False when the id is empty or it doesn't fit.
+bool notePath(const char* root, const char* cardId, char* out, int size);
+
+// Folds `length` bytes of UTF-8 text a person wrote to the printable ASCII the screen can
+// draw, keeping its spaces and line breaks as they are: accented letters and curly quotes
+// become their nearest ASCII, \r goes, a tab becomes a space, other control characters go,
+// and anything else becomes '?'. A byte order mark at the start goes too. Returns the
+// length written to `out`, which is always terminated; `cut` says the text didn't all fit.
+int foldPlainText(const char* utf8, int length, char* out, int size, bool& cut);
 
 // Folds UTF-8 to the printable ASCII the screen can draw, into `out` (terminated, at most
 // `size` - 1 characters). Tabs, line breaks and other control characters become spaces,

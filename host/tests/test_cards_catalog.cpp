@@ -1314,6 +1314,43 @@ TEST(cards_catalog_readme_path) {
   CHECK(!readmePath("/sd", "abc", out, 10));
 }
 
+TEST(cards_catalog_note_path) {
+  char out[96];
+  CHECK(notePath("/sd", "83_Origami", out, sizeof(out)));
+  CHECK(std::strcmp(out, "/sd/wscards/notes/83_Origami.txt") == 0);
+  CHECK(notePath("/sd", "a b/c.d-e", out, sizeof(out)));
+  CHECK(std::strcmp(out, "/sd/wscards/notes/a_b_c_d-e.txt") == 0);
+  CHECK(!notePath("/sd", "", out, sizeof(out)));
+  CHECK(!notePath("/sd", "abc", out, 10));
+}
+
+TEST(cards_catalog_fold_plain_text_keeps_spaces_and_lines) {
+  char out[64];
+  bool cut = true;
+  auto fold = [&](const std::string& in, int size = 64) {
+    foldPlainText(in.data(), static_cast<int>(in.size()), out, size, cut);
+    return std::string(out);
+  };
+  CHECK(fold("  two  spaces\n\n\nthree breaks ") == "  two  spaces\n\n\nthree breaks ");
+  CHECK(!cut);
+  // Windows line ends, tabs and other control characters.
+  CHECK(fold("a\r\nb\tc\x01" "d") == "a\nb cd");
+  // Accents and curly quotes to their nearest ASCII; a byte order mark goes.
+  CHECK(fold("\xEF\xBB\xBF\xE2\x80\x9C" "Caf\xC3\xA9\xE2\x80\x9D") == "\"Cafe\"");
+  // Backslashes stay as they are, unlike in the catalogue.
+  CHECK(fold("a\\b") == "a\\b");
+  // Something that isn't UTF-8.
+  CHECK(fold("x\xFFy") == "x?y");
+  // More than fits.
+  CHECK(fold("abcdefgh", 5) == "abcd");
+  CHECK(cut);
+  // A NUL in the middle doesn't end it early: it's a control character.
+  const std::string withNul("a\0b", 3);
+  CHECK(fold(withNul) == "ab");
+  CHECK_EQ(foldPlainText(nullptr, 3, out, sizeof(out), cut), 0);
+  CHECK(std::strcmp(out, "") == 0);
+}
+
 TEST(cards_catalog_panel_item_names) {
   CHECK(std::strcmp(panelItemName('c', "main"), "Main") == 0);
   CHECK(std::strcmp(panelItemName('c', "z"), "Switch") == 0);

@@ -15,6 +15,15 @@ Action arrowFor(char key) {
 
 }  // namespace
 
+char shiftedChar(char c) {
+  if (c >= 'a' && c <= 'z') return static_cast<char>(c - 'a' + 'A');
+  static constexpr char kPairs[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
+  for (int i = 0; kPairs[i] && kPairs[i + 1]; i += 2) {
+    if (kPairs[i] == c) return kPairs[i + 1];
+  }
+  return c;
+}
+
 KeyAction mapKey(const RawKey& key, bool playView) {
   KeyAction out;
   out.pressed = key.pressed;

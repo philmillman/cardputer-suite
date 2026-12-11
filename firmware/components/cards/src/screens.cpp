@@ -36,6 +36,7 @@ constexpr int kConfirmFetch = 1;
 constexpr int kConfirmRestart = 1;
 constexpr int kConfirmFlasher = 1;
 constexpr int kConfirmSwitch = 2;
+constexpr int kConfirmSaveNote = 1;
 
 // The text in lines of at most `area.w` pixels, broken at spaces.
 int wrap(Canvas& canvas, const Rect& area, const char* text, uint8_t color, bool center) {
@@ -833,16 +834,233 @@ void PanelScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   }
 }
 
+// ---- Notes ----
+
+void NotesScreen::begin(const CardDetail& card) {
+  card_ = &card;
+  edit_.release();
+  tried_ = false;
+  failed_ = false;
+  cut_ = false;
+  editing_ = false;
+  scroll_ = 0;
+}
+
+bool NotesScreen::load() {
+  if (edit_.active()) return true;
+  if (tried_ || !card_) return false;
+  tried_ = true;
+  std::unique_ptr<char[]> text(new (std::nothrow) char[kMaxNoteBytes + 1]);
+  int length = -1;
+  if (text && model_.sdCard()) length = model_.noteText(*card_, text.get(), kMaxNoteBytes + 1, cut_);
+  if (length < 0 || !edit_.begin(text.get(), kMaxNoteBytes, kAboutChars)) {
+    failed_ = true;
+    return false;
+  }
+  // Nothing written yet: ready to type.
+  if (length == 0) startEditing();
+  return true;
+}
+
+void NotesScreen::startEditing() {
+  if (!edit_.active() || cut_) return;
+  editing_ = true;
+  follow();
+}
+
+void NotesScreen::follow() {
+  int row, column;
+  edit_.cursorAt(row, column);
+  if (row < scroll_) scroll_ = row;
+  if (row >= scroll_ + visible_) scroll_ = row - visible_ + 1;
+  scroll_ = clampInt(scroll_, 0, std::max(0, edit_.rowCount() - visible_));
+}
+
+void NotesScreen::onHide(ui::App& app) {
+  (void)app;
+  // A dialog over the editor hides it too, and mustn't lose what's been typed.
+  if (editing_) return;
+  edit_.release();
+  tried_ = false;
+}
+
+void NotesScreen::finish(ui::App& app) {
+  if (edit_.changed()) {
+    app.confirm("Save the note?", this, kConfirmSaveNote);
+    return;
+  }
+  editing_ = false;
+  // Nothing was written and nothing was there: back to the card.
+  if (edit_.length() == 0) app.pop();
+}
+
+void NotesScreen::save(ui::App& app) {
+  if (!model_.saveNote(*card_, edit_.text())) {
+    app.toast("Can't write the SD card");
+    return;
+  }
+  ++saves_;
+  const bool empty = edit_.length() == 0;
+  app.toast(empty ? "Note deleted" : "Note saved");
+  // Start again from what's on the SD card now, as it reads back.
+  editing_ = false;
+  edit_.release();
+  tried_ = false;
+  if (empty) app.pop();
+}
+
+void NotesScreen::onConfirm(int id, ui::App& app) {
+  if (id == kConfirmSaveNote && editing_) save(app);
+}
+
+void NotesScreen::onDecline(int id, ui::App& app) {
+  if (id != kConfirmSaveNote || !editing_) return;
+  // Thrown away: what's on the SD card is shown again.
+  editing_ = false;
+  edit_.release();
+  tried_ = false;
+  scroll_ = 0;
+  if (load() && edit_.length() == 0) {
+    editing_ = false;
+    app.pop();
+  }
+}
+
+bool NotesScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  load();
+  if (!editing_) {
+    const int last = std::max(0, (edit_.active() ? edit_.rowCount() : 0) - visible_);
+    switch (key.action) {
+      case ui::Action::Up: scroll_ -= 1; break;
+      case ui::Action::Down: scroll_ += 1; break;
+      case ui::Action::Left: scroll_ -= visible_; break;
+      case ui::Action::Right: scroll_ += visible_; break;
+      case ui::Action::Enter:
+        if (cut_) {
+          app.toast("Too long to edit here");
+        } else if (edit_.active()) {
+          startEditing();
+        }
+        return true;
+      default: return false;
+    }
+    scroll_ = clampInt(scroll_, 0, last);
+    return true;
+  }
+
+  // Editing: every key is this screen's.
+  char c = 0;
+  switch (key.action) {
+    case ui::Action::Back:
+      if (key.ch == ui::kKeyDelete) {
+        edit_.backspace();
+      } else {
+        finish(app);
+      }
+      break;
+    case ui::Action::Enter: c = '\n'; break;
+    case ui::Action::Up: edit_.up(); break;
+    case ui::Action::Down: edit_.down(); break;
+    case ui::Action::Left: edit_.left(); break;
+    case ui::Action::Right: edit_.right(); break;
+    case ui::Action::Inc: c = '='; break;
+    case ui::Action::Dec: c = '-'; break;
+    case ui::Action::Char:
+      // Releases come through as well, for play views; only presses type.
+      if (key.pressed) c = key.ch;
+      break;
+    default: break;
+  }
+  if (c && c != '\n' && key.shift) c = ui::shiftedChar(c);
+  if (c && !edit_.insert(c) && edit_.length() >= edit_.capacity()) app.toast("The note is full");
+  if (editing_) follow();
+  return true;
+}
+
+void NotesScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  load();
+  const int width = body.w - 2 * ui::kMargin;
+  // The card's name, and on the right what Enter or ` does, or how full the note is.
+  char right[20];
+  uint8_t rightColor = ui::kTextDim;
+  if (editing_ && edit_.length() > edit_.capacity() - 200) {
+    std::snprintf(right, sizeof(right), "%d/%d", edit_.length(), edit_.capacity());
+    rightColor = edit_.length() >= edit_.capacity() ? ui::kBad : ui::kWarn;
+  } else if (editing_) {
+    copyText(right, sizeof(right), "`: done");
+  } else if (cut_) {
+    copyText(right, sizeof(right), "only its start");
+    rightColor = ui::kWarn;
+  } else if (edit_.active()) {
+    copyText(right, sizeof(right), "Enter: edit");
+  } else {
+    right[0] = '\0';
+  }
+  const int rightW = right[0] ? Canvas::textWidth(right, Font::Small) + 8 : 0;
+  canvas.text(ui::kMargin, body.y + 3, card_ ? card_->title : "", ui::kAccent, Font::Small,
+              width - rightW);
+  if (right[0]) {
+    canvas.text({ui::kMargin, body.y + 3, width, 8}, right, rightColor, Font::Small,
+                Align::Right);
+  }
+
+  const int top = body.y + kAboutTop + 3;
+  const int bottom = body.bottom() - 2;
+  visible_ = std::max(1, (bottom - top) / kLineStep);
+  const int mid = body.y + body.h / 2;
+  if (!edit_.active()) {
+    centered(canvas, body, mid - 14, "Can't read the note", ui::kText);
+    canvas.text({body.x, mid + 6, body.w, 10}, "Check the SD card", ui::kTextDim, Font::Small,
+                Align::Center);
+    return;
+  }
+  if (editing_) {
+    follow();
+  } else {
+    scroll_ = clampInt(scroll_, 0, std::max(0, edit_.rowCount() - visible_));
+  }
+  if (edit_.length() == 0) {
+    canvas.text(ui::kMargin, top, "Type a note for yourself", ui::kTextDim, Font::Small);
+  }
+
+  ui::TextEdit::Row row;
+  int index = scroll_;
+  const char* text = edit_.text();
+  for (bool more = edit_.rowAt(index, row); more && index < scroll_ + visible_; ++index) {
+    if (row.length > 0) {
+      char buffer[kAboutChars + 1];
+      std::snprintf(buffer, sizeof(buffer), "%.*s", row.length, text + row.start);
+      canvas.text(ui::kMargin, top + (index - scroll_) * kLineStep, buffer, ui::kText,
+                  Font::Small);
+    }
+    if (row.last) break;
+    more = edit_.rowAt(index + 1, row);
+  }
+
+  if (editing_ && (app.now() / 400) % 2 == 0) {
+    int cursorRow, column;
+    edit_.cursorAt(cursorRow, column);
+    const int x = ui::kMargin + column * Canvas::charWidth(Font::Small) - 1;
+    const int y = top + (cursorRow - scroll_) * kLineStep - 1;
+    canvas.fillRect(x, y, 1, 9, ui::kAccent);
+  }
+  const int rows = edit_.rowCount();
+  if (rows > visible_) {
+    scrollMark(canvas, {body.x, top, body.w - 3, visible_ * kLineStep}, visible_, kLineStep,
+               rows, scroll_);
+  }
+}
+
 // ---- Card ----
 
-int CardScreen::panelRow() const { return hasPanel() ? scoreRow() + 1 : -1; }
+int CardScreen::panelRow() const { return hasPanel() ? notesRow() + 1 : -1; }
 
 int CardScreen::aboutRow() const {
-  return hasAbout() ? scoreRow() + 1 + (hasPanel() ? 1 : 0) : -1;
+  return hasAbout() ? notesRow() + 1 + (hasPanel() ? 1 : 0) : -1;
 }
 
 int CardScreen::rowCount() const {
-  return scoreRow() + 1 + (hasPanel() ? 1 : 0) + (hasAbout() ? 1 : 0);
+  return notesRow() + 1 + (hasPanel() ? 1 : 0) + (hasAbout() ? 1 : 0);
 }
 
 void CardScreen::build(ui::ListRow* rows) const {
@@ -876,6 +1094,18 @@ void CardScreen::build(ui::ListRow* rows) const {
   copyText(rows[r].value, sizeof(rows[r].value), model_.sdCard() ? "        " : "no SD card");
   rows[r].valueColor = ui::kTextDim;
   ++r;
+  rows[r].label = "Notes";
+  rows[r].opens = true;
+  if (!model_.sdCard()) {
+    copyText(rows[r].value, sizeof(rows[r].value), "no SD card");
+    rows[r].valueColor = ui::kTextDim;
+  } else if (noteBytes_ == 0) {
+    copyText(rows[r].value, sizeof(rows[r].value), "none");
+    rows[r].valueColor = ui::kTextDim;
+  } else {
+    formatBytes(noteBytes_, rows[r].value, sizeof(rows[r].value));
+  }
+  ++r;
   if (hasPanel()) {
     rows[r].label = detail_.hasPanel() ? "Panel controls" : "README";
     rows[r].opens = true;
@@ -895,7 +1125,10 @@ void CardScreen::begin(int index) {
   visibleRows_ = 0;
   for (uint32_t& b : bytes_) b = 0;
   changes_ = net_ ? net_->firmwareChanges() : 0;
+  noteBytes_ = 0;
+  noteSaves_ = notes_.saves();
   if (!loaded_) return;
+  noteBytes_ = model_.sdCard() ? model_.noteBytes(detail_) : 0;
   detail_.firmwareCount = clampInt(detail_.firmwareCount, 0, kMaxFirmwares);
   int firstOnSd = -1;
   for (int i = 0; i < detail_.firmwareCount; ++i) {
@@ -921,10 +1154,17 @@ void CardScreen::readSizes() {
   }
 }
 
+void CardScreen::readNote() {
+  if (notes_.saves() == noteSaves_) return;
+  noteSaves_ = notes_.saves();
+  if (loaded_) noteBytes_ = model_.sdCard() ? model_.noteBytes(detail_) : 0;
+}
+
 void CardScreen::tick(uint32_t nowMs, ui::App& app) {
   (void)nowMs;
   (void)app;
   readSizes();
+  readNote();
 }
 
 void CardScreen::setScore(int stars, ui::App& app) {
@@ -991,6 +1231,13 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     write_.begin({WriteSource::Kind::CatalogCard, index_, row}, detail_.title, bytes_[row],
                  detail_.firmwares[row].needs16mb);
     app.push(&write_);
+  } else if (selected_ == notesRow()) {
+    if (!model_.sdCard()) {
+      app.toast("No SD card");
+      return true;
+    }
+    notes_.begin(detail_);
+    app.push(&notes_);
   } else if (selected_ == panelRow()) {
     panel_.begin(index_, detail_);
     app.push(&panel_);
@@ -1004,6 +1251,7 @@ bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
 void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   (void)app;
   readSizes();  // so a fetch that just ended shows before the next tick
+  readNote();
   if (!loaded_) {
     const int mid = body.y + body.h / 2;
     centered(canvas, body, mid - 22, "Can't read this card", ui::kText);
@@ -1117,6 +1365,7 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
       text = "Enter: fetch over WiFi";
     }
     if (selected_ == scoreRow()) text = "1-5: stars   0: none";
+    if (selected_ == notesRow()) text = noteBytes_ ? "Enter: read it" : "Enter: write one";
     line(canvas, ui::kMargin, area.bottom() + 2, text, ui::kTextDim);
   }
 }
