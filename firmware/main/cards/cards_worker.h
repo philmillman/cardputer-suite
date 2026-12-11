@@ -46,6 +46,9 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   bool cardDetail(int index, cards::CardDetail& out) override;
   bool cardPanel(const cards::CardDetail& card, cards::CardPanel& out) override;
   bool readmeText(const cards::CardDetail& card, char* out, int size) override;
+  uint8_t cardScore(int index) const override;
+  bool setCardScore(int index, const cards::CardDetail& card, uint8_t stars) override;
+  uint32_t scoreChanges() const override;
   uint32_t firmwareBytes(const char* sha256) const override;
   bool startWrite(const cards::WriteSource& source) override;
   cards::JobStatus job() const override;
@@ -123,6 +126,10 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   cards::CardDetail detail_;
   cards::CatalogStatus catalog_;
   uint8_t onSd_[cards::CatalogIndex::kMaxCards] = {};
+  // Each card's stars, from scores.txt. Read with the catalogue; after that only the UI
+  // task changes them.
+  uint8_t scores_[cards::CatalogIndex::kMaxCards] = {};
+  uint32_t scoreChanges_ = 0;
 
   // What was last found in the Computer's slot. Under lock_.
   cards::SlotInfo slot_;

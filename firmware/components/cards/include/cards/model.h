@@ -123,6 +123,16 @@ class Model {
   // False when it isn't on the SD card, or can't be read.
   virtual bool readmeText(const CardDetail& card, char* out, int size) = 0;
 
+  // The stars the user has given a card, 0 to kMaxStars (scores.h); 0 when none.
+  virtual uint8_t cardScore(int index) const = 0;
+  // Gives card `index`, which is `card`, its stars, 0 taking them away, and writes them to
+  // the SD card at once. False when the catalogue isn't Ready or the SD card can't be
+  // written; the score stays as it was then.
+  virtual bool setCardScore(int index, const CardDetail& card, uint8_t stars) = 0;
+  // Goes up each time a score changes, so a list sorted or filtered by them knows to look
+  // again.
+  virtual uint32_t scoreChanges() const = 0;
+
   // False when a job is already running or the source doesn't exist. A catalogue card's
   // firmware has to be on the SD card.
   virtual bool startWrite(const WriteSource& source) = 0;

@@ -1,5 +1,6 @@
 #include "cards/io.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace cards {
@@ -51,6 +52,26 @@ int MemoryReader::read(uint8_t* out, int length) {
   if (take) std::memcpy(out, data_ + position_, take);
   position_ += take;
   return static_cast<int>(take);
+}
+
+bool replaceFile(const char* from, const char* to) {
+  std::remove(to);
+  return std::rename(from, to) == 0;
+}
+
+bool writeFileReplacing(const char* path, const char* data, uint32_t size) {
+  char temp[160];
+  const int n = std::snprintf(temp, sizeof(temp), "%s.new", path);
+  if (n <= 0 || n >= static_cast<int>(sizeof(temp))) return false;
+  std::FILE* file = std::fopen(temp, "wb");
+  if (!file) return false;
+  bool ok = size == 0 || std::fwrite(data, 1, size, file) == size;
+  ok = std::fclose(file) == 0 && ok;
+  if (!ok) {
+    std::remove(temp);
+    return false;
+  }
+  return replaceFile(temp, path);
 }
 
 }  // namespace cards

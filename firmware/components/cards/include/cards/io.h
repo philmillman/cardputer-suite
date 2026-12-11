@@ -55,4 +55,12 @@ class MemoryReader : public Reader {
   uint32_t position_ = 0;
 };
 
+// Puts the file `from` where `to` is, replacing it. FAT won't rename over a file that's
+// there, so `to` is removed first.
+bool replaceFile(const char* from, const char* to);
+
+// Writes `size` bytes to `path` by way of "<path>.new", so a write that fails part way
+// leaves the old file as it was. False when it can't be written or the name won't fit.
+bool writeFileReplacing(const char* path, const char* data, uint32_t size);
+
 }  // namespace cards

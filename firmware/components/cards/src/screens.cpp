@@ -8,6 +8,7 @@
 #include <string>
 
 #include "cards/net_screens.h"
+#include "cards/scores.h"
 #include "screen_util.h"
 #include "ui/app.h"
 #include "ui/screens.h"
@@ -104,6 +105,34 @@ void withoutExtension(const char* fileName, char* out, size_t size) {
     out[n - 4] = '\0';
   }
   cleanName(out);
+}
+
+// A star 7 pixels across, for scores.
+constexpr int kStarSize = 7;
+void drawStar(Canvas& canvas, int x, int y, uint8_t color) {
+  static constexpr const char* kStar[kStarSize] = {
+      "   #   ",
+      "  ###  ",
+      "#######",
+      " ##### ",
+      "  ###  ",
+      " ## ## ",
+      " #   # ",
+  };
+  for (int row = 0; row < kStarSize; ++row) {
+    for (int col = 0; col < kStarSize; ++col) {
+      if (kStar[row][col] == '#') canvas.pixel(x + col, y + row, color);
+    }
+  }
+}
+
+// "3 stars", "1 star", "Not rated".
+void starsText(int stars, char* out, size_t size) {
+  if (stars <= 0) {
+    copyText(out, size, "Not rated");
+  } else {
+    std::snprintf(out, size, "%d star%s", stars, stars == 1 ? "" : "s");
+  }
 }
 
 int directionOf(const ui::KeyAction& key) {
@@ -806,16 +835,14 @@ void PanelScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
 
 // ---- Card ----
 
-int CardScreen::panelRow() const {
-  return hasPanel() ? std::max(1, detail_.firmwareCount) : -1;
-}
+int CardScreen::panelRow() const { return hasPanel() ? scoreRow() + 1 : -1; }
 
 int CardScreen::aboutRow() const {
-  return hasAbout() ? std::max(1, detail_.firmwareCount) + (hasPanel() ? 1 : 0) : -1;
+  return hasAbout() ? scoreRow() + 1 + (hasPanel() ? 1 : 0) : -1;
 }
 
 int CardScreen::rowCount() const {
-  return std::max(1, detail_.firmwareCount) + (hasPanel() ? 1 : 0) + (hasAbout() ? 1 : 0);
+  return scoreRow() + 1 + (hasPanel() ? 1 : 0) + (hasAbout() ? 1 : 0);
 }
 
 void CardScreen::build(ui::ListRow* rows) const {
@@ -844,6 +871,11 @@ void CardScreen::build(ui::ListRow* rows) const {
       rows[r].valueColor = ui::kTextDim;
     }
   }
+  // Room for the stars, drawn over it.
+  rows[r].label = "Score";
+  copyText(rows[r].value, sizeof(rows[r].value), model_.sdCard() ? "        " : "no SD card");
+  rows[r].valueColor = ui::kTextDim;
+  ++r;
   if (hasPanel()) {
     rows[r].label = detail_.hasPanel() ? "Panel controls" : "README";
     rows[r].opens = true;
@@ -895,6 +927,21 @@ void CardScreen::tick(uint32_t nowMs, ui::App& app) {
   readSizes();
 }
 
+void CardScreen::setScore(int stars, ui::App& app) {
+  stars = clampInt(stars, 0, kMaxStars);
+  if (!model_.sdCard()) {
+    app.toast("No SD card");
+    return;
+  }
+  if (!model_.setCardScore(index_, detail_, static_cast<uint8_t>(stars))) {
+    app.toast("Can't write the SD card");
+    return;
+  }
+  char text[16];
+  starsText(stars, text, sizeof(text));
+  app.toast(text);
+}
+
 void CardScreen::onConfirm(int id, ui::App& app) {
   if (id != kConfirmFetch || !net_ || !netJob_) return;
   if (net_->startDownload({WriteSource::Kind::CatalogCard, index_, fetchRow_})) {
@@ -908,10 +955,27 @@ void CardScreen::onConfirm(int id, ui::App& app) {
 bool CardScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   if (!loaded_) return false;
   const int count = rowCount();
-  ui::ListRow rows[kMaxFirmwares + 3];
+  ui::ListRow rows[kMaxRows];
   build(rows);
   selected_ = clampInt(selected_, 0, count - 1);
   if (ui::moveSelection(key, rows, count, selected_)) return true;
+  const int stars = model_.cardScore(index_);
+  if (key.action == ui::Action::Char) {
+    if (!key.pressed || key.ch < '0' || key.ch > '0' + kMaxStars) return false;
+    setScore(key.ch - '0', app);
+    return true;
+  }
+  if (selected_ == scoreRow()) {
+    if (key.action == ui::Action::Inc || key.action == ui::Action::Dec) {
+      setScore(stars + (key.action == ui::Action::Inc ? 1 : -1), app);
+      return true;
+    }
+    if (key.action == ui::Action::Enter) {
+      // Round from five back to none.
+      setScore(stars >= kMaxStars ? 0 : stars + 1, app);
+      return true;
+    }
+  }
   if (key.action != ui::Action::Enter) return false;
   if (detail_.firmwareCount > 0 && selected_ < detail_.firmwareCount) {
     const int row = selected_;
@@ -1019,15 +1083,26 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   const int visible = clampInt(room / ui::kListRowHeight, 1, count);
   visibleRows_ = visible;
   const bool hint = room - visible * ui::kListRowHeight >= kHintHeight;
-  ui::ListRow rows[kMaxFirmwares + 3];
+  ui::ListRow rows[kMaxRows];
   build(rows);
   selected_ = clampInt(selected_, 0, count - 1);
   const Rect area{body.x + 2, y, body.w - 4, visible * ui::kListRowHeight};
   ui::drawList(canvas, area, rows, count, selected_, scroll_);
 
-  // The "16MB " in front of a size is amber, over the same text drawn in the row's colour.
   const bool scrolls = count > visible;
   const int valueRight = area.right() - (scrolls ? 5 : 0) - 4;
+  // The stars, filled for the ones given, in the room the Score row's value leaves.
+  const int score = scoreRow();
+  if (model_.sdCard() && score >= scroll_ && score < scroll_ + visible) {
+    const int stars = model_.cardScore(index_);
+    const int rowY = area.y + (score - scroll_) * ui::kListRowHeight;
+    const int x = valueRight - (kMaxStars * (kStarSize + 2) - 2);
+    for (int i = 0; i < kMaxStars; ++i) {
+      drawStar(canvas, x + i * (kStarSize + 2), rowY + 2, i < stars ? ui::kWsGold : ui::kLine);
+    }
+  }
+
+  // The "16MB " in front of a size is amber, over the same text drawn in the row's colour.
   for (int i = scroll_; i < count && i < scroll_ + visible; ++i) {
     const bool firmware = detail_.firmwareCount > 0 && i < detail_.firmwareCount;
     if (!firmware || !detail_.firmwares[i].needs16mb) continue;
@@ -1041,6 +1116,7 @@ void CardScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
     if (net_ && netJob_ && selected_ < detail_.firmwareCount && bytes_[selected_] == 0) {
       text = "Enter: fetch over WiFi";
     }
+    if (selected_ == scoreRow()) text = "1-5: stars   0: none";
     line(canvas, ui::kMargin, area.bottom() + 2, text, ui::kTextDim);
   }
 }
@@ -1051,6 +1127,7 @@ const char* CardsScreen::title() const {
   const char* name = "All cards";
   if (view_ == View::OnSd) name = "On SD card";
   if (view_ == View::ToFetch) name = "Not on SD";
+  if (view_ == View::Rated) name = "Rated";
   // No number until there's a catalogue to count.
   const int count = readyCount() > 0 ? rows() : -1;
   if (count >= 0) {
@@ -1085,6 +1162,11 @@ void CardsScreen::order(int count) {
     model.card(l, a);
     model.card(r, b);
     if (sort == Sort::Updated && a.updated != b.updated) return a.updated > b.updated;
+    if (sort == Sort::Stars) {
+      const uint8_t x = model.cardScore(l);
+      const uint8_t y = model.cardScore(r);
+      if (x != y) return x > y;
+    }
     return byTitle(a, b) < 0;
   });
 }
@@ -1100,7 +1182,9 @@ void CardsScreen::rebuild(int count, int anchor) {
   int row = -1;
   for (int at = 0; at < orderCount_; ++at) {
     const int i = order_[at];
-    if (view_ != View::All) {
+    if (view_ == View::Rated) {
+      if (model_.cardScore(i) == 0) continue;
+    } else if (view_ != View::All) {
       CardEntry entry;
       if (!model_.card(i, entry) || entry.firmwares == 0) continue;
       const bool onSd = model_.cardOnSd(i) != 0;
@@ -1116,8 +1200,11 @@ void CardsScreen::rebuild(int count, int anchor) {
   anchor_ = anchor;
   builtCount_ = count;
   builtChanges_ = net_ ? net_->firmwareChanges() : 0;
+  builtScores_ = model_.scoreChanges();
   builtMs_ = lastTickMs_;
 }
+
+bool CardsScreen::byStars() const { return view_ == View::Rated || sort_ == Sort::Stars; }
 
 // Brings the list up to date with the catalogue and the SD card, keeping the selection.
 void CardsScreen::sync(int count) {
@@ -1127,7 +1214,9 @@ void CardsScreen::sync(int count) {
     return;
   }
   const uint32_t changes = net_ ? net_->firmwareChanges() : 0;
-  if (count != builtCount_ || (view_ != View::All && changes != builtChanges_)) {
+  const bool onSdView = view_ == View::OnSd || view_ == View::ToFetch;
+  if (count != builtCount_ || (onSdView && changes != builtChanges_) ||
+      (byStars() && model_.scoreChanges() != builtScores_)) {
     rebuild(count, listCount_ > 0 && selected_ < listCount_ ? list_[selected_] : anchor_);
   }
 }
@@ -1154,7 +1243,7 @@ void CardsScreen::tick(uint32_t nowMs, ui::App& app) {
   (void)app;
   lastTickMs_ = nowMs;
   const int count = readyCount();
-  if (view_ == View::All || count == 0) return;
+  if ((view_ != View::OnSd && view_ != View::ToFetch) || count == 0) return;
   if (nowMs - builtMs_ >= 2000) {
     rebuild(count, listCount_ > 0 && selected_ < listCount_ ? list_[selected_] : anchor_);
   }
@@ -1177,10 +1266,15 @@ bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     case ui::Action::Left: selected_ = std::max(0, selected_ - page); break;
     case ui::Action::Right: selected_ = std::max(0, std::min(count - 1, selected_ + page)); break;
     case ui::Action::Inc:
-    case ui::Action::Dec:
-      setSort(sort_ == Sort::Title ? Sort::Updated : Sort::Title);
-      app.toast(sort_ == Sort::Title ? "Sorted A to Z" : "Newest first");
+    case ui::Action::Dec: {
+      constexpr int kSorts = 3;
+      const int step = key.action == ui::Action::Inc ? 1 : kSorts - 1;
+      setSort(static_cast<Sort>((static_cast<int>(sort_) + step) % kSorts));
+      app.toast(sort_ == Sort::Title     ? "Sorted A to Z"
+                : sort_ == Sort::Updated ? "Newest first"
+                                         : "Most stars first");
       return true;
+    }
     case ui::Action::Enter:
       if (count > 0) {
         card_.begin(indexAt(selected_));
@@ -1190,8 +1284,10 @@ bool CardsScreen::onKey(const ui::KeyAction& key, ui::App& app) {
     case ui::Action::Char: {
       if (!key.pressed) return false;
       if (key.ch == ' ') {
-        setView(view_ == View::All ? View::OnSd
-                                   : view_ == View::OnSd ? View::ToFetch : View::All);
+        setView(view_ == View::All       ? View::OnSd
+                : view_ == View::OnSd    ? View::ToFetch
+                : view_ == View::ToFetch ? View::Rated
+                                         : View::All);
         return true;
       }
       const char want = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
@@ -1259,11 +1355,16 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   sync(count);
   const int rowsInView = rows();
   if (rowsInView == 0) {
-    const bool onSd = view_ == View::OnSd;
-    centered(canvas, body, mid - 14,
-             onSd ? "None on the SD card yet" : "Every card is on the SD card", ui::kText);
-    canvas.text({body.x, mid + 4, body.w, 10}, "Space: show all", ui::kTextDim, Font::Small,
-                Align::Center);
+    const char* title = view_ == View::OnSd    ? "None on the SD card yet"
+                        : view_ == View::Rated ? "No cards rated yet"
+                                               : "Every card is on the SD card";
+    centered(canvas, body, mid - 14, title, ui::kText);
+    if (view_ == View::Rated) {
+      canvas.text({body.x, mid + 4, body.w, 10}, "On a card's page, 1-5 give it stars",
+                  ui::kTextDim, Font::Small, Align::Center);
+    }
+    canvas.text({body.x, mid + (view_ == View::Rated ? 16 : 4), body.w, 10}, "Space: show all",
+                ui::kTextDim, Font::Small, Align::Center);
     selected_ = 0;
     scroll_ = 0;
     return;
@@ -1286,6 +1387,7 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
   char labels[kMaxVisible][CardEntry::kTitleLength + 3];
   uint8_t onSd[kMaxVisible];
   uint8_t firmwares[kMaxVisible];
+  uint8_t stars[kMaxVisible];
   for (int i = 0; i < shown; ++i) {
     CardEntry entry;
     if (!model_.card(indexAt(scroll_ + i), entry)) entry = CardEntry{};
@@ -1311,6 +1413,13 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
     }
     onSd[i] = model_.cardOnSd(indexAt(scroll_ + i));
     firmwares[i] = entry.firmwares;
+    stars[i] = model_.cardScore(indexAt(scroll_ + i));
+    if (stars[i] > 0) {
+      // Room in front of the words for the number and a star, drawn over it.
+      char words[sizeof(rows[i].value)];
+      copyText(words, sizeof(words), value);
+      std::snprintf(value, sizeof(rows[i].value), "   %s", words);
+    }
   }
   const bool scrolls = rowsInView > visible;
   const Rect list{area.x, area.y, area.w - (scrolls ? 5 : 0), area.h};
@@ -1329,6 +1438,15 @@ void CardsScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
     } else {
       canvas.rect(x, y, 5, 5, ui::kTextDim);
     }
+  }
+  for (int i = 0; i < shown; ++i) {
+    if (stars[i] == 0) continue;
+    // Where drawList put the value: right-aligned, left of the '>'.
+    const int x = list.right() - 4 - 10 - Canvas::textWidth(rows[i].value, Font::Small);
+    const int y = list.y + i * ui::kListRowHeight;
+    const char digit[2] = {static_cast<char>('0' + stars[i]), '\0'};
+    canvas.text(x, y + 2, digit, ui::kText, Font::Small);
+    drawStar(canvas, x + Canvas::charWidth(Font::Small), y + 2, ui::kWsGold);
   }
   if (scrolls) scrollMark(canvas, area, visible, ui::kListRowHeight, rowsInView, scroll_);
   line(canvas, ui::kMargin, area.bottom() + 2, "A-Z: jump   Space: show   =: sort", ui::kTextDim);
