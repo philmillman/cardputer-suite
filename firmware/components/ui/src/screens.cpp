@@ -95,6 +95,11 @@ void ConfirmDialog::open(const char* question, Screen* owner, int id) {
   yes_ = false;
 }
 
+void ConfirmDialog::decline(App& app) {
+  app.pop();
+  if (owner_) owner_->onDecline(id_, app);
+}
+
 bool ConfirmDialog::onKey(const KeyAction& key, App& app) {
   switch (key.action) {
     case Action::Left:
@@ -108,11 +113,11 @@ bool ConfirmDialog::onKey(const KeyAction& key, App& app) {
       return true;
     case Action::Char:
       if (key.ch == 'y') break;
-      if (key.ch == 'n') app.pop();
+      if (key.ch == 'n') decline(app);
       return true;
     case Action::Enter:
       if (!yes_) {
-        app.pop();
+        decline(app);
         return true;
       }
       break;
@@ -140,21 +145,6 @@ void ConfirmDialog::draw(Canvas& canvas, const Rect& body, App& app) {
 }
 
 // ---- Text entry ----
-
-namespace {
-
-// What Shift gives on a US keyboard, which is what the Cardputer's keycaps show. Only the
-// keys the Cardputer has. ` is Cancel, so it and ~ can't be typed.
-char shifted(char c) {
-  if (c >= 'a' && c <= 'z') return static_cast<char>(c - 'a' + 'A');
-  static constexpr char kPairs[] = "1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
-  for (int i = 0; kPairs[i] && kPairs[i + 1]; i += 2) {
-    if (kPairs[i] == c) return kPairs[i + 1];
-  }
-  return c;
-}
-
-}  // namespace
 
 void TextEntryDialog::open(const char* prompt, const char* initial, Screen* owner, int id,
                            int maxLength) {
@@ -190,7 +180,7 @@ bool TextEntryDialog::onKey(const KeyAction& key, App& app) {
   if (key.action == Action::Inc) c = '=';
   if (key.action == Action::Dec) c = '-';
   if (c >= 0x20 && c <= 0x7E) {
-    if (key.shift) c = shifted(c);
+    if (key.shift) c = shiftedChar(c);
     text_[length] = c;
     text_[length + 1] = '\0';
   }

@@ -1211,7 +1211,12 @@ bool readmeRawUrl(const char* pageUrl, char* out, int size) {
   return good;
 }
 
-bool readmePath(const char* root, const char* cardId, char* out, int size) {
+namespace {
+
+// "<root>/<folder>/<id><extension>", with the id's characters other than letters, digits,
+// '-' and '_' made '_', and the id cut to kCardIdLength.
+bool cardFilePath(const char* root, const char* folder, const char* cardId,
+                  const char* extension, char* out, int size) {
   if (!root || !cardId || !cardId[0] || !out || size <= 0) return false;
   char name[kCardIdLength + 1];
   int n = 0;
@@ -1222,9 +1227,59 @@ bool readmePath(const char* root, const char* cardId, char* out, int size) {
     name[n++] = plain ? c : '_';
   }
   name[n] = '\0';
-  const int written = std::snprintf(out, static_cast<size_t>(size), "%s/%s/%s.md", root,
-                                    kReadmeFolder, name);
+  const int written = std::snprintf(out, static_cast<size_t>(size), "%s/%s/%s%s", root, folder,
+                                    name, extension);
   return written > 0 && written < size;
+}
+
+}  // namespace
+
+bool readmePath(const char* root, const char* cardId, char* out, int size) {
+  return cardFilePath(root, kReadmeFolder, cardId, ".md", out, size);
+}
+
+bool notePath(const char* root, const char* cardId, char* out, int size) {
+  return cardFilePath(root, kNotesFolder, cardId, ".txt", out, size);
+}
+
+int foldPlainText(const char* utf8, int length, char* out, int size, bool& cut) {
+  cut = false;
+  if (!out || size <= 0) return 0;
+  const unsigned char* s = reinterpret_cast<const unsigned char*>(utf8);
+  const int n = utf8 && length > 0 ? length : 0;
+  int i = 0;
+  if (n >= 3 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF) i = 3;
+  int written = 0;
+  while (i < n) {
+    uint32_t code;
+    i += decodeUtf8(s + i, n - i, code);
+    const char* text;
+    char single[2] = {0, 0};
+    if (code == 0xFFFFFFFFu) {
+      text = "?";
+    } else if (code == '\n') {
+      text = "\n";
+    } else if (code == '\t') {
+      text = " ";
+    } else if (code < 0x20 || code == 0x7F || (code >= 0x80 && code < 0xA0)) {
+      continue;
+    } else if (code < 0x7F) {
+      single[0] = static_cast<char>(code);
+      text = single;
+    } else {
+      text = mapCodePoint(code);
+      if (!text) text = "?";
+    }
+    const int need = static_cast<int>(std::strlen(text));
+    if (written + need > size - 1) {
+      cut = true;
+      break;
+    }
+    std::memcpy(out + written, text, static_cast<size_t>(need));
+    written += need;
+  }
+  out[written] = '\0';
+  return written;
 }
 
 }  // namespace cards

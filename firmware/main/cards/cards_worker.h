@@ -49,6 +49,9 @@ class Worker : public cards::Model, public cards::NetModel, private cards::Write
   uint8_t cardScore(int index) const override;
   bool setCardScore(int index, const cards::CardDetail& card, uint8_t stars) override;
   uint32_t scoreChanges() const override;
+  int noteText(const cards::CardDetail& card, char* out, int size, bool& cut) override;
+  bool saveNote(const cards::CardDetail& card, const char* text) override;
+  uint32_t noteBytes(const cards::CardDetail& card) const override;
   uint32_t firmwareBytes(const char* sha256) const override;
   bool startWrite(const cards::WriteSource& source) override;
   cards::JobStatus job() const override;

@@ -112,7 +112,7 @@ void App::handleKeyInner(const RawKey& raw) {
     toast("Panic: all notes off");
     return;
   }
-  if (screen->overlay()) {
+  if (screen->overlay() || screen->holdsKeys()) {
     screen->onKey(key, *this);
     return;
   }

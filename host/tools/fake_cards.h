@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "cards/catalog.h"
 #include "cards/model.h"
 #include "cards/panel.h"
 #include "cards/readme_text.h"
@@ -91,6 +92,30 @@ class FakeCards : public cards::Model {
     return true;
   }
   uint32_t scoreChanges() const override { return scoreCount; }
+
+  int noteText(const cards::CardDetail& card, char* out, int size, bool& cut) override {
+    cut = false;
+    if (size > 0) out[0] = '\0';
+    if (!sd || noteReadFails) return -1;
+    auto it = notes.find(card.id);
+    if (it == notes.end()) return 0;
+    return cards::foldPlainText(it->second.data(), static_cast<int>(it->second.size()), out,
+                                size, cut);
+  }
+  bool saveNote(const cards::CardDetail& card, const char* text) override {
+    if (!sd || noteWriteFails) return false;
+    ++noteSaves;
+    if (!text || !text[0]) {
+      notes.erase(card.id);
+    } else {
+      notes[card.id] = text;
+    }
+    return true;
+  }
+  uint32_t noteBytes(const cards::CardDetail& card) const override {
+    auto it = notes.find(card.id);
+    return sd && it != notes.end() ? static_cast<uint32_t>(it->second.size()) : 0;
+  }
 
   bool startWrite(const cards::WriteSource& source) override {
     if (jobStatus.running || source.index < 0) return false;
@@ -244,6 +269,10 @@ class FakeCards : public cards::Model {
   std::map<std::string, std::string> readmes;  // by card id: its README.md
   bool panelFails = false;
   int panelReads = 0;
+  std::map<std::string, std::string> notes;  // by card id: notes/<id>.txt as it is on the SD card
+  bool noteReadFails = false;
+  bool noteWriteFails = false;
+  int noteSaves = 0;
   bool scoreFails = false;    // setCardScore says the SD card can't be written
   uint32_t scoreCount = 0;    // what scoreChanges() says
   unsigned long long shaCounter = 0;

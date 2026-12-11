@@ -67,6 +67,8 @@ class BayMudSplash : public SplashScreen {
 };
 
 // Yes or no, over the screen that asked. No is selected first, so a stray Enter is safe.
+// The owner hears of a yes through onConfirm() and a no through onDecline(); Back answers
+// neither.
 class ConfirmDialog : public Screen {
  public:
   const char* title() const override { return "Confirm"; }
@@ -77,6 +79,8 @@ class ConfirmDialog : public Screen {
   void open(const char* question, Screen* owner, int id);
 
  private:
+  void decline(App& app);
+
   char question_[40] = "";
   Screen* owner_ = nullptr;
   int id_ = 0;

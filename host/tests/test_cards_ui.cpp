@@ -1484,10 +1484,10 @@ TEST(cards_ui_card_firmware_not_on_the_sd_card_toasts_instead) {
 TEST(cards_ui_card_about_row_opens_the_description) {
   Rig r(true);
   r.fillCatalogue();
-  r.keys("enter down down");  // Alpha Delay: one firmware, Score, then About
-  CHECK_EQ(r.card.selectedRow(), 2);
+  r.keys("enter down down down");  // Alpha Delay: one firmware, Score, Notes, then About
+  CHECK_EQ(r.card.selectedRow(), 3);
   r.keys("down");
-  CHECK_EQ(r.card.selectedRow(), 2);
+  CHECK_EQ(r.card.selectedRow(), 3);
   r.keys("enter");
   CHECK_EQ(r.app.stackDepth(), 2);
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
@@ -1502,9 +1502,9 @@ TEST(cards_ui_card_without_a_summary_has_no_about_row) {
   r.cards.addCard("Quiet", 'R', "1", "x", "d", "", {{"fw", 1000, true, false}});
   r.keys("enter");
   r.draw();
-  r.keys("down down down");  // its firmware and Score
-  CHECK_EQ(r.card.selectedRow(), 1);
-  CHECK_EQ(r.card.visibleRows(), 2);
+  r.keys("down down down");  // its firmware, Score and Notes
+  CHECK_EQ(r.card.selectedRow(), 2);
+  CHECK_EQ(r.card.visibleRows(), 3);
 }
 
 TEST(cards_ui_card_header_lines_fit_whatever_they_hold) {
@@ -1525,7 +1525,7 @@ TEST(cards_ui_card_header_lines_fit_whatever_they_hold) {
   // The same with a short everything: all rows fit.
   Rig q(true);
   q.cards.addCard("Mid", 'B', "2", "Somebody", "One line.", "More.",
-                  {{"a", 1, true, false}, {"b", 1, true, false}, {"c", 1, true, false}});
+                  {{"a", 1, true, false}, {"b", 1, true, false}});
   q.keys("enter");
   q.draw();
   CHECK_EQ(q.card.visibleRows(), 5);
@@ -1540,10 +1540,10 @@ TEST(cards_ui_card_long_description_keeps_three_rows) {
   r.keys("enter");
   r.draw();
   CHECK(r.card.visibleRows() >= 3);
-  CHECK(r.card.visibleRows() < 6);
+  CHECK(r.card.visibleRows() < 7);
   // The list scrolls to reach About.
-  r.keys("down down down down down");
-  CHECK_EQ(r.card.selectedRow(), 5);
+  r.keys("down down down down down down");
+  CHECK_EQ(r.card.selectedRow(), 6);
   r.draw();
   r.keys("enter");
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
@@ -1562,7 +1562,7 @@ TEST(cards_ui_card_short_fits_in_the_body) {
   q.cards.addCard("Mid", 'R', "2", "Somebody", "One line.", "", {{"a", 1, true, false}});
   q.keys("enter");
   q.draw();
-  CHECK(hasColor(q.canvas, 4, 72, 200, 90, ui::kTextDim));  // the hint, under the one row
+  CHECK(hasColor(q.canvas, 4, 72, 200, 110, ui::kTextDim));  // the hint, under the rows
   // Five rows use all the room: the bottom of the body holds the last row, not a hint.
   CHECK(!hasColor(r.canvas, 4, 124, 200, 134, ui::kTextDim));
 }
@@ -2763,10 +2763,10 @@ TEST(cards_ui_card_panel_row_opens_the_panel) {
   Rig r(true);
   r.fillCatalogue();
   r.cards.setPanel(0, kPanelLines);
-  r.keys("enter");  // Alpha Delay: its firmware, Score, Panel controls, About
+  r.keys("enter");  // Alpha Delay: its firmware, Score, Notes, Panel controls, About
   CHECK_EQ(r.card.selectedRow(), 0);
-  r.keys("down down down");
-  CHECK_EQ(r.card.selectedRow(), 3);
+  r.keys("down down down down");
+  CHECK_EQ(r.card.selectedRow(), 4);
   r.keys("up enter");
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
   const PanelScreen& panel = r.card.panel();
@@ -2799,7 +2799,7 @@ TEST(cards_ui_panel_space_steps_through_the_views) {
   Rig r(true);
   r.fillCatalogue();
   r.cards.setPanel(0, kPanelLines);
-  r.keys("enter down down enter");
+  r.keys("enter down down down enter");
   r.draw();
   const PanelScreen& panel = r.card.panel();
   r.keys("down");
@@ -2831,7 +2831,7 @@ TEST(cards_ui_panel_scrolls_and_clamps) {
     many += "K\t-\tl\tLED" + std::to_string(i) + "\t\tLight " + std::to_string(i) + "\tGlows\n";
   }
   r.cards.setPanel(0, many);
-  r.keys("enter down down enter");
+  r.keys("enter down down down enter");
   r.draw();
   const PanelScreen& panel = r.card.panel();
   CHECK_EQ(panel.viewCount(), 1);
@@ -2855,9 +2855,9 @@ TEST(cards_ui_panel_readme_instead) {
   r.fillCatalogue();
   r.cards.setReadme(4, "# Empty\n\nWaiting for **firmware**.\n\n![pic](a.png)\n\n| Knob | Does |\n"
                        "|---|---|\n| Main | Level |");
-  r.keys("down down down down enter");  // Empty: no firmware, Score, README, About
+  r.keys("down down down down enter");  // Empty: no firmware, Score, Notes, README, About
   CHECK_EQ(r.card.selectedRow(), 1);
-  r.keys("down enter");
+  r.keys("down down enter");
   const PanelScreen& panel = r.card.panel();
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &panel);
   CHECK(panel.readme());
@@ -2876,7 +2876,7 @@ TEST(cards_ui_panel_readme_keeps_a_heading_that_isnt_the_name) {
   Rig r(true);
   r.fillCatalogue();
   r.cards.setReadme(4, "# How to use it\n\nWords.");
-  r.keys("down down down down enter down enter");
+  r.keys("down down down down enter down down enter");
   r.draw();
   const std::vector<std::string> lines = panelText(r.card.panel());
   CHECK(!lines.empty() && lines[0] == "H How to use it");
@@ -2891,7 +2891,7 @@ TEST(cards_ui_panel_readme_not_on_the_sd_card) {
   Rig r(true);
   r.fillCatalogue();
   r.cards.setReadme(0, "", false);
-  r.keys("enter down down enter");
+  r.keys("enter down down down enter");
   const PanelScreen& panel = r.card.panel();
   r.draw();
   CHECK(panel.readme());
@@ -2905,7 +2905,7 @@ TEST(cards_ui_panel_that_cant_be_read) {
   r.fillCatalogue();
   r.cards.setPanel(0, kPanelLines);
   r.cards.panelFails = true;
-  r.keys("enter down down enter");
+  r.keys("enter down down down enter");
   r.draw();
   const PanelScreen& panel = r.card.panel();
   CHECK(!panel.loaded());
@@ -2918,7 +2918,7 @@ TEST(cards_ui_panel_that_cant_be_read) {
 TEST(cards_ui_card_without_panel_or_readme_has_no_panel_row) {
   Rig r(true);
   r.fillCatalogue();
-  r.keys("enter down down enter");  // Alpha Delay: firmware, then About
+  r.keys("enter down down down enter");  // Alpha Delay: firmware, Score, Notes, then About
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
 }
 
@@ -2926,10 +2926,10 @@ TEST(cards_ui_card_without_firmware_starts_on_the_score_row) {
   Rig r(true);
   r.fillCatalogue();
   r.cards.setPanel(4, kPanelLines);
-  r.keys("down down down down enter");  // Empty: note, Score, Panel controls, About
+  r.keys("down down down down enter");  // Empty: note, Score, Notes, Panel controls, About
   CHECK_EQ(r.card.selectedRow(), 1);
-  r.keys("down down");
-  CHECK_EQ(r.card.selectedRow(), 3);
+  r.keys("down down down");
+  CHECK_EQ(r.card.selectedRow(), 4);
   r.keys("enter");
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.about());
 }
@@ -2937,7 +2937,7 @@ TEST(cards_ui_card_without_firmware_starts_on_the_score_row) {
 TEST(cards_ui_panel_fetches_a_missing_readme) {
   NetRig r;
   r.cards.setReadme(1, "", false);  // Beta Echo
-  r.keys("down enter down down enter");
+  r.keys("down enter down down down enter");
   const PanelScreen& panel = r.card.panel();
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &panel);
   r.draw();
@@ -2970,7 +2970,7 @@ TEST(cards_ui_panel_readme_fetch_when_busy_or_without_wifi) {
   NetRig r;
   r.cards.setReadme(1, "", false);
   r.net.busy = true;
-  r.keys("down enter down down enter enter right enter");
+  r.keys("down enter down down down enter enter right enter");
   CHECK_EQ(r.net.readmes, 0);
   CHECK(r.toast());
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
@@ -2978,7 +2978,7 @@ TEST(cards_ui_panel_readme_fetch_when_busy_or_without_wifi) {
   Rig plain(true);
   plain.fillCatalogue();
   plain.cards.setReadme(0, "", false);
-  plain.keys("enter down down enter enter");
+  plain.keys("enter down down down enter enter");
   CHECK(plain.toast());  // nothing to fetch it with
   plain.keys("r");
   CHECK(static_cast<const ui::Screen*>(plain.app.top()) == &plain.card.panel());
@@ -2987,7 +2987,7 @@ TEST(cards_ui_panel_readme_fetch_when_busy_or_without_wifi) {
 TEST(cards_ui_panel_r_does_nothing_on_a_panel) {
   NetRig r;
   r.cards.setPanel(0, kPanelLines);
-  r.keys("enter down down enter");
+  r.keys("enter down down down enter");
   r.draw();
   r.keys("r");
   CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.panel());
@@ -3158,4 +3158,260 @@ TEST(cards_ui_cards_list_shows_a_cards_stars_beside_its_words) {
   CHECK(hasColor(r.canvas, 120, y, 236, y + ui::kListRowHeight, ui::kWsGold));
   // The beta word is still drawn in amber.
   CHECK(hasColor(r.canvas, 120, y, 236, y + ui::kListRowHeight, ui::kWarn));
+}
+
+// ---- Notes ----
+
+namespace {
+
+// Types `text` on the Cardputer's keys, Shift and all.
+void typeText(Rig& r, const char* text) {
+  for (const ui::RawKey& k : typedKeys(text)) {
+    r.app.handleKey(k);
+    r.tick();
+  }
+}
+
+// Alpha Delay's Notes row: its firmware, Score, then Notes. Card ids are "01" and on.
+constexpr const char* kOpenNotes = "enter down down enter";
+
+}  // namespace
+
+TEST(cards_ui_notes_row_says_whether_there_is_a_note) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("enter down down");
+  CHECK_EQ(r.card.selectedRow(), r.card.notesRow());
+  CHECK_EQ(r.card.noteBytes(), 0u);
+  r.cards.notes["01"] = "Patch the clock first";
+  r.keys("back enter");
+  CHECK_EQ(r.card.noteBytes(), 21u);
+  // A save shows at once.
+  r.keys("down down enter enter");
+  typeText(r, "!");
+  r.keys("back right enter back");
+  CHECK(r.app.top() == &r.card);
+  r.draw();
+  CHECK_EQ(r.card.noteBytes(), 22u);
+}
+
+TEST(cards_ui_notes_empty_note_opens_ready_to_type_and_saves) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys(kOpenNotes);
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.notes());
+  const NotesScreen& notes = r.card.notes();
+  r.draw();
+  CHECK(notes.loaded());
+  CHECK(notes.editing());
+  typeText(r, "Hi, there; v2.0/x.");
+  r.keys("enter");
+  typeText(r, "Line 2 = (ok) - +");
+  CHECK(std::string(notes.text().text()) == "Hi, there; v2.0/x.\nLine 2 = (ok) - +");
+  r.draw();
+  // ` asks, Yes saves.
+  r.keys("back");
+  CHECK_EQ(r.app.stackDepth(), 3);
+  r.keys("right enter");
+  CHECK_EQ(r.cards.noteSaves, 1);
+  CHECK(r.cards.notes["01"] == "Hi, there; v2.0/x.\nLine 2 = (ok) - +");
+  CHECK(r.toast());
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &notes);
+  CHECK(!notes.editing());
+  r.draw();  // read back from the SD card
+  CHECK(notes.loaded());
+  CHECK(std::string(notes.text().text()) == r.cards.notes["01"]);
+  // Back to the card, whose Notes row now has a size.
+  r.keys("back");
+  CHECK(r.app.top() == &r.card);
+  CHECK_EQ(r.card.selectedRow(), r.card.notesRow());
+  CHECK(!notes.loaded());  // let go once hidden
+}
+
+TEST(cards_ui_notes_editing_holds_tab_and_the_fn_keys) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys(kOpenNotes);
+  typeText(r, "abc");
+  r.keys("tab stab fn+2 fn+h fn+b");
+  CHECK_EQ(r.app.page(), 0);
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.notes());
+  CHECK(r.card.notes().editing());
+  CHECK(std::string(r.card.notes().text().text()) == "abc");
+}
+
+TEST(cards_ui_notes_fn_arrows_move_and_del_rubs_out) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = "abc\ndef";
+  r.keys(kOpenNotes);
+  const NotesScreen& notes = r.card.notes();
+  r.draw();
+  CHECK(!notes.editing());  // a note that's there opens to read
+  r.keys("enter");
+  CHECK(notes.editing());
+  CHECK_EQ(notes.text().cursor(), 7);
+  r.keys("fn+; fn+,");  // up to "abc" at its end, then left of the c
+  typeText(r, "X");
+  CHECK(std::string(notes.text().text()) == "abXc\ndef");
+  r.keys("fn+/ fn+/ del");  // past the c, then rub out the line break
+  CHECK(std::string(notes.text().text()) == "abXcdef");
+  r.keys("fn+. del");  // down: no row below, so the end
+  CHECK(std::string(notes.text().text()) == "abXcde");
+}
+
+TEST(cards_ui_notes_no_throws_the_changes_away_and_back_keeps_editing) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = "Old";
+  r.keys(kOpenNotes);
+  r.draw();
+  r.keys("enter");
+  typeText(r, " new");
+  // Back on the question: still editing, nothing lost.
+  r.keys("back back");
+  CHECK(r.card.notes().editing());
+  CHECK(std::string(r.card.notes().text().text()) == "Old new");
+  // No: thrown away, and what's on the SD card shows again.
+  r.keys("back enter");
+  CHECK(!r.card.notes().editing());
+  r.draw();
+  CHECK(std::string(r.card.notes().text().text()) == "Old");
+  CHECK_EQ(r.cards.noteSaves, 0);
+  CHECK(r.cards.notes["01"] == "Old");
+  // Finishing without a change asks nothing.
+  r.keys("enter back");
+  CHECK(!r.card.notes().editing());
+  CHECK(static_cast<const ui::Screen*>(r.app.top()) == &r.card.notes());
+}
+
+TEST(cards_ui_notes_a_new_note_left_empty_goes_back_to_the_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys(kOpenNotes);
+  r.keys("back");
+  CHECK(r.app.top() == &r.card);
+  CHECK_EQ(r.cards.noteSaves, 0);
+  // Typed and then thrown away: the same.
+  r.keys("enter");
+  typeText(r, "x");
+  r.keys("back n");
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.cards.notes.empty());
+}
+
+TEST(cards_ui_notes_rubbed_out_and_saved_deletes_it) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = "abc";
+  r.keys(kOpenNotes);
+  r.keys("enter del del del back right enter");
+  CHECK(r.cards.notes.empty());
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_notes_when_the_sd_card_cant_be_written_it_stays_editing) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys(kOpenNotes);
+  typeText(r, "keep me");
+  r.cards.noteWriteFails = true;
+  r.keys("back right enter");
+  CHECK(r.toast());
+  CHECK(r.card.notes().editing());
+  CHECK(std::string(r.card.notes().text().text()) == "keep me");
+  r.cards.noteWriteFails = false;
+  r.keys("back right enter");
+  CHECK(r.cards.notes["01"] == "keep me");
+}
+
+TEST(cards_ui_notes_from_a_computer_are_folded_for_the_screen) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = "\xE2\x80\x9C" "Caf\xC3\xA9\xE2\x80\x9D\r\n\tindented";
+  r.keys(kOpenNotes);
+  r.draw();
+  CHECK(std::string(r.card.notes().text().text()) == "\"Cafe\"\n indented");
+}
+
+TEST(cards_ui_notes_too_long_shows_its_start_and_cant_be_edited) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = std::string(kMaxNoteBytes + 100, 'x');
+  r.keys(kOpenNotes);
+  r.draw();
+  const NotesScreen& notes = r.card.notes();
+  CHECK(notes.cut());
+  CHECK_EQ(notes.text().length(), kMaxNoteBytes);
+  r.keys("enter");
+  CHECK(!notes.editing());
+  CHECK(r.toast());
+  // It scrolls, and stops at the end.
+  r.keys("right");
+  CHECK_EQ(notes.scroll(), notes.visibleLines());
+  for (int i = 0; i < 20; ++i) r.keys("right");
+  CHECK_EQ(notes.scroll(), notes.text().rowCount() - notes.visibleLines());
+  r.keys("up");
+  CHECK_EQ(notes.scroll(), notes.text().rowCount() - notes.visibleLines() - 1);
+}
+
+TEST(cards_ui_notes_full_says_so) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.notes["01"] = std::string(kMaxNoteBytes - 1, 'x');
+  r.keys(kOpenNotes);
+  r.draw();
+  r.keys("enter");
+  typeText(r, "a");
+  CHECK(!r.toast());
+  typeText(r, "b");
+  CHECK(r.toast());
+  CHECK_EQ(r.card.notes().text().length(), kMaxNoteBytes);
+  r.draw();  // the count, in red
+  CHECK(hasColor(r.canvas, 120, 16, 240, 28, ui::kBad));
+}
+
+TEST(cards_ui_notes_that_cant_be_read_say_so) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.cards.noteReadFails = true;
+  r.keys(kOpenNotes);
+  r.draw();
+  CHECK(r.card.notes().failed());
+  CHECK(!r.card.notes().editing());
+  r.keys("enter a");
+  CHECK(!r.card.notes().editing());
+  r.keys("back");
+  CHECK(r.app.top() == &r.card);
+}
+
+TEST(cards_ui_notes_need_an_sd_card) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys("enter down down");
+  r.cards.sd = false;
+  r.keys("enter");
+  CHECK(r.app.top() == &r.card);
+  CHECK(r.toast());
+}
+
+TEST(cards_ui_notes_cursor_stays_in_view_while_typing_lines) {
+  Rig r(true);
+  r.fillCatalogue();
+  r.keys(kOpenNotes);
+  r.draw();
+  const NotesScreen& notes = r.card.notes();
+  for (int i = 0; i < 25; ++i) {
+    typeText(r, "line");
+    r.keys("enter");
+  }
+  r.draw();
+  int row, column;
+  notes.text().cursorAt(row, column);
+  CHECK_EQ(row, 25);
+  CHECK(row >= notes.scroll() && row < notes.scroll() + notes.visibleLines());
+  // Up to the top, and the view follows.
+  for (int i = 0; i < 30; ++i) r.keys("fn+;");
+  CHECK_EQ(notes.scroll(), 0);
 }
