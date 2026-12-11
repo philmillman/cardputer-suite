@@ -91,7 +91,7 @@ jobs:
           --target "$GITHUB_SHA"
           --title "$(cat out/${{ matrix.slug }}/title.txt)"
           --notes-file "out/${{ matrix.slug }}/notes.md"
-          out/${{ matrix.slug }}/*.zip out/${{ matrix.slug }}/SHA256SUMS.txt
+          out/${{ matrix.slug }}/*.zip out/${{ matrix.slug }}/*.bin out/${{ matrix.slug }}/SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
 

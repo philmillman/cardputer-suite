@@ -175,8 +175,10 @@ Each firmware has its own version, and its own releases. To release one:
 When a push to `main` changes `version.h`, the Release workflow
 (`.github/workflows/release.yml`) looks for each firmware's version among the releases. For
 each one that's new, it runs the tests, builds that firmware, and publishes
-`workshop-cardputer-v0.4.1` (say) at that commit: `workshop-cardputer-0.4.1.zip` and
-`SHA256SUMS.txt`, with the changelog section as its notes. Only the new firmwares are
+`workshop-cardputer-v0.4.1` (say) at that commit: `workshop-cardputer-0.4.1.zip`,
+`workshop-cardputer-0.4.1.bin` (everything in one image written at 0x0, made by
+`single_files()` in `web/build.py`) and `SHA256SUMS.txt`, with the changelog section as its
+notes. Only the new firmwares are
 built, though Workshop Cardputer needs Bay Mud's build too: its zip has Bay Mud's
 bootloader and partition table. A version that's already released is skipped, so the
 workflow can also be run by hand, say to retry one that failed.

@@ -33,6 +33,10 @@ firmware/upload_slot.py): the bootloader, the partition table and otadata, then 
 factory and Workshop Cardputer in ota_0. Sistra Cardputer has its own set, from its own
 table (firmware/partitions_sistra.csv): it goes on a board by itself. The page picks which
 to write.
+
+Each firmware is also made into one image written at 0x0, for M5Burner, Launcher and other
+tools that take one file (single_files()): the releases carry it beside the zip, and the
+site under firmware/single/.
 """
 
 import argparse
@@ -104,6 +108,40 @@ def partitions(name="partitions.csv"):
             if len(fields) >= 5:
                 found[fields[0]] = (parse_size(fields[3]), parse_size(fields[4]))
     return found
+
+
+def read_partition_table(data):
+    """The rows of a binary partition table, as gen_esp32part.py writes it: (label, type,
+    subtype, offset, size, flags) each, up to its MD5 entry."""
+    rows = []
+    for at in range(0, len(data), 32):
+        entry = data[at : at + 32]
+        if entry[:2] != b"\xaa\x50":
+            break
+        _, ptype, subtype, offset, size, label, flags = struct.unpack("<2sBBII16sI", entry)
+        rows.append((label.rstrip(b"\0").decode(), ptype, subtype, offset, size, flags))
+    return rows
+
+
+def partition_table(rows):
+    """The binary partition table for `rows`, byte for byte as gen_esp32part.py writes it:
+    a 32-byte entry each, then one with the MD5 of the entries, padded with 0xff."""
+    out = b"".join(struct.pack("<2sBBII16sI", b"\xaa\x50", ptype, subtype, offset, size,
+                               label.encode(), flags)
+                   for label, ptype, subtype, offset, size, flags in rows)
+    out += b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(out).digest()
+    return out + b"\xff" * (0xC00 - len(out))
+
+
+def merge(parts):
+    """One image of (data, offset) parts, written at 0x0, as esptool's merge_bin makes it:
+    0xff between the parts, ending where the last one does."""
+    out = bytearray()
+    for data, offset in sorted(parts, key=lambda part: part[1]):
+        if offset < len(out):
+            raise SystemExit("build.py: images overlap at 0x%x" % offset)
+        out += b"\xff" * (offset - len(out)) + data
+    return bytes(out)
 
 
 def otadata_for_ota0(size):
@@ -309,6 +347,96 @@ RELEASES = [
        "Workshop Cardputer, and Bay Mud's presets and projects."),
 ]
 
+# Launcher (github.com/bmorcelli/Launcher) installs a firmware from one image written at 0x0,
+# which M5Burner takes too: it reads the partition table, puts the first app in a slot of its
+# own and makes the image's FAT, SPIFFS and LittleFS partitions, by label, in the flash it
+# doesn't use. On a Cardputer it keeps everything below 0x170000 (its
+# support_files/custom_8Mb.csv), and it cuts an empty SPIFFS partition of 0x500000 or less
+# down to its own default size (LAUNCHER_DEFAULT_SPIFFS_THRESHOLD, in its
+# boards/m5stack-cardputer/platformio.ini).
+FLASH_SIZE = 0x800000
+LAUNCHER_END = 0x170000
+LAUNCHER_SPIFFS_THRESHOLD = 0x500000
+# The sample pool takes about 64KB a second of sound (docs/sistra.md).
+POOL_BYTES_PER_SECOND = 64000
+
+
+def single_files(files):
+    """Each firmware as one image written at 0x0, by release name: {"bay-mud": data, ...},
+    from the images in `files` (firmware_files()), for those it has. Each has the app in the
+    first app slot, so it also suits M5Burner and Launcher:
+
+    - Bay Mud is what the web flasher writes for it, and ends before ota_0, so a Workshop
+      Cardputer there stays.
+    - Workshop Cardputer goes in factory, in Bay Mud's place: an app image runs from any slot.
+    - Sistra Cardputer gets a table cut to fit beside Launcher, the app's slot as small as it
+      can be and the rest a SPIFFS partition of samples, which Launcher makes and the
+      firmware finds by its label. The web flasher keeps the whole board's table."""
+    singles = {}
+    if "common/partitions.bin" in files:
+        table = files["common/partitions.bin"][0]
+        if partition_table(read_partition_table(table)) != table:
+            raise SystemExit("build.py: partition_table() doesn't remake partitions.bin")
+        factory = {row[0]: row for row in read_partition_table(table)}["factory"]
+        common = [files["common/bootloader.bin"], files["common/partitions.bin"],
+                  files["common/otadata-factory.bin"]]
+        for slug, path in (("bay-mud", "baymud/firmware.bin"),
+                           ("workshop-cardputer", "workshop/firmware.bin")):
+            if path not in files:
+                continue
+            app = files[path][0]
+            if len(app) > factory[4]:
+                raise SystemExit("build.py: %s doesn't fit in factory" % path)
+            singles[slug] = merge(common + [(app, factory[3])])
+
+    if "sistra/partitions.bin" in files:
+        table = files["sistra/partitions.bin"][0]
+        rows = read_partition_table(table)
+        if partition_table(rows) != table:
+            raise SystemExit("build.py: partition_table() doesn't remake sistra's partitions.bin")
+        by_label = {row[0]: row for row in rows}
+        if "factory" not in by_label or "samples" not in by_label:
+            raise SystemExit("build.py: sistra's table has no factory or samples")
+        app = files["sistra/firmware.bin"][0]
+        start = by_label["factory"][3]
+        slot = -(-len(app) // 0x10000) * 0x10000
+        samples = FLASH_SIZE - LAUNCHER_END - slot
+        if samples <= LAUNCHER_SPIFFS_THRESHOLD:
+            raise SystemExit("build.py: sistra's app leaves Launcher too little room for samples")
+        launcher_rows = [row for row in rows if row[0] not in ("factory", "samples")]
+        launcher_rows += [("factory", 0x00, 0x00, start, slot, 0),
+                          ("samples", 0x01, 0x82, start + slot, samples, 0)]
+        singles["sistra-cardputer"] = merge([
+            files["sistra/bootloader.bin"],
+            (partition_table(launcher_rows), files["sistra/partitions.bin"][1]),
+            files["sistra/otadata.bin"],
+            (app, start),
+        ])
+    return singles
+
+
+def single_samples_seconds(single):
+    """About how many seconds of sound the pool in Sistra's single image holds."""
+    table = read_partition_table(single[0x8000 : 0x8000 + 0xC00])
+    return {row[0]: row for row in table}["samples"][4] // POOL_BYTES_PER_SECOND
+
+
+# What flashing each firmware's single image at 0x0 does, for its README and release notes.
+SINGLE_NOTES = {
+    "bay-mud": "It leaves Workshop Cardputer's slot alone.",
+    "workshop-cardputer": "It goes in the board's first app slot, in Bay Mud's place. To keep\n"
+                          "both, flash the separate images, or use the web flasher.",
+    "sistra-cardputer": "Its sample pool is smaller, about {seconds} seconds of sound instead of\n"
+                        "about 109, so it fits beside Launcher. The separate images and the\n"
+                        "web flasher give the whole pool.",
+}
+
+
+def single_note(slug, single):
+    seconds = single_samples_seconds(single) if slug == "sistra-cardputer" else 0
+    return SINGLE_NOTES[slug].format(seconds=seconds)
+
+
 # The PlatformIO build each release's firmware comes from.
 RELEASE_BUILDS = {"bay-mud": "app", "workshop-cardputer": "cards", "sistra-cardputer": "sistra"}
 
@@ -420,7 +548,7 @@ def changelog_notes(release_name, version):
     return section.title, section.markdown()
 
 
-def flash_readme(name, version, images, offsets, note):
+def flash_readme(name, version, images, offsets, note, single, single_note):
     args = " ".join("0x%x %s" % (offsets[source], inzip) for source, inzip in images)
     return """{name} {version}, for the M5Stack Cardputer-ADV.
 
@@ -433,12 +561,20 @@ running board, or hold G0 while plugging in USB), then run this from this folder
 
 {note}
 
+The release also has {single}, all of it in one image for M5Burner, Launcher
+and other tools that take one file. With esptool:
+
+    esptool.py --chip esp32s3 write_flash 0x0 {single}
+
+{single_note}
+
 Settings (nvs) and everything on the SD card are left as they are.
 
 The firmware is under the MIT License (LICENSE.txt), and contains the libraries listed in
 THIRD_PARTY_NOTICES.md, under their own licences. Source:
 https://github.com/philmillman/cardputer-suite
-""".format(name=name, version=version, site=SITE, args=args, note=note)
+""".format(name=name, version=version, site=SITE, args=args, note=note, single=single,
+           single_note=single_note)
 
 
 def release(out, only=None):
@@ -449,24 +585,30 @@ def release(out, only=None):
     releases = [r for r in RELEASES if only is None or r[0] in only]
     files = firmware_files(builds_for(r[0] for r in releases))
     offsets = {path: offset for path, (_, offset) in files.items()}
+    singles = single_files(files)
     for slug, name, images, note in releases:
         version = versions[slug]
         title, notes = changelog_notes(slug, version)
         folder = os.path.join(out, slug)
         os.makedirs(folder, exist_ok=True)
         stem = "%s-%s" % (slug, version)
+        single_note_text = single_note(slug, singles[slug])
         path = os.path.join(folder, stem + ".zip")
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
             for source, inzip in images:
                 zf.writestr(stem + "/" + inzip, files[source][0])
-            zf.writestr(stem + "/README.txt", flash_readme(name, version, images, offsets, note))
+            zf.writestr(stem + "/README.txt", flash_readme(name, version, images, offsets, note,
+                                                           stem + ".bin", single_note_text))
             zf.write(os.path.join(ROOT, "LICENSE"), stem + "/LICENSE.txt")
             zf.write(os.path.join(ROOT, "THIRD_PARTY_NOTICES.md"),
                      stem + "/THIRD_PARTY_NOTICES.md")
-        with open(path, "rb") as fp:
-            digest = hashlib.sha256(fp.read()).hexdigest()
+        with open(os.path.join(folder, stem + ".bin"), "wb") as fp:
+            fp.write(singles[slug])
         with open(os.path.join(folder, "SHA256SUMS.txt"), "w") as fp:
-            fp.write("%s  %s\n" % (digest, stem + ".zip"))
+            for asset in (stem + ".zip", stem + ".bin"):
+                with open(os.path.join(folder, asset), "rb") as asset_fp:
+                    digest = hashlib.sha256(asset_fp.read()).hexdigest()
+                fp.write("%s  %s\n" % (digest, asset))
         with open(os.path.join(folder, "title.txt"), "w") as fp:
             fp.write("%s %s: %s\n" % (name, version, title))
         with open(os.path.join(folder, "notes.md"), "w") as fp:
@@ -474,8 +616,12 @@ def release(out, only=None):
             fp.write("\n## Flashing\n\n"
                      "The easiest way is the web flasher at [cardputer.philmill.dev](%s), in "
                      "Chrome or Edge. The zip below holds the firmware's images and the esptool "
-                     "command that writes them, in its README.txt. %s\n"
-                     % (SITE, " ".join(note.split())))
+                     "command that writes them, in its README.txt. %s\n\n"
+                     "`%s.bin` is all of it in one image, for M5Burner, Launcher and other "
+                     "tools that take one file: `esptool.py --chip esp32s3 write_flash 0x0 "
+                     "%s.bin`. %s\n"
+                     % (SITE, " ".join(note.split()), stem, stem,
+                        " ".join(single_note_text.split())))
         print("%s is ready: %s %s: %s" % (folder, name, version, title))
 
 
@@ -579,9 +725,21 @@ def main():
         key = path.replace("/", "-").removesuffix(".bin")
         parts[key] = describe(data, "firmware/" + path, offset)
 
+    # Each firmware in one image, at a path that stays put from version to version, for the
+    # page's downloads and for anything that wants the newest one.
+    versions = firmware_versions()
+    single = {}
+    os.makedirs(os.path.join(DIST, "firmware", "single"))
+    for slug, data in single_files(files).items():
+        path = "firmware/single/%s.bin" % slug
+        with open(os.path.join(DIST, path), "wb") as fp:
+            fp.write(data)
+        single[slug] = dict(describe(data, path, 0), version=versions[slug],
+                            note=" ".join(single_note(slug, data).split()))
+
     manifest = {
         # Each firmware's version, as the System page will show it, by its key in parts.
-        "versions": {key: firmware_versions()[slug] for key, slug in
+        "versions": {key: versions[slug] for key, slug in
                      (("baymud", "bay-mud"), ("workshop", "workshop-cardputer"),
                       ("sistra", "sistra-cardputer"))},
         "commit": git("rev-parse", "--short", "HEAD"),
@@ -589,6 +747,8 @@ def main():
         "dirty": not FROM_RELEASES and bool(git("status", "--porcelain", "--", "firmware")),
         "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "parts": parts,
+        # Each firmware as one image written at 0x0, by release name.
+        "single": single,
     }
     with open(os.path.join(DIST, "firmware", "manifest.json"), "w") as fp:
         json.dump(manifest, fp, indent=2)
