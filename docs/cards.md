@@ -108,6 +108,8 @@ hash and skipping ones already there. `--no-firmware` takes the catalogue alone,
 | `wscards/readme/<id>.md` | The README of a card whose catalogue entry doesn't describe its panel |
 | `wscards/uf2/<sha256>.uf2` | Each firmware, named by its hash |
 | `wscards/local/` | Your own files |
+| `wscards/notes/<id>.txt` | Your note on a card, plain text |
+| `wscards/scores.txt` | The stars you've given cards: one `<id><tab><stars>` line a card |
 
 `cards.json` is 3MB, most of it panel drawings, which is more than the Cardputer can
 hold. It reads the file through once in small pieces and writes `index.txt`, about 140KB
@@ -143,7 +145,7 @@ after it, which is why the check takes a file in several rising runs.
 
 | Page | What's on it |
 |---|---|
-| Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it. Enter opens a card, which has its firmwares, Panel controls (or README) and About this card |
+| Cards | The catalogue. A green square marks a card whose firmware is on the SD card, a hollow one a card with only some of it, and a card you've given stars shows how many. Enter opens a card, which has its firmwares, your Score and Notes, Panel controls (or README) and About this card |
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
@@ -151,12 +153,32 @@ after it, which is why the check takes a file in several rising runs.
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. Space changes which cards show: all of them, the ones with firmware
-on the SD card, or the ones not on it yet. The page's title says which, and how many:
-"All cards 148", "On SD card 3", "Not on SD 137". Cards are listed A to Z by title; `=`
-(or `-`) switches to the most recently updated first, by the date the catalogue gives, and
-back. A card's page shows who made it, its version and what it does, then
+on the SD card, the ones not on it yet, or the ones you've given stars. The page's title
+says which, and how many: "All cards 148", "On SD card 3", "Not on SD 137", "Rated 12".
+Cards are listed A to Z by title; `=` steps on to the most recently updated first, by the
+date the catalogue gives, then to the most stars first, and back to A to Z; `-` steps the
+other way. A card's page shows who made it, its version and what it does, then
 its firmwares with their sizes; Enter on one starts the steps for writing it, and "About
 this card" opens its longer description.
+
+Under the firmwares, Score shows the stars you've given the card, for keeping track of
+what you've tried and what you thought of it. On the card's page, 1 to 5 give it that many
+and 0 takes them away; on the Score row, `=` and `-` (or Enter) step them. They're kept in
+`wscards/scores.txt`, one line a card: its id from the catalogue, a tab, and the stars.
+The file can be read and changed on a computer: a space works in place of the tab, a line
+starting with `#` is a comment, and lines the Cardputer can't read, or for cards the
+catalogue no longer lists, are kept as they are.
+
+Notes opens your note on the card, plain text kept in `wscards/notes/<id>.txt`, so it can
+be written or read on a computer as well. A note with nothing in it opens ready to type.
+Otherwise Enter starts editing it: every plain key types, Shift gives capitals and the
+symbols on the keycaps, Fn with `;` `.` `,` `/` moves the cursor, Enter breaks the line,
+and Del rubs out. `` ` `` finishes, asking whether to save a change; No throws it away, and
+`` ` `` again goes back to editing. Tab and the Fn shortcuts wait until it's finished.
+Saving a note with nothing in it deletes the file. The board's font is plain ASCII, so a
+note written on a computer shows its accented letters and curly quotes as their nearest
+plain ones, and saving it on the board keeps them that way. Up to 4096 characters are shown
+and edited; a longer note shows its start and can't be edited on the board.
 
 "Panel controls" shows what the card does with the Computer's panel, from its
 `info.yaml`: the knobs, the switch, the jacks in and out and the LEDs, with each one's
