@@ -70,6 +70,46 @@ function kb(bytes) {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+const RELEASES = "https://github.com/philmillman/cardputer-suite/releases/tag/";
+const RELEASE_NAMES = {
+  "bay-mud": NAMES.baymud,
+  "workshop-cardputer": NAMES.workshop,
+  "sistra-cardputer": NAMES.sistra,
+};
+
+function element(tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// Each firmware's single image (web/build.py's single_files()), saved under its versioned
+// name, with its hash, what flashing it at 0x0 does, and its release.
+function showDownloads(single) {
+  const rows = $("downloads-table").tBodies[0];
+  rows.replaceChildren();
+  for (const [slug, name] of Object.entries(RELEASE_NAMES)) {
+    const file = single[slug];
+    if (!file) continue;
+    const saveAs = `${slug}-${file.version}.bin`;
+    const link = element("a", saveAs);
+    link.href = file.path;
+    link.download = saveAs;
+    const release = element("a", "release");
+    release.href = `${RELEASES}${slug}-v${file.version}`;
+    const row = rows.insertRow();
+    row.insertCell().append(element("strong", name), ` ${file.version}`);
+    row.insertCell().append(link, ` ${kb(file.size)}`, element("span", `SHA-256 ${file.sha256}`, "sha"));
+    row.insertCell().append(`${file.note} `, release);
+  }
+  const first = Object.keys(RELEASE_NAMES).find((slug) => single[slug]);
+  if (first) {
+    $("downloads-esptool").textContent =
+      `esptool.py --chip esp32s3 write_flash 0x0 ${first}-${single[first].version}.bin`;
+  }
+}
+
 async function loadManifest() {
   try {
     const response = await fetch("firmware/manifest.json", { cache: "no-cache" });
@@ -81,6 +121,7 @@ async function loadManifest() {
       const version = versions[key] ? `${versions[key]} · ` : "";
       $(`meta-${key}`).textContent = version + kb(manifest.parts[`${key}-firmware`].size);
     }
+    showDownloads(manifest.single || {});
     $("build").textContent = `Built ${manifest.built} from ${manifest.commit}` +
       (manifest.dirty ? " with local changes" : "");
   } catch (err) {
