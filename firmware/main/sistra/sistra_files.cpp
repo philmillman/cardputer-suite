@@ -17,8 +17,10 @@ constexpr const char* kTag = "pool";
 }  // namespace
 
 esp_err_t PartitionPool::begin() {
-  partition_ = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
-                                        static_cast<esp_partition_subtype_t>(0x40), "samples");
+  // By its label alone: the board's own table has it as subtype 0x40, and the single image
+  // for M5Burner and Launcher as SPIFFS, the kind Launcher makes (web/build.py).
+  partition_ = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY,
+                                        "samples");
   if (!partition_) return ESP_ERR_NOT_FOUND;
   const void* mapped = nullptr;
   const esp_err_t err = esp_partition_mmap(partition_, 0, partition_->size,

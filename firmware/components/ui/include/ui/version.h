@@ -11,6 +11,6 @@ namespace ui {
 // numbered together, and each has a section for each of those versions it was built in.
 constexpr const char* kBayMudVersion = "0.4.0";     // bay-mud
 constexpr const char* kWorkshopVersion = "0.5.0";   // workshop-cardputer
-constexpr const char* kSistraVersion = "0.3.0";     // sistra-cardputer
+constexpr const char* kSistraVersion = "0.3.1";     // sistra-cardputer
 
 }  // namespace ui

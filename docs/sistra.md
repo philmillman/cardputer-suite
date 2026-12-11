@@ -59,6 +59,12 @@ Mud.
 
 There's no LittleFS. Projects live on the SD card.
 
+The single image for M5Burner and Launcher (`sistra-cardputer-<version>.bin`) has a table of
+its own, made by `single_files()` in `web/build.py`: the firmware's slot only as big as the
+firmware, and `samples` as a SPIFFS partition, the kind Launcher makes, taking the rest of
+the flash Launcher leaves free. That's a pool of about 97 seconds, less as the firmware
+grows. The firmware finds `samples` by its label, so either table works.
+
 ## The sample pool
 
 Samples play straight from flash. The `samples` partition is memory-mapped whole at
