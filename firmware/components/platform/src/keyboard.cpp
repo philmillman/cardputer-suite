@@ -1,6 +1,7 @@
 #include "platform/keyboard.h"
 
 #include "driver/gpio.h"
+#include "key_layout.h"
 #include "platform/board.h"
 #include "platform/i2c_bus.h"
 
@@ -17,13 +18,6 @@ constexpr uint8_t kRegKpGpio3 = 0x1F;
 constexpr uint8_t kConfigKeyEventInterrupt = 0x01;
 constexpr uint8_t kIntStatKeyEvent = 0x01;
 constexpr int kI2cTimeoutMs = 20;
-
-constexpr char kLayout[4][14] = {
-    {'`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', kKeyDelete},
-    {kKeyTab, 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\\'},
-    {kKeyFn, kKeyShift, 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', kKeyEnter},
-    {kKeyCtrl, kKeyOpt, kKeyAlt, 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', ' '},
-};
 
 }  // namespace
 
@@ -87,7 +81,7 @@ bool Keyboard::poll(KeyEvent& event) {
 
   event.row = static_cast<uint8_t>(row);
   event.col = static_cast<uint8_t>(col);
-  event.key = kLayout[row][col];
+  event.key = kKeyLayout[row][col];
   event.pressed = (raw & 0x80) != 0;
   if (event.key == kKeyFn) fnHeld_ = event.pressed;
   if (event.key == kKeyShift) shiftHeld_ = event.pressed;

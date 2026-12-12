@@ -7,6 +7,7 @@
 #include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "cards/splash.h"
+#include "cards_keyboard.h"
 #include "cards_store.h"
 #include "cards_system.h"
 #include "cards_worker.h"
@@ -18,7 +19,6 @@
 #include "freertos/task.h"
 #include "platform/battery.h"
 #include "platform/display.h"
-#include "platform/keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_picoboot.h"
 #include "ui/app.h"
@@ -97,7 +97,7 @@ void report(const char* name, esp_err_t err) {
 // Holding ` while the splash shows restarts into Bay Mud, before anything that could
 // crash has started, so a Workshop Cardputer that can't get through start-up still has a
 // way back without a computer. Bay Mud's own escape opens its mode menu, which leads here.
-bool watchForEscape(platform::Keyboard& keyboard, uint32_t untilMs) {
+bool watchForEscape(wscards::Keyboard& keyboard, uint32_t untilMs) {
   bool escape = false;
   platform::KeyEvent event;
   uint32_t lastFrame = 0;
@@ -159,7 +159,7 @@ extern "C" void app_main(void) {
   report("Settings", nvsErr);
 
   setStage("keyboard");
-  platform::Keyboard keyboard;
+  wscards::Keyboard keyboard;
   report("Keyboard", keyboard.begin());
   // Only with Bay Mud on the board, so Workshop Cardputer on its own starts no slower.
   const ui::OtherFirmware* other = gSystem.otherFirmware();
@@ -200,8 +200,9 @@ extern "C" void app_main(void) {
 #endif
 
   // Errors stay readable for a while; a clean start only waits out the animation. Waiting
-  // for a key leaves them up as long as needed, so it only waits out the animation.
-  const bool waitForKey = gSettings.waitForKey;
+  // for a key leaves them up as long as needed, so it only waits out the animation, and
+  // only with a keyboard to press.
+  const bool waitForKey = gSettings.waitForKey && keyboard.ok();
   const uint32_t splashMs = gSplash.messageCount() > 0 && !waitForKey ? 4000 : kSplashMinMs;
   while (static_cast<int32_t>(nowMs() - splashStartMs) < static_cast<int32_t>(splashMs)) {
     render();

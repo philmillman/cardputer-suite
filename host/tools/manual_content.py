@@ -625,7 +625,8 @@ def workshop():
                  "Workshop Cardputer writes program cards for the Music Thing Modular Workshop "
                  "Computer, over USB, with no laptop. It knows every card in the Workshop "
                  "Computer's catalogue, fetches their firmware over WiFi, and writes it to the "
-                 "card in a Computer's slot.")
+                 "card in a Computer's slot. It runs on the Cardputer-ADV and on the original "
+                 "Cardputer.")
     s += table([
         ["Page", "What's on it"],
         ["<m>Cards</m>", "The catalogue: every program card, who made it and what it does. "

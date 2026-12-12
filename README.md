@@ -6,7 +6,8 @@
 
 Three firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
 built on the same drivers and the same UI, and flashed from a browser at
-[cardputer.philmill.dev](https://cardputer.philmill.dev).
+[cardputer.philmill.dev](https://cardputer.philmill.dev). Workshop Cardputer also runs on
+the original Cardputer.
 
 | [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) |
 |---|---|---|
@@ -61,6 +62,10 @@ files from the SD card. Every write is checked first, read back afterwards, and 
 Computer is restarted into the new firmware. You can give each card stars and keep a note
 on it, to remember what you've tried; both are plain text on the SD card, so notes can be
 written on a computer too.
+
+It runs on the original Cardputer as well as the ADV, and finds out which one it's on at
+start-up. On the original, flash Workshop Cardputer on its own: Bay Mud and Sistra
+Cardputer need the ADV.
 
 | Cards | A card | Writing |
 |---|---|---|

@@ -368,6 +368,26 @@ it serves. One image per mode might: see [issue 2](https://github.com/philmillma
 | `cards` component | `firmware/components/cards` | The UF2 check, the boot protocol, the writer and the screens. No hardware, so the desktop tests run all of it |
 | USB link | `firmware/components/platform/src/usb_picoboot.cpp` | Finds a Computer in its boot ROM and carries the writer's transfers |
 | The firmware | `firmware/main/cards` | Start-up, settings, and the task that runs a write while the screen keeps drawing |
+| Keyboard | `firmware/main/cards/cards_keyboard.cpp` | Finds out which Cardputer it's on, and reads its keyboard |
+
+## Original Cardputer
+
+Workshop Cardputer runs on the original Cardputer too. Bay Mud and Sistra Cardputer don't:
+they need the ADV's codec and motion sensor. The two boards have the same chip, screen, SD
+card, battery pin and USB port. Only the keyboard differs:
+
+- **ADV:** a TCA8418 keypad controller on I2C (GPIO8 and GPIO9), with the ES8311 codec.
+- **Original:** no I2C bus. GPIO8, GPIO9 and GPIO11 pick one of eight lines through a
+  74HC138, and GPIO13, 15, 3, 4, 5, 6 and 7 read the keys on it.
+
+At start-up `wscards::Keyboard` probes I2C for the TCA8418 and the codec. If either
+answers, it's an ADV and `platform::Keyboard` reads the TCA8418 as before. If neither does,
+it frees the I2C bus and `platform::MatrixKeyboard` scans the matrix each time it's polled,
+counting a change once two scans in a row agree. The matrix's wiring comes from M5Stack's
+M5Cardputer library (`IOMatrix.cpp`, MIT). One image does for both boards.
+
+With no working keyboard, the splash doesn't wait for a key, so it can't get stuck on
+**Press any key**.
 
 The Computer's boot ROM speaks PICOBOOT, the same protocol the Workshop Computer site's
 flasher and `picotool` use. The command layouts follow that flasher's `picoboot.js` (MIT,

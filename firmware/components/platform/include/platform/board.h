@@ -39,4 +39,12 @@ constexpr gpio_num_t kBatteryAdc = GPIO_NUM_10;
 constexpr adc_channel_t kBatteryAdcChannel = ADC_CHANNEL_9;  // GPIO10 on ADC1
 constexpr int kBatteryDivider = 2;
 
+// The original Cardputer (before the ADV) has no I2C bus inside. Its keyboard is a matrix:
+// three pins pick one of eight lines through a 74HC138, and seven pins read the keys on
+// it, low when pressed. Its other pins above are the same as the ADV's. From M5Stack's
+// M5Cardputer library (IOMatrix.h).
+constexpr gpio_num_t kMatrixSelect[3] = {GPIO_NUM_8, GPIO_NUM_9, GPIO_NUM_11};
+constexpr gpio_num_t kMatrixInputs[7] = {GPIO_NUM_13, GPIO_NUM_15, GPIO_NUM_3, GPIO_NUM_4,
+                                         GPIO_NUM_5,  GPIO_NUM_6,  GPIO_NUM_7};
+
 }  // namespace board

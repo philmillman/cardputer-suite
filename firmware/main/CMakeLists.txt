@@ -5,7 +5,7 @@ if(BAYMUD_TARGET STREQUAL "app")
   set(srcs "app/app_main.cpp" "app/board_system.cpp" "app/crash_log.cpp" "app/engine.cpp"
            "app/storage.cpp" "app/motion_task.cpp")
 elseif(BAYMUD_TARGET STREQUAL "cards")
-  set(srcs "cards/cards_main.cpp" "cards/cards_net.cpp" "cards/cards_store.cpp"
+  set(srcs "cards/cards_main.cpp" "cards/cards_keyboard.cpp" "cards/cards_net.cpp" "cards/cards_store.cpp"
            "cards/cards_system.cpp" "cards/cards_worker.cpp" "app/crash_log.cpp")
 elseif(BAYMUD_TARGET STREQUAL "sistra")
   set(srcs "sistra/sistra_main.cpp" "sistra/sistra_engine.cpp" "sistra/sistra_files.cpp"
