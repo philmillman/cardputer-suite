@@ -147,7 +147,8 @@ fits beside Launcher.
 ## The SD card
 
 Each firmware reads things off the microSD card: Bay Mud its LFO device charts in `/midi`,
-Sistra Cardputer its samples in `/samples`, and Workshop Cardputer its cards in `/wscards`.
+Sistra Cardputer its samples in `/samples`, and Workshop Cardputer its cards in `/wscards`
+and 8mu backups in `/8mu`.
 The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/) fills
 them from a card reader, in Chrome or Edge, writing straight to the card:
 
@@ -159,6 +160,7 @@ them from a card reader, in Chrome or Edge, writing straight to the card:
   Sistra Cardputer made from public domain recordings.
 - **Workshop Cardputer:** the catalogue, and the firmware of the cards you tick, checked
   against their hashes. `host/tools/fetch_cards.py` does the same from the command line.
+- **8mu backups:** `8mu/backup.8mu` holds all eight banks saved from the 8mu page.
 
 ## Building
 
