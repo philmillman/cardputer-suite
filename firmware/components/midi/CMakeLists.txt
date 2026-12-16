@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "src/parser.cpp" 
+  SRCS "src/parser.cpp" "src/sysex.cpp"
   INCLUDE_DIRS "include"
   )
 # The S3's FPU is single precision, so a stray double in this code is very slow.

@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "midi/parser.h"
+#include "midi/sysex.h"
 #include "usb/usb_host.h"
 
 namespace platform {
@@ -22,6 +23,9 @@ constexpr int kPendingDevices = 8;
 
 MidiHandler gHandler = nullptr;
 void* gContext = nullptr;
+SysexHandler gSysexHandler = nullptr;
+void* gSysexContext = nullptr;
+midi::SysexAssembler gSysex;
 usb_host_client_handle_t gClient = nullptr;
 
 // Owned by the client task. The event callback also runs there.
@@ -84,6 +88,24 @@ void kickOut() {
   }
 }
 
+bool queuePacket(const uint8_t packet[4]) {
+  if (!gReady.load() || !gOut) return false;
+  portENTER_CRITICAL(&gOutLock);
+  const int next = (gOutHead + 1) % kOutQueue;
+  const bool full = next == gOutTail;
+  if (!full) {
+    std::memcpy(gOutRing[gOutHead], packet, 4);
+    gOutHead = next;
+  }
+  portEXIT_CRITICAL(&gOutLock);
+  if (full) {
+    countError();
+    return false;
+  }
+  kickOut();
+  return true;
+}
+
 void onOutDone(usb_transfer_t* transfer) {
   if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
     portENTER_CRITICAL(&gStatusLock);
@@ -102,9 +124,16 @@ void onInDone(usb_transfer_t* transfer) {
   if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
     uint32_t packets = 0;
     for (int i = 0; i + 4 <= transfer->actual_num_bytes; i += 4) {
-      midi::Event e;
-      if (!midi::decodeUsbPacket(transfer->data_buffer + i, e)) continue;
+      const uint8_t* packet = transfer->data_buffer + i;
       ++packets;
+      const midi::SysexFeed feed = gSysex.feed(packet);
+      if (feed == midi::SysexFeed::Complete) {
+        if (gSysexHandler) gSysexHandler(gSysex.data(), gSysex.length(), gSysexContext);
+        continue;
+      }
+      if (feed == midi::SysexFeed::Partial) continue;
+      midi::Event e;
+      if (!midi::decodeUsbPacket(packet, e)) continue;
       if (gHandler) gHandler(e, gContext);
     }
     portENTER_CRITICAL(&gStatusLock);
@@ -133,6 +162,7 @@ void copyProduct(const usb_str_desc_t* desc, char* out, size_t size) {
 
 void closeDevice() {
   gReady.store(false);
+  gSysex.reset();
   // Pending transfers come back with NO_DEVICE once the device has gone.
   for (int i = 0; i < kCloseWaits && (gInPending || gOutBusy.load()); ++i) {
     usb_host_client_handle_events(gClient, pdMS_TO_TICKS(10));
@@ -302,6 +332,11 @@ void daemonTask(void*) {
 
 }  // namespace
 
+void usbMidiHostSetSysexHandler(SysexHandler handler, void* context) {
+  gSysexHandler = handler;
+  gSysexContext = context;
+}
+
 esp_err_t usbMidiHostBegin(MidiHandler handler, void* context) {
   gHandler = handler;
   gContext = context;
@@ -336,22 +371,19 @@ UsbHostStatus usbMidiHostStatus() {
 }
 
 bool usbMidiHostSend(const midi::Event& event) {
-  if (!gReady.load() || !gOut) return false;
   uint8_t packet[4];
   if (!midi::encodeUsbPacket(event, packet)) return false;
-  portENTER_CRITICAL(&gOutLock);
-  const int next = (gOutHead + 1) % kOutQueue;
-  const bool full = next == gOutTail;
-  if (!full) {
-    std::memcpy(gOutRing[gOutHead], packet, 4);
-    gOutHead = next;
+  return queuePacket(packet);
+}
+
+bool usbMidiHostSendSysex(const uint8_t* data, int length) {
+  if (!gReady.load() || !gOut || !data) return false;
+  uint8_t packets[midi::kMaxUsbSysexPackets * 4];
+  const int count = midi::encodeUsbSysex(data, length, packets, midi::kMaxUsbSysexPackets);
+  if (count < 0) return false;
+  for (int i = 0; i < count; ++i) {
+    if (!queuePacket(packets + i * 4)) return false;
   }
-  portEXIT_CRITICAL(&gOutLock);
-  if (full) {
-    countError();
-    return false;
-  }
-  kickOut();
   return true;
 }
 

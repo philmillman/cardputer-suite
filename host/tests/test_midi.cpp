@@ -1,6 +1,9 @@
+#include <cstring>
+
 #include "midi/event.h"
 #include "midi/parser.h"
 #include "midi/spsc_queue.h"
+#include "midi/sysex.h"
 #include "test.h"
 
 using namespace midi;
@@ -77,6 +80,65 @@ TEST(usb_packet_realtime_and_sysex) {
   CHECK_EQ(out.status, kClock);
   const uint8_t sysex[4] = {0x04, 0xF0, 1, 2};
   CHECK(!decodeUsbPacket(sysex, out));
+}
+
+TEST(usb_sysex_request_packets) {
+  const uint8_t request[] = {0xF0, 0x7D, 0x00, 0x00, 0x1F, 0xF7};
+  uint8_t packets[4 * 4] = {};
+  CHECK_EQ(encodeUsbSysex(request, sizeof(request), packets, 4), 2);
+  const uint8_t first[4] = {0x04, 0xF0, 0x7D, 0x00};
+  const uint8_t second[4] = {0x07, 0x00, 0x1F, 0xF7};
+  CHECK(std::memcmp(packets, first, 4) == 0);
+  CHECK(std::memcmp(packets + 4, second, 4) == 0);
+}
+
+TEST(usb_sysex_round_trip) {
+  uint8_t message[122] = {};
+  message[0] = 0xF0;
+  message[1] = 0x7D;
+  message[2] = 0x00;
+  message[3] = 0x00;
+  message[4] = 0x0F;
+  for (int i = 5; i < 121; ++i) message[i] = static_cast<uint8_t>(i);
+  message[121] = 0xF7;
+
+  uint8_t packets[midi::kMaxUsbSysexPackets * 4] = {};
+  const int count = encodeUsbSysex(message, sizeof(message), packets, midi::kMaxUsbSysexPackets);
+  CHECK_EQ(count, 41);
+
+  SysexAssembler assembler;
+  SysexFeed feed = SysexFeed::Ignored;
+  for (int i = 0; i < count; ++i) {
+    feed = assembler.feed(packets + i * 4);
+    CHECK(feed == (i == count - 1 ? SysexFeed::Complete : SysexFeed::Partial));
+  }
+  CHECK_EQ(assembler.length(), static_cast<int>(sizeof(message)));
+  CHECK(std::memcmp(assembler.data(), message, sizeof(message)) == 0);
+}
+
+TEST(usb_sysex_short_endings) {
+  const uint8_t two[] = {0xF0, 0xF7};
+  uint8_t packets[8] = {};
+  CHECK_EQ(encodeUsbSysex(two, sizeof(two), packets, 2), 1);
+  CHECK_EQ(packets[0], 0x06);
+  SysexAssembler assembler;
+  CHECK(assembler.feed(packets) == SysexFeed::Complete);
+  CHECK_EQ(assembler.length(), 2);
+  CHECK_EQ(assembler.data()[0], 0xF0);
+  CHECK_EQ(assembler.data()[1], 0xF7);
+}
+
+TEST(usb_sysex_ignores_normal_packets_and_aborts_partial) {
+  uint8_t note[4];
+  CHECK(encodeUsbPacket(Event::noteOn(0, 60, 100), note));
+  const uint8_t start[4] = {0x04, 0xF0, 0x01, 0x02};
+  const uint8_t end[4] = {0x06, 0xF7, 0x00, 0x00};
+  SysexAssembler assembler;
+  CHECK(assembler.feed(note) == SysexFeed::Ignored);
+  CHECK(assembler.feed(start) == SysexFeed::Partial);
+  CHECK(assembler.feed(note) == SysexFeed::Ignored);
+  CHECK(!assembler.active());
+  CHECK(assembler.feed(end) == SysexFeed::Ignored);
 }
 
 TEST(bend_extremes_clamp) {

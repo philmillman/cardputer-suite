@@ -251,6 +251,34 @@ it with nothing first. If a device doesn't power up, these remain, each untested
 - [ ] With a real TriplePlay, if you can borrow one: its current draw, and whether it
       enumerates from the chosen power option.
 
+### 8mu config probe, 2026-12-16
+
+A first look at editing a Music Thing Modular 8mu from the Cardputer, before adding it to
+Workshop Cardputer. The bring-up build asks the 8mu for its configuration over USB and shows
+the reply. It only reads: it doesn't write, change banks or touch the 8mu's settings.
+
+- [ ] Flash `bringup`: `pio run -e bringup -t upload`. It goes in the factory slot, where Bay
+      Mud lives, so flash `app` again afterwards.
+- [ ] Fn+h, then connect the 8mu with one of the power options above.
+
+What the `8mu` line means:
+
+| Line | Meaning |
+|---|---|
+| `8mu waiting: req 0 sysex 0` | No MIDI device has replied yet |
+| `8mu waiting: req 3 sysex 0` | A MIDI device is connected, but nothing came back |
+| `8mu waiting: req 3 sysex 1` | SysEx arrived, but it wasn't a config reply |
+| `8mu v1 1.5.2 bank 1 cfg 122B` | It replied; the config is readable |
+| `8mu v1 1.4.0: need firmware 1.5+` | The 16n/8mu editor protocol needs 1.5.0 or newer |
+
+The `Dev` line above it shows the VID, PID and product name the Cardputer found, and
+`Host in` counts the USB packets received. If `Dev` says `none`, it's power or the cable. If
+the device appears but `sysex` stays at 0, it's the request or the device's firmware.
+
+The probe uses the first MIDI interface on the port, the same choice `platform/usb_midi_host`
+already makes. It doesn't yet share the USB port with the Workshop Computer's boot ROM:
+Workshop Cardputer runs one host driver or the other, so that's the next firmware change.
+
 ## Unknowns only a real TriplePlay can answer
 
 We don't have one, so these stay open until one is available, or sooner if you can borrow one:

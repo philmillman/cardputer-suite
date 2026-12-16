@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "midi/spsc_queue.h"
+#include "midi/sysex.h"
 #include "platform/audio_out.h"
 #include "platform/din_midi.h"
 #include "platform/display.h"
@@ -75,6 +76,20 @@ std::atomic<bool> gSeqToggle{false};
 std::atomic<uint32_t> gUsbEvents{0};
 std::atomic<uint32_t> gDinEvents{0};
 std::atomic<uint32_t> gLastUsbEvent{0};
+
+// The 8mu config probe: ask for the controller's settings, and show what comes back.
+// Request info is 0x1F; the reply is 0x0F, and its 122 bytes are the device options and
+// the bank that's selected now.
+constexpr uint8_t kEightMuDeviceId = 6;
+constexpr uint8_t kEightMuRequest[] = {0xF0, 0x7D, 0x00, 0x00, 0x1F, 0xF7};
+std::atomic<uint32_t> gSysexMessages{0};
+std::atomic<uint32_t> gConfigRequests{0};
+std::atomic<uint32_t> gEightMuLength{0};
+std::atomic<uint32_t> gEightMuVersion{0};
+std::atomic<uint32_t> gEightMuLastRequestMs{0};
+std::atomic<uint8_t> gEightMuBank{0xFF};
+std::atomic<bool> gEightMuSeen{false};
+std::atomic<bool> gEightMuV1{false};
 std::atomic<uint32_t> gPeakCycles{0};
 std::atomic<uint32_t> gAverageCycles{0};
 std::atomic<int> gActiveVoices{0};
@@ -93,6 +108,32 @@ void onUsbMidi(const midi::Event& e, void*) {
 void onDinMidi(const midi::Event& e, void*) {
   gDinEvents.fetch_add(1, std::memory_order_relaxed);
   gDinToAudio.push(e);
+}
+
+void onUsbSysex(const uint8_t* data, int length, void*) {
+  gSysexMessages.fetch_add(1, std::memory_order_relaxed);
+  if (length < 25 || data[0] != 0xF0 || data[1] != 0x7D || data[2] != 0x00 ||
+      data[3] != 0x00 || data[4] != 0x0F || data[5] != kEightMuDeviceId ||
+      data[length - 1] != 0xF7) {
+    return;
+  }
+
+  gEightMuVersion.store((uint32_t{data[6]} << 16) | (uint32_t{data[7]} << 8) | data[8],
+                        std::memory_order_relaxed);
+  gEightMuBank.store(data[24], std::memory_order_relaxed);
+  gEightMuV1.store(data[18] == 'S' && data[19] == 'A' && data[20] == 'M' && data[21] == 'D',
+                   std::memory_order_relaxed);
+  gEightMuLength.store(static_cast<uint32_t>(length), std::memory_order_relaxed);
+  gEightMuSeen.store(true, std::memory_order_relaxed);
+  ESP_LOGI(kTag, "8mu config: %d bytes, id %u, firmware %u.%u.%u, bank %u, %s", length, data[5],
+           data[6], data[7], data[8], data[24],
+           (data[18] == 'S' && data[19] == 'A' && data[20] == 'M' && data[21] == 'D') ? "v1"
+                                                                                     : "v2");
+}
+
+void requestEightMuConfig() {
+  if (!platform::usbMidiHostSendSysex(kEightMuRequest, sizeof(kEightMuRequest))) return;
+  gConfigRequests.fetch_add(1, std::memory_order_relaxed);
 }
 
 void updateSixVoiceTest(bool hold, bool& holding) {
@@ -357,6 +398,27 @@ void drawStatus() {
                   static_cast<unsigned long>(host.packetsOut),
                   static_cast<unsigned long>(host.errors));
     print(line);
+    if (gEightMuSeen.load(std::memory_order_relaxed)) {
+      const uint32_t version = gEightMuVersion.load(std::memory_order_relaxed);
+      const unsigned major = (version >> 16) & 0xFF;
+      const unsigned minor = (version >> 8) & 0xFF;
+      const unsigned point = version & 0xFF;
+      const bool v1 = gEightMuV1.load(std::memory_order_relaxed);
+      if (v1 && (major < 1 || (major == 1 && minor < 5))) {
+        std::snprintf(line, sizeof(line), "8mu v1 %u.%u.%u: need firmware 1.5+", major, minor,
+                      point);
+      } else {
+        std::snprintf(line, sizeof(line), "8mu %s %u.%u.%u bank %u cfg %luB", v1 ? "v1" : "v2",
+                      major, minor, point,
+                      static_cast<unsigned>(gEightMuBank.load(std::memory_order_relaxed)) + 1,
+                      static_cast<unsigned long>(gEightMuLength.load(std::memory_order_relaxed)));
+      }
+    } else {
+      std::snprintf(line, sizeof(line), "8mu waiting: req %lu sysex %lu",
+                    static_cast<unsigned long>(gConfigRequests.load(std::memory_order_relaxed)),
+                    static_cast<unsigned long>(gSysexMessages.load(std::memory_order_relaxed)));
+    }
+    print(line);
   }
   std::snprintf(line, sizeof(line), "Preset %d %s", gPresetRequest.load(),
                 synth::factoryPreset(gPresetRequest.load()).name);
@@ -455,6 +517,7 @@ extern "C" void app_main(void) {
 #else
   if (gHostMode) {
     setStage("usb host");
+    platform::usbMidiHostSetSysexHandler(onUsbSysex, nullptr);
     report("USB host", platform::usbMidiHostBegin(onUsbMidi, nullptr));
   } else {
     setStage("usb");
@@ -497,6 +560,20 @@ extern "C" void app_main(void) {
       }
     }
     const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    if (gHostMode) {
+      const platform::UsbHostStatus host = platform::usbMidiHostStatus();
+      if (!host.midi) {
+        // A new device gets a fresh look, and a request straight away.
+        gEightMuSeen.store(false, std::memory_order_relaxed);
+        gEightMuLastRequestMs.store(0, std::memory_order_relaxed);
+      } else if (!gEightMuSeen.load(std::memory_order_relaxed)) {
+        const uint32_t last = gEightMuLastRequestMs.load(std::memory_order_relaxed);
+        if (last == 0 || now - last >= 1000) {
+          gEightMuLastRequestMs.store(now, std::memory_order_relaxed);
+          requestEightMuConfig();
+        }
+      }
+    }
     if (now - lastDraw >= 250) {
       lastDraw = now;
       drawStatus();
