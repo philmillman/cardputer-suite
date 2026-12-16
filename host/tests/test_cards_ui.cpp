@@ -815,6 +815,19 @@ bool valueHas(const ui::Canvas& c, int row, uint8_t color) {
   return hasColor(c, 130, rowTop(row) + 1, 222, rowTop(row) + 11, color);
 }
 
+TEST(cards_ui_system_shows_an_accessory_status) {
+  Rig r;
+  r.keys("tab tab");
+  std::snprintf(r.system.s.accessory, sizeof(r.system.s.accessory), "v1 1.5.2  bank 1");
+  r.ticks(3);
+  r.draw();
+  CHECK(hasInk(r.canvas, 18, rowTop(3) + 2, 60, rowTop(3) + 10));
+  CHECK(hasInk(r.canvas, 130, rowTop(3) + 2, 222, rowTop(3) + 10));
+  // It's information, so moving down skips it on the way to Flash mode.
+  r.keys("down down down enter");
+  CHECK_EQ(r.app.stackDepth(), 1);
+}
+
 // A catalogue of `n` plain cards, "Card 00" and on.
 void manyCards(FakeCards& cards, int n) {
   for (int i = 0; i < n; ++i) {

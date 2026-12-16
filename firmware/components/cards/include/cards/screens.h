@@ -464,6 +464,7 @@ class SystemPage : public ui::Screen {
     kBrightness,
     kWaitForKey,
     kSdCard,
+    kAccessory,  // only when the board has something to say about it, e.g. an 8mu
     kBattery,
     kMemory,
     kBlock,

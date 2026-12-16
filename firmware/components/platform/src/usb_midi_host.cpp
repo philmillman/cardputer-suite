@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "midi/parser.h"
 #include "midi/sysex.h"
+#include "platform/usb_host_start.h"
 #include "usb/usb_host.h"
 
 namespace platform {
@@ -323,13 +324,6 @@ void clientTask(void*) {
   }
 }
 
-void daemonTask(void*) {
-  for (;;) {
-    uint32_t flags = 0;
-    usb_host_lib_handle_events(portMAX_DELAY, &flags);
-  }
-}
-
 }  // namespace
 
 void usbMidiHostSetSysexHandler(SysexHandler handler, void* context) {
@@ -341,14 +335,8 @@ esp_err_t usbMidiHostBegin(MidiHandler handler, void* context) {
   gHandler = handler;
   gContext = context;
 
-  usb_host_config_t host = {};
-  host.skip_phy_setup = false;
-  host.intr_flags = ESP_INTR_FLAG_LEVEL1;
-  esp_err_t err = usb_host_install(&host);
+  esp_err_t err = usbHostStart();
   if (err != ESP_OK) return err;
-  if (xTaskCreatePinnedToCore(daemonTask, "usb_host", 4096, nullptr, 16, nullptr, 0) != pdPASS) {
-    return ESP_ERR_NO_MEM;
-  }
 
   usb_host_client_config_t client = {};
   client.is_synchronous = false;
@@ -357,6 +345,16 @@ esp_err_t usbMidiHostBegin(MidiHandler handler, void* context) {
   client.async.callback_arg = nullptr;
   err = usb_host_client_register(&client, &gClient);
   if (err != ESP_OK) return err;
+
+  // A device already plugged in when the client registers doesn't send NEW_DEV to it.
+  int listed = 0;
+  uint8_t addresses[kPendingDevices] = {};
+  if (usb_host_device_addr_list_fill(kPendingDevices, addresses, &listed) == ESP_OK) {
+    for (int i = 0; i < listed && gPendingCount < kPendingDevices; ++i) {
+      gPending[gPendingCount++] = addresses[i];
+    }
+  }
+
   if (xTaskCreatePinnedToCore(clientTask, "usb_midi_host", 4096, nullptr, 16, nullptr, 0) != pdPASS) {
     return ESP_ERR_NO_MEM;
   }

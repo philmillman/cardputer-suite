@@ -1997,6 +1997,12 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
   sd.opens = true;
 
+  if (s.accessory[0]) {
+    ui::ListRow& accessory = add(kAccessory, "8mu");
+    copyText(accessory.value, sizeof(accessory.value), s.accessory);
+    accessory.info = true;
+  }
+
   ui::ListRow& battery = add(kBattery, "Battery");
   battery.info = true;
   ui::formatBattery(s, battery.value, sizeof(battery.value), battery.valueColor);

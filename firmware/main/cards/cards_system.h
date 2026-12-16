@@ -41,9 +41,12 @@ class CardsSystem : public ui::SystemModel {
   // The worker task, for its spare stack, which goes in the status where the Bay Mud app
   // puts its sequencer task's.
   void setWorker(const class Worker* worker) { worker_ = worker; }
+  // The 8mu watcher, for the System page's 8mu row.
+  void setEightMu(const class EightMu* eightMu) { eightMu_ = eightMu; }
 
  private:
   const class Worker* worker_ = nullptr;
+  const class EightMu* eightMu_ = nullptr;
   Settings& settings_;
   platform::Display& display_;
   bool dirty_ = false;

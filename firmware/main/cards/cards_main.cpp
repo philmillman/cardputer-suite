@@ -11,6 +11,7 @@
 #include "cards_store.h"
 #include "cards_system.h"
 #include "cards_worker.h"
+#include "eightmu.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -44,6 +45,7 @@ ui::App gApp(gSystem, {cards::kBadge, false, false, ui::Manual::Workshop});
 cards::WorkshopSplash gSplash;
 
 wscards::Worker gWorker;
+wscards::EightMu gEightMu;
 cards::WriteScreen gWriteScreen(gWorker);
 cards::CardScreen gCardScreen(gWorker, gWriteScreen);
 cards::CardsScreen gCardsPage(gWorker, gCardScreen);
@@ -182,6 +184,7 @@ extern "C" void app_main(void) {
   setStage("worker");
   report("Worker", gWorker.begin());
   gSystem.setWorker(&gWorker);
+  gSystem.setEightMu(&gEightMu);
   gApp.addPage(&gCardsPage);
   gApp.addPage(&gFilesPage);
   gApp.addPage(&gComputerPage);
@@ -197,6 +200,10 @@ extern "C" void app_main(void) {
 #ifndef CARDS_SKIP_USB_HOST
   setStage("usb host");
   report("USB host", platform::usbPicobootBegin());
+  // The same port, with its own client: a MIDI device can be an 8mu while a Computer in
+  // its boot ROM would be the card writer's.
+  setStage("8mu");
+  report("8mu", gEightMu.begin());
 #endif
 
   // Errors stay readable for a while; a clean start only waits out the animation. Waiting
@@ -229,6 +236,9 @@ extern "C" void app_main(void) {
     }
     const uint32_t now = nowMs();
     gSystem.saveIfDue(now);
+#ifndef CARDS_SKIP_USB_HOST
+    gEightMu.tick(now);
+#endif
     if (now - lastDraw >= kFrameMs) {
       lastDraw = now;
       render();

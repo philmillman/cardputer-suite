@@ -149,7 +149,7 @@ after it, which is why the check takes a file in several rising runs.
 | Files | Your own `.uf2` files |
 | Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
-| System | Brightness, Press any key, SD card test, battery, free memory, Back to Bay Mud, and Flash mode |
+| System | Brightness, Press any key, SD card test, battery, free memory, Back to Bay Mud, and Flash mode; an 8mu row appears while one is connected |
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. Space changes which cards show: all of them, the ones with firmware
@@ -196,6 +196,15 @@ over WiFi.
 
 The first start after the SD card is filled spends a few seconds reading the catalogue,
 with a bar on the Cards page. After that it opens straight away.
+
+## The 8mu
+
+The same USB host also watches for a Music Thing Modular 8mu. Plug one in and the System
+page grows an `8mu` row with its firmware version and current bank, for example
+`v1 1.5.2  bank 1`. An 8mu v1 needs firmware 1.5.0 or newer; the row says so when it's too
+old. It asks the 8mu for its configuration once a second until it replies, and reads only:
+it doesn't change the 8mu's settings, bank or flash. The protocol and its tests are in
+`firmware/components/cards/src/eightmu.cpp`; the editor page comes next.
 
 The header shows **HOST** in green when a Computer is ready to be written, and amber when
 something else is plugged in.
@@ -367,6 +376,8 @@ it serves. One image per mode might: see [issue 2](https://github.com/philmillma
 |---|---|---|
 | `cards` component | `firmware/components/cards` | The UF2 check, the boot protocol, the writer and the screens. No hardware, so the desktop tests run all of it |
 | USB link | `firmware/components/platform/src/usb_picoboot.cpp` | Finds a Computer in its boot ROM and carries the writer's transfers |
+| USB host | `firmware/components/platform/src/usb_host_start.cpp` | Installs the one USB host and its daemon; the card writer and MIDI host each register a client |
+| 8mu | `firmware/components/cards/src/eightmu.cpp` | Its config protocol, and the watcher that asks for and parses the current bank |
 | The firmware | `firmware/main/cards` | Start-up, settings, and the task that runs a write while the screen keeps drawing |
 | Keyboard | `firmware/main/cards/cards_keyboard.cpp` | Finds out which Cardputer it's on, and reads its keyboard |
 

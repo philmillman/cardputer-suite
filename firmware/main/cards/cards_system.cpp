@@ -1,6 +1,7 @@
 #include "cards_system.h"
 
 #include "cards_worker.h"
+#include "eightmu.h"
 
 #include <cstdio>
 #include <cstring>
@@ -44,6 +45,7 @@ void CardsSystem::status(ui::SystemStatus& out) const {
   out.minFreeHeap = esp_get_minimum_free_heap_size();
   out.largestFreeBlock = static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT));
   std::snprintf(out.sd, sizeof(out.sd), "%s", sd_);
+  if (eightMu_) eightMu_->statusText(out.accessory, sizeof(out.accessory));
 
   const int64_t now = esp_timer_get_time();
   static ui::BatteryMonitor battery;

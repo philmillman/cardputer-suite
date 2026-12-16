@@ -39,6 +39,9 @@ struct SystemStatus {
 
   char sd[32] = "";       // e.g. "OK 29818MB" or "no card"
   char storage[32] = "";  // internal flash storage
+  // A short device-specific line for the System page, e.g. an 8mu's state. Empty hides
+  // the row.
+  char accessory[28] = "";
   int batteryMv = 0;         // 0 when it can't be read
   int batteryPercent = -1;   // -1 when unknown
   BatteryState batteryState = BatteryState::Unknown;
