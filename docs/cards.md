@@ -229,18 +229,23 @@ restored it, and the Workshop Computer's card writer still worked with the share
 
 ### 8mu editor checks on the board
 
-- [ ] The `8mu` page opens, shows the version and bank, and lists Faders & motion,
+The first full run was on 17 December 2026. Writing needed one host fix: the Cardputer
+now queues the whole SysEx before starting the USB transfer, so the 8mu sees more than
+the first three bytes at once. After that, a value written on the Cardputer appeared in
+the web editor, and a value written in the web editor appeared in the Cardputer.
+
+- [x] The `8mu` page opens, shows the version and bank, and lists Faders & motion,
       Buttons and Options.
-- [ ] Edit a fader's USB CC, write it, and see `Saved`; the 8mu sends that CC from the new
+- [x] Edit a fader's USB CC, write it, and see `Saved`; the 8mu sends that CC from the new
       number.
-- [ ] Edit its TRS channel and CC too, with a TRS synth listening.
-- [ ] Change a button's mode and values, write, and check the button on the 8mu.
-- [ ] Change an option, write, and check it on the 8mu.
-- [ ] Change bank from the page, with and without unsaved changes. No asks before
+- [x] Edit its TRS channel and CC too, with a TRS synth listening.
+- [x] Change a button's mode and values, write, and check the button on the 8mu.
+- [x] Change an option, write, and check it on the 8mu.
+- [x] Change bank from the page, with and without unsaved changes. No asks before
       discarding, and Yes switches.
-- [ ] Change bank on the 8mu itself while the page is clean, then while it has unsaved
+- [x] Change bank on the 8mu itself while the page is clean, then while it has unsaved
       changes: the page follows in the first case and warns in the second.
-- [ ] Unplug the 8mu while the page is open and plug it back in; the page recovers.
+- [x] Unplug the 8mu while the page is open and plug it back in; the page recovers.
 - [ ] With the 8mu still on the Cardputer's port, connect a Workshop Computer on the other
       side of a hub: the card writer still finds it. (Or note what the hub does.)
 
