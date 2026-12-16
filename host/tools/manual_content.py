@@ -869,11 +869,11 @@ def workshop():
         ["Faders & motion", "The 16 analogue controls, each with USB and TRS channel and CC"],
         ["Buttons", "The four buttons: channel, note or CC, and its two values"],
         ["Options", "LED flash, rotate 180 degrees, MIDI thru, and TRS type A or B"],
-        ["Monitor", "The last CC or note seen from each control and button"],
         ["Write to 8mu", "Sends the current bank and the options, then reads them back"],
-        ["Reload from 8mu", "Reads the current bank again, throwing away unsaved changes"],
+        ["Monitor", "The last CC or note seen from each control and button"],
         ["Save all banks", "Reads all eight banks and keeps them on the SD card"],
         ["Load all banks", "Writes all eight banks back, checking each one"],
+        ["Reload from 8mu", "Reads the current bank again, throwing away unsaved changes"],
     ], [90, W - 90])
     s += screens([("cards_8mu_control", "One control, for USB and TRS"),
                   ("cards_8mu_buttons", "The four buttons"),

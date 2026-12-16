@@ -547,6 +547,11 @@ void EightMuScreen::buildRows(ui::ListRow* rows, Row* ids) {
   copyText(options.value, sizeof(options.value), c.trsMode ? "TRS B" : "TRS A");
   options.opens = true;
 
+  ui::ListRow& write = add(kWrite, "Write to 8mu");
+  copyText(write.value, sizeof(write.value), dirty() ? "Enter" : "no changes");
+  write.valueColor = dirty() ? ui::kGood : ui::kTextDim;
+  write.opens = dirty();
+
   ui::ListRow& monitor = add(kMonitor, "Monitor");
   copyText(monitor.value, sizeof(monitor.value), "Enter");
   monitor.opens = true;
@@ -560,11 +565,6 @@ void EightMuScreen::buildRows(ui::ListRow* rows, Row* ids) {
   copyText(loadAll.value, sizeof(loadAll.value), backup.busy() ? "busy" : "Enter");
   loadAll.valueColor = backup.busy() ? ui::kTextDim : ui::kText;
   loadAll.opens = !backup.busy();
-
-  ui::ListRow& write = add(kWrite, "Write to 8mu");
-  copyText(write.value, sizeof(write.value), dirty() ? "Enter" : "no changes");
-  write.valueColor = dirty() ? ui::kGood : ui::kTextDim;
-  write.opens = dirty();
 
   ui::ListRow& reload = add(kReload, "Reload from 8mu");
   copyText(reload.value, sizeof(reload.value), "Enter");

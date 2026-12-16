@@ -134,8 +134,8 @@ TEST(cards_ui_8mu_page_writes_edits_and_reads_back) {
   // Down past the info status to Faders & motion, open it, then Fader 1.
   r.keys("down enter enter right back back");
   CHECK_EQ(r.app.stackDepth(), 0);
-  // Down through Buttons, Options, Monitor and the two backup rows to Write, confirm.
-  r.keys("down down down down down down enter right enter");
+  // Down through Buttons and Options to Write, confirm.
+  r.keys("down down down enter right enter");
   CHECK_EQ(r.eightMu.writes, 1);
   CHECK_EQ(r.eightMu.lastWritten.bank.usb[0].channel, 2);
   CHECK_EQ(r.app.stackDepth(), 0);
@@ -166,7 +166,7 @@ TEST(cards_ui_8mu_page_opens_the_monitor) {
   r.tick();
   r.eightMu.st.values[0] = 99;
   r.eightMu.st.valuesSeen[0] = true;
-  r.keys("down down down down enter");
+  r.keys("down down down down down enter");
   CHECK_EQ(r.app.stackDepth(), 1);
   CHECK(std::strcmp(r.app.top()->title(), "8mu monitor") == 0);
   r.draw();
@@ -178,8 +178,8 @@ TEST(cards_ui_8mu_page_saves_and_loads_all_banks) {
   Rig r;
   r.eightMu.setConfig(sampleConfig());
   r.tick();
-  // Bank, Faders, Buttons, Options, Monitor, Save all.
-  r.keys("down down down down down enter right enter");
+  // Bank, Faders, Buttons, Options, Write, Monitor, Save all.
+  r.keys("down down down down down down enter right enter");
   CHECK_EQ(r.eightMu.saves, 1);
   CHECK_EQ(r.app.stackDepth(), 0);
   // Next row is Load all.
@@ -192,8 +192,8 @@ TEST(cards_ui_8mu_page_reloads_and_reports_no_device) {
   Rig r;
   r.eightMu.setConfig(sampleConfig());
   r.tick();
-  // Bank, Faders, Buttons, Options, Monitor, Save all, Load all, Write, Reload.
-  r.keys("down down down down down down down down down enter");
+  // Bank, Faders, Buttons, Options, Write, Monitor, Save all, Load all, Reload.
+  r.keys("down down down down down down down down enter");
   CHECK_EQ(r.eightMu.reloads, 1);
 
   r.eightMu.st.midi = false;

@@ -146,10 +146,10 @@ class EightMuScreen : public ui::Screen {
     kControls,
     kButtons,
     kOptions,
+    kWrite,
     kMonitor,
     kSaveAll,
     kLoadAll,
-    kWrite,
     kReload,
     kRowCount,
   };

@@ -693,7 +693,7 @@ std::vector<CardsScenario> cardsScenarios() {
   add8mu("cards_8mu_buttons", "tab tab tab tab tab down down enter", true);
   add8mu("cards_8mu_button", "tab tab tab tab tab down down enter enter", true);
   add8mu("cards_8mu_options", "tab tab tab tab tab down down down enter", true);
-  add8mu("cards_8mu_monitor", "tab tab tab tab tab down down down down enter", true);
+  add8mu("cards_8mu_monitor", "tab tab tab tab tab down down down down down enter", true);
 
   auto catalogue = [](FakeCards& c, FakeSystem&) { fillCatalogue(c); };
   auto bootCatalogue = [](FakeCards& c, FakeSystem&) {

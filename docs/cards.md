@@ -214,14 +214,14 @@ The main page has:
 - **Buttons:** the four buttons. Each has USB and TRS channel, mode (note or CC), note or
   CC number, and velocity or on value.
 - **Options:** LED flash, rotate 180°, MIDI thru, and TRS type A or B.
-- **Monitor:** the last USB CC or note seen from each control and button.
 - **Write to 8mu:** asks first, sends the current bank and the device options, then reads
-  them back to check. **Reload from 8mu** throws away edits and reads the current bank
-  again.
+  them back to check.
+- **Monitor:** the last USB CC or note seen from each control and button.
 - **Save all banks:** steps through all eight banks, reads each, and keeps them in
   `8mu/backup.8mu` on the SD card, then restores the bank the 8mu was on.
 - **Load all banks:** writes each bank from that file back to the 8mu, checking it after
   each one, then restores the bank it started on.
+- **Reload from 8mu:** throws away edits and reads the current bank again.
 
 An 8mu v1 needs firmware 1.5.0 or newer; the page says so when it's too old. The 8mu
 reports and accepts one bank at a time, so direct editing applies to the bank it is on;
