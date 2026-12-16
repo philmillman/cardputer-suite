@@ -201,10 +201,14 @@ with a bar on the Cards page. After that it opens straight away.
 
 The same USB host also watches for a Music Thing Modular 8mu. Plug one in and the System
 page grows an `8mu` row with its firmware version and current bank, for example
-`v1 1.5.2  bank 1`. An 8mu v1 needs firmware 1.5.0 or newer; the row says so when it's too
+`v2 1.0.0  bank 8`. An 8mu v1 needs firmware 1.5.0 or newer; the row says so when it's too
 old. It asks the 8mu for its configuration once a second until it replies, and reads only:
 it doesn't change the 8mu's settings, bank or flash. The protocol and its tests are in
 `firmware/components/cards/src/eightmu.cpp`; the editor page comes next.
+
+**First board run, 16 December 2026:** a v2 8mu on firmware 1.0.0 showed `v2 1.0.0  bank 8`.
+Switching banks on the 8mu changed the row, unplugging removed it and plugging it back
+restored it, and the Workshop Computer's card writer still worked with the shared host.
 
 The header shows **HOST** in green when a Computer is ready to be written, and amber when
 something else is plugged in.
