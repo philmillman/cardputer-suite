@@ -89,23 +89,33 @@ void kickOut() {
   }
 }
 
-bool queuePacket(const uint8_t packet[4]) {
-  if (!gReady.load() || !gOut) return false;
+// Queues all of `packets` before starting a transfer. A SysEx has to reach the device
+// in large enough pieces: the 8mu's receiver ignores a first chunk of three bytes (one
+// USB-MIDI packet), so queueing the whole message first makes the first transfer carry
+// as many packets as the endpoint holds.
+bool queuePackets(const uint8_t* packets, int count) {
+  if (!gReady.load() || !gOut || !packets || count <= 0) return false;
+  bool queued = false;
   portENTER_CRITICAL(&gOutLock);
-  const int next = (gOutHead + 1) % kOutQueue;
-  const bool full = next == gOutTail;
-  if (!full) {
-    std::memcpy(gOutRing[gOutHead], packet, 4);
-    gOutHead = next;
+  const int used = (gOutHead - gOutTail + kOutQueue) % kOutQueue;
+  const int free = kOutQueue - 1 - used;
+  if (count <= free) {
+    for (int i = 0; i < count; ++i) {
+      std::memcpy(gOutRing[gOutHead], packets + i * 4, 4);
+      gOutHead = (gOutHead + 1) % kOutQueue;
+    }
+    queued = true;
   }
   portEXIT_CRITICAL(&gOutLock);
-  if (full) {
+  if (!queued) {
     countError();
     return false;
   }
   kickOut();
   return true;
 }
+
+bool queuePacket(const uint8_t packet[4]) { return queuePackets(packet, 1); }
 
 void onOutDone(usb_transfer_t* transfer) {
   if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
@@ -379,10 +389,7 @@ bool usbMidiHostSendSysex(const uint8_t* data, int length) {
   uint8_t packets[midi::kMaxUsbSysexPackets * 4];
   const int count = midi::encodeUsbSysex(data, length, packets, midi::kMaxUsbSysexPackets);
   if (count < 0) return false;
-  for (int i = 0; i < count; ++i) {
-    if (!queuePacket(packets + i * 4)) return false;
-  }
-  return true;
+  return queuePackets(packets, count);
 }
 
 }  // namespace platform
