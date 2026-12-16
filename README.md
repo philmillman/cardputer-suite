@@ -65,7 +65,8 @@ written on a computer too.
 
 Its 8mu page edits a Music Thing Modular 8mu over the same USB port: the current bank's
 fader and accelerometer channels and CCs, the four buttons, and the device options, for
-both USB and TRS. It writes the changes to the 8mu and reads them back to check.
+both USB and TRS. It writes the changes to the 8mu and reads them back to check, monitors
+what the 8mu sends, and saves or restores all eight banks on the SD card.
 
 It runs on the original Cardputer as well as the ADV, and finds out which one it's on at
 start-up. On the original, flash Workshop Cardputer on its own: Bay Mud and Sistra

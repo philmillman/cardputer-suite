@@ -130,6 +130,20 @@ TEST(cards_eightmu_encode_uses_the_update_layout) {
   CHECK_EQ(bank[80], config.bank.trsButtons[0].channel);
 }
 
+TEST(cards_eightmu_update_message_reads_back) {
+  const Config original = sampleConfig();
+  uint8_t update[kConfigLength];
+  CHECK_EQ(encode(original, update, sizeof(update)), kConfigLength);
+  Config got;
+  CHECK(parseUpdate(update, sizeof(update), got));
+  CHECK(sameSettings(original, got));
+  CHECK_EQ(got.bankIndex, original.bankIndex);
+
+  uint8_t reply[kConfigLength];
+  makeReply(original, reply);
+  CHECK(!parseUpdate(reply, sizeof(reply), got));
+}
+
 TEST(cards_eightmu_round_trips_through_the_two_layouts) {
   const Config original = sampleConfig();
   uint8_t reply[kConfigLength];

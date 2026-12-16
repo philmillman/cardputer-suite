@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstdio>
 
 #include "cards/eightmu_model.h"
 
@@ -38,6 +39,26 @@ class FakeEightMu : public cards::EightMuModel {
     return writeWorks;
   }
 
+  BackupStatus backupStatus() const override { return backup; }
+  bool saveAllBanks() override {
+    if (!st.midi) return false;
+    ++saves;
+    backup.state = backupWorks ? BackupState::Saved : BackupState::Failed;
+    backup.done = backup.total;
+    std::snprintf(backup.message, sizeof(backup.message), "%s",
+                  backupWorks ? "Saved 8 banks" : "Save failed");
+    return backupWorks;
+  }
+  bool loadAllBanks() override {
+    if (!st.midi) return false;
+    ++loads;
+    backup.state = backupWorks ? BackupState::Loaded : BackupState::Failed;
+    backup.done = backup.total;
+    std::snprintf(backup.message, sizeof(backup.message), "%s",
+                  backupWorks ? "Loaded 8 banks" : "Load failed");
+    return backupWorks;
+  }
+
   void setConfig(const cards::eightmu::Config& config) {
     st.midi = true;
     st.seen = true;
@@ -46,12 +67,16 @@ class FakeEightMu : public cards::EightMuModel {
   }
 
   Status st;
+  BackupStatus backup;
   bool reloadWorks = true;
   bool bankWorks = true;
   bool writeWorks = true;
+  bool backupWorks = true;
   int reloads = 0;
   int bankChanges = 0;
   int writes = 0;
+  int saves = 0;
+  int loads = 0;
   uint8_t lastBank = 0;
   cards::eightmu::Config lastWritten;
 };

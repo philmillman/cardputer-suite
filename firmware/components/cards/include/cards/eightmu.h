@@ -59,6 +59,10 @@ struct Config {
 // 0x0E update message, so parse() and encode() deliberately use different offsets.
 bool parse(const uint8_t* sysex, int length, Config& out);
 
+// Reads an 0x0E update message in the layout encode() writes. The backup file stores
+// these, so one file holds the device options and all eight banks.
+bool parseUpdate(const uint8_t* sysex, int length, Config& out);
+
 // Writes a complete 0x0E update message. This is the layout the 8mu's updateConfig()
 // reads: USB channels, TRS channels, USB CCs, TRS CCs, USB buttons, TRS buttons.
 int encode(const Config& config, uint8_t* out, int capacity);

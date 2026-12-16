@@ -85,6 +85,44 @@ bool parse(const uint8_t* sysex, int length, Config& out) {
   return true;
 }
 
+bool parseUpdate(const uint8_t* sysex, int length, Config& out) {
+  if (!sysex || length != kConfigLength) return false;
+  if (sysex[0] != kSysexStart || sysex[1] != kManufacturer[0] ||
+      sysex[2] != kManufacturer[1] || sysex[3] != kManufacturer[2] ||
+      sysex[4] != kUpdateConfig || sysex[5] != kDeviceId || sysex[length - 1] != kSysexEnd) {
+    return false;
+  }
+
+  Config config;
+  config.deviceId = sysex[5];
+  config.major = sysex[6];
+  config.minor = sysex[7];
+  config.patch = sysex[8];
+  config.ledFlash = sysex[kDeviceStart + 0] != 0;
+  config.ledFlashAccel = sysex[kDeviceStart + 1] != 0;
+  config.controllerFlip = sysex[kDeviceStart + 2] != 0;
+  config.midiThru = sysex[kDeviceStart + 7] != 0;
+  config.trsMode = sysex[kDeviceStart + 8];
+  config.bankIndex = sysex[kDeviceStart + 15];
+
+  const uint8_t* bank = sysex + kBankStart;
+  for (int i = 0; i < kAnalogControls; ++i) {
+    config.bank.usb[i].channel = bank[kUpdateUsbChannel + i];
+    config.bank.trs[i].channel = bank[kUpdateTrsChannel + i];
+    config.bank.usb[i].cc = bank[kUpdateUsbCc + i];
+    config.bank.trs[i].cc = bank[kUpdateTrsCc + i];
+  }
+  for (int i = 0; i < kButtons; ++i) {
+    const uint8_t* usb = bank + kUpdateUsbButton + i * 4;
+    const uint8_t* trs = bank + kUpdateTrsButton + i * 4;
+    config.bank.usbButtons[i] = {usb[0], usb[1], usb[2], usb[3]};
+    config.bank.trsButtons[i] = {trs[0], trs[1], trs[2], trs[3]};
+  }
+
+  out = config;
+  return true;
+}
+
 int encode(const Config& config, uint8_t* out, int capacity) {
   if (!out || capacity < kConfigLength) return 0;
   std::memset(out, 0, kConfigLength);

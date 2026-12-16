@@ -112,11 +112,26 @@ class EightMuOptionsScreen : public ui::Screen {
   int scroll_ = 0;
 };
 
+// What the 8mu sends over USB, for checking a mapping while you set it up.
+class EightMuMonitorScreen : public ui::Screen {
+ public:
+  explicit EightMuMonitorScreen(EightMuModel& model) : model_(model) {}
+
+  const char* title() const override { return "8mu monitor"; }
+  bool onKey(const ui::KeyAction& key, ui::App& app) override;
+  void draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) override;
+
+ private:
+  EightMuModel& model_;
+  int selected_ = 0;
+  int scroll_ = 0;
+};
+
 // The 8mu page. The main list has the bank, the device status, the three groups of
 // settings, writing the change and reading it back.
 class EightMuScreen : public ui::Screen {
  public:
-  explicit EightMuScreen(EightMuModel& model) : model_(model) {}
+  explicit EightMuScreen(EightMuModel& model) : model_(model), monitor_(model) {}
 
   const char* title() const override { return "8mu"; }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
@@ -125,9 +140,27 @@ class EightMuScreen : public ui::Screen {
   void onConfirm(int id, ui::App& app) override;
 
  private:
-  enum Row { kBank, kStatus, kControls, kButtons, kOptions, kWrite, kReload, kRowCount };
+  enum Row {
+    kBank,
+    kStatus,
+    kControls,
+    kButtons,
+    kOptions,
+    kMonitor,
+    kSaveAll,
+    kLoadAll,
+    kWrite,
+    kReload,
+    kRowCount,
+  };
   enum class Pending : uint8_t { None, Bank, Reload, Write };
-  enum Confirm { kConfirmWrite = 1, kConfirmReload, kConfirmBank };
+  enum Confirm {
+    kConfirmWrite = 1,
+    kConfirmReload,
+    kConfirmBank,
+    kConfirmSaveAll,
+    kConfirmLoadAll,
+  };
 
   bool dirty() const;
   bool ready() const;
@@ -146,6 +179,7 @@ class EightMuScreen : public ui::Screen {
   bool loaded_ = false;
   bool remoteBankChanged_ = false;
   uint32_t generation_ = 0;
+  EightMuModel::BackupState lastBackupState_ = EightMuModel::BackupState::Idle;
   Pending pending_ = Pending::None;
   int pendingBank_ = -1;
   uint32_t pendingAt_ = 0;
@@ -156,6 +190,7 @@ class EightMuScreen : public ui::Screen {
   ControlsScreen controls_;
   ButtonsScreen buttons_;
   EightMuOptionsScreen options_;
+  EightMuMonitorScreen monitor_;
 };
 
 }  // namespace cards

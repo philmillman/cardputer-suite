@@ -93,6 +93,65 @@ void drawMessage(ui::Canvas& canvas, const ui::Rect& body, const char* first, co
 
 }  // namespace
 
+// ---- Monitor ----
+
+namespace {
+
+int buildMonitorRows(const EightMuModel::Status& s, ui::ListRow* rows) {
+  int n = 0;
+  for (int i = 0; i < kAnalogCount; ++i) {
+    ui::ListRow& row = rows[n++];
+    row.label = kControlLabels[i];
+    const eightmu::Control& c = s.config.bank.usb[i];
+    if (c.channel == 0) {
+      copyText(row.value, sizeof(row.value), "off");
+      row.valueColor = ui::kTextDim;
+    } else if (!s.valuesSeen[i]) {
+      copyText(row.value, sizeof(row.value), "-");
+      row.valueColor = ui::kTextDim;
+    } else {
+      std::snprintf(row.value, sizeof(row.value), "%u", s.values[i]);
+      row.bar = static_cast<float>(s.values[i]) / 127.0f;
+      row.valueColor = ui::kText;
+    }
+  }
+  for (int i = 0; i < kButtonCount; ++i) {
+    ui::ListRow& row = rows[n++];
+    row.label = kButtonLabels[i];
+    const eightmu::Button& b = s.config.bank.usbButtons[i];
+    if (b.channel == 0) {
+      copyText(row.value, sizeof(row.value), "off");
+      row.valueColor = ui::kTextDim;
+    } else {
+      copyText(row.value, sizeof(row.value), s.buttonsPressed[i] ? "down" : "up");
+      row.valueColor = s.buttonsPressed[i] ? ui::kGood : ui::kTextDim;
+    }
+  }
+  return n;
+}
+
+}  // namespace
+
+bool EightMuMonitorScreen::onKey(const ui::KeyAction& key, ui::App& app) {
+  (void)app;
+  const EightMuModel::Status s = model_.status();
+  ui::ListRow rows[kAnalogCount + kButtonCount];
+  const int count = buildMonitorRows(s, rows);
+  return ui::moveSelection(key, rows, count, selected_);
+}
+
+void EightMuMonitorScreen::draw(ui::Canvas& canvas, const ui::Rect& body, ui::App& app) {
+  (void)app;
+  const EightMuModel::Status s = model_.status();
+  if (!s.seen) {
+    drawMessage(canvas, body, "No 8mu config", "Go back and reload", "", ui::kText);
+    return;
+  }
+  ui::ListRow rows[kAnalogCount + kButtonCount];
+  const int count = buildMonitorRows(s, rows);
+  ui::drawList(canvas, body.inset(2), rows, count, selected_, scroll_);
+}
+
 // ---- One control ----
 
 void ControlScreen::begin(eightmu::Config* config, int index) {
@@ -448,11 +507,15 @@ void EightMuScreen::buildRows(ui::ListRow* rows, Row* ids) {
   bank.opens = true;
 
   const eightmu::Config& c = editing_;
+  const EightMuModel::BackupStatus backup = model_.backupStatus();
   char version[20];
   std::snprintf(version, sizeof(version), "%s %u.%u.%u", c.samd21 ? "v1" : "v2", c.major,
                 c.minor, c.patch);
   ui::ListRow& status = add(kStatus, "Status");
-  if (pending_ == Pending::Bank) {
+  if (backup.busy() || backup.state == EightMuModel::BackupState::Failed) {
+    copyText(status.value, sizeof(status.value), backup.message);
+    status.valueColor = backup.state == EightMuModel::BackupState::Failed ? ui::kBad : ui::kInfo;
+  } else if (pending_ == Pending::Bank) {
     copyText(status.value, sizeof(status.value), "switching bank");
     status.valueColor = ui::kInfo;
   } else if (pending_ == Pending::Reload) {
@@ -483,6 +546,20 @@ void EightMuScreen::buildRows(ui::ListRow* rows, Row* ids) {
   ui::ListRow& options = add(kOptions, "Options");
   copyText(options.value, sizeof(options.value), c.trsMode ? "TRS B" : "TRS A");
   options.opens = true;
+
+  ui::ListRow& monitor = add(kMonitor, "Monitor");
+  copyText(monitor.value, sizeof(monitor.value), "Enter");
+  monitor.opens = true;
+
+  ui::ListRow& saveAll = add(kSaveAll, "Save all banks");
+  copyText(saveAll.value, sizeof(saveAll.value), backup.busy() ? "busy" : "Enter");
+  saveAll.valueColor = backup.busy() ? ui::kTextDim : ui::kText;
+  saveAll.opens = !backup.busy();
+
+  ui::ListRow& loadAll = add(kLoadAll, "Load all banks");
+  copyText(loadAll.value, sizeof(loadAll.value), backup.busy() ? "busy" : "Enter");
+  loadAll.valueColor = backup.busy() ? ui::kTextDim : ui::kText;
+  loadAll.opens = !backup.busy();
 
   ui::ListRow& write = add(kWrite, "Write to 8mu");
   copyText(write.value, sizeof(write.value), dirty() ? "Enter" : "no changes");
@@ -578,7 +655,7 @@ bool EightMuScreen::onKey(const ui::KeyAction& key, ui::App& app) {
   buildRows(rows, ids);
   selected_ = clampInt(selected_, 0, kRowCount - 1);
   if (ui::moveSelection(key, rows, kRowCount, selected_)) return true;
-  if (pending_ != Pending::None) return true;
+  if (pending_ != Pending::None || model_.backupStatus().busy()) return true;
   const Row row = ids[selected_];
   const int direction = directionOf(key);
 
@@ -609,6 +686,27 @@ bool EightMuScreen::onKey(const ui::KeyAction& key, ui::App& app) {
       options_.begin(&editing_);
       app.push(&options_);
       return true;
+    case kMonitor:
+      if (!ready()) {
+        app.toast("No 8mu config");
+      } else {
+        app.push(&monitor_);
+      }
+      return true;
+    case kSaveAll:
+      if (!ready() || dirty()) {
+        app.toast(dirty() ? "Write or reload first" : "No 8mu config");
+      } else {
+        app.confirm("Save all 8 banks to the SD card?", this, kConfirmSaveAll);
+      }
+      return true;
+    case kLoadAll:
+      if (!ready() || dirty()) {
+        app.toast(dirty() ? "Write or reload first" : "No 8mu config");
+      } else {
+        app.confirm("Write all 8 banks from the SD card?", this, kConfirmLoadAll);
+      }
+      return true;
     case kWrite:
       beginWrite(app);
       return true;
@@ -627,10 +725,24 @@ void EightMuScreen::onConfirm(int id, ui::App& app) {
     beginReload(app, true);
   } else if (id == kConfirmBank) {
     sendBankChange(pendingBank_, app);
+  } else if (id == kConfirmSaveAll) {
+    app.toast(model_.saveAllBanks() ? "Saving all banks" : "Can't start the save");
+  } else if (id == kConfirmLoadAll) {
+    app.toast(model_.loadAllBanks() ? "Loading all banks" : "Can't start the load");
   }
 }
 
 void EightMuScreen::tick(uint32_t nowMs, ui::App& app) {
+  const EightMuModel::BackupStatus backup = model_.backupStatus();
+  if (backup.state != lastBackupState_) {
+    lastBackupState_ = backup.state;
+    if (backup.state == EightMuModel::BackupState::Saved ||
+        backup.state == EightMuModel::BackupState::Loaded ||
+        backup.state == EightMuModel::BackupState::Failed) {
+      app.toast(backup.message);
+    }
+  }
+
   const EightMuModel::Status st = model_.status();
   if (!st.midi) {
     loaded_ = false;

@@ -641,6 +641,11 @@ void fillEightMu(FakeEightMu& e) {
     c.bank.trsButtons[i] = {1, 0, static_cast<uint8_t>(36 + i), 100};
   }
   e.setConfig(c);
+  for (int i = 0; i < cards::eightmu::kAnalogControls; ++i) {
+    e.st.values[i] = static_cast<uint8_t>(i * 8);
+    e.st.valuesSeen[i] = true;
+  }
+  e.st.buttonsPressed[0] = true;
 }
 
 cards::WriteResult failure(cards::WriteError error) {
@@ -688,6 +693,7 @@ std::vector<CardsScenario> cardsScenarios() {
   add8mu("cards_8mu_buttons", "tab tab tab tab tab down down enter", true);
   add8mu("cards_8mu_button", "tab tab tab tab tab down down enter enter", true);
   add8mu("cards_8mu_options", "tab tab tab tab tab down down down enter", true);
+  add8mu("cards_8mu_monitor", "tab tab tab tab tab down down down down enter", true);
 
   auto catalogue = [](FakeCards& c, FakeSystem&) { fillCatalogue(c); };
   auto bootCatalogue = [](FakeCards& c, FakeSystem&) {

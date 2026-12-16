@@ -43,6 +43,34 @@
         0.1.0 or 0.1.0-dev, whichever build they have.</p>
     </header>
 
+    <section class="step release workshop-cardputer" id="workshop-cardputer-v0.6.0">
+      <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.6.0</span>
+        <h2>Edit an 8mu</h2></div>
+      <p class="dim">17 December 2026</p>
+      <p>Workshop Cardputer now edits a Music Thing Modular 8mu over the same USB-C port as
+        the Workshop Computer. Read and change its faders, motion axes, four buttons and
+        device options on the board, with no computer.</p>
+      <ul class="steps">
+        <li><strong>Banks:</strong> choose one with left and right, or Enter for the next.
+          Unsaved changes ask before the bank changes.</li>
+        <li><strong>Faders &amp; motion:</strong> each of the 16 controls has USB and TRS
+          channel and CC. Channel 0 turns it off.</li>
+        <li><strong>Buttons:</strong> channel, note or CC mode, number, and velocity or on
+          value, for USB and TRS.</li>
+        <li><strong>Options:</strong> LED flash, rotate 180 degrees, MIDI thru, and TRS type
+          A or B.</li>
+        <li><strong>Write and reload:</strong> writing sends the current bank and options,
+          then reads them back to check. Reload throws away edits and reads again.</li>
+        <li><strong>Monitor:</strong> shows the last CC or note seen from each control and
+          button while the 8mu is played.</li>
+        <li><strong>Save all banks and Load all banks:</strong> keeps all eight banks in
+          <code>8mu/backup.8mu</code> on the SD card, and writes them back with a check after
+          each one.</li>
+        <li>The Workshop Computer and 8mu share the one USB-C port, so they take turns unless
+          a hub works for both. An 8mu v1 needs firmware 1.5.0 or newer.</li>
+      </ul>
+    </section>
+
     <section class="step release workshop-cardputer" id="workshop-cardputer-v0.5.1">
       <div class="chapter-head"><span class="firmware">Workshop Cardputer</span><span class="pill">0.5.1</span>
         <h2>On the original Cardputer</h2></div>

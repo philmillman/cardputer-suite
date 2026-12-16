@@ -214,14 +214,19 @@ The main page has:
 - **Buttons:** the four buttons. Each has USB and TRS channel, mode (note or CC), note or
   CC number, and velocity or on value.
 - **Options:** LED flash, rotate 180°, MIDI thru, and TRS type A or B.
+- **Monitor:** the last USB CC or note seen from each control and button.
 - **Write to 8mu:** asks first, sends the current bank and the device options, then reads
   them back to check. **Reload from 8mu** throws away edits and reads the current bank
   again.
+- **Save all banks:** steps through all eight banks, reads each, and keeps them in
+  `8mu/backup.8mu` on the SD card, then restores the bank the 8mu was on.
+- **Load all banks:** writes each bank from that file back to the 8mu, checking it after
+  each one, then restores the bank it started on.
 
 An 8mu v1 needs firmware 1.5.0 or newer; the page says so when it's too old. The 8mu
-reports and accepts one bank at a time, so this edits the bank it is on. Saving all eight
-banks on the SD card, and a live monitor, are still to come. The protocol and its tests
-are in `firmware/components/cards/src/eightmu.cpp`.
+reports and accepts one bank at a time, so direct editing applies to the bank it is on;
+the backup rows are what cover all eight. The protocol and its tests are in
+`firmware/components/cards/src/eightmu.cpp`.
 
 **First board run, 16 December 2026:** a v2 8mu on firmware 1.0.0 showed `v2 1.0.0  bank 8`.
 Switching banks on the 8mu changed the row, unplugging removed it and plugging it back
@@ -246,6 +251,9 @@ the web editor, and a value written in the web editor appeared in the Cardputer.
 - [x] Change bank on the 8mu itself while the page is clean, then while it has unsaved
       changes: the page follows in the first case and warns in the second.
 - [x] Unplug the 8mu while the page is open and plug it back in; the page recovers.
+- [ ] Save all banks, change a value in one, load the backup, and check that every bank
+      came back.
+- [ ] Monitor shows the fader, motion and button values as they are moved.
 - [ ] With the 8mu still on the Cardputer's port, connect a Workshop Computer on the other
       side of a hub: the card writer still finds it. (Or note what the hub does.)
 

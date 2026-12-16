@@ -869,12 +869,16 @@ def workshop():
         ["Faders & motion", "The 16 analogue controls, each with USB and TRS channel and CC"],
         ["Buttons", "The four buttons: channel, note or CC, and its two values"],
         ["Options", "LED flash, rotate 180 degrees, MIDI thru, and TRS type A or B"],
+        ["Monitor", "The last CC or note seen from each control and button"],
         ["Write to 8mu", "Sends the current bank and the options, then reads them back"],
         ["Reload from 8mu", "Reads the current bank again, throwing away unsaved changes"],
+        ["Save all banks", "Reads all eight banks and keeps them on the SD card"],
+        ["Load all banks", "Writes all eight banks back, checking each one"],
     ], [90, W - 90])
     s += screens([("cards_8mu_control", "One control, for USB and TRS"),
                   ("cards_8mu_buttons", "The four buttons"),
-                  ("cards_8mu_options", "The options for the whole device")])
+                  ("cards_8mu_options", "The options for the whole device"),
+                  ("cards_8mu_monitor", "The monitor, as the 8mu is played")])
     s += [P("On a control, <k>Enter</k> types a channel or CC and the arrows step it; Shift or "
             "Fn takes bigger steps. Channel 0 turns that output off. On a button, mode chooses "
             "between a note and a CC, and the two values are the note and velocity, or the CC "
@@ -883,6 +887,10 @@ def workshop():
             "asks for it back to check; the status says <m>Saved</m>, or tells you it didn't "
             "arrive. An 8mu v1 needs firmware 1.5.0 or newer. The Cardputer has one USB-C port, "
             "so the 8mu and a Workshop Computer take turns unless a hub works for both.")]
+    s += [P("Save all banks steps through the banks, reads each, and keeps them in "
+            "<m>8mu/backup.8mu</m> on the SD card. Load all banks writes each one back and "
+            "checks it. Both take a few seconds and need the current changes written or "
+            "reloaded first.")]
 
     # ---- Network
     s += chapter("NET", "WiFi",
@@ -920,6 +928,7 @@ def workshop():
 /wscards/local/             your own .uf2 files
 /wscards/notes/<id>.txt     your note on each card
 /wscards/scores.txt         the stars you've given cards
+/8mu/backup.8mu            all eight banks of an 8mu, saved from its page
 """)
     s += [P("With WiFi, Update the catalogue fills the card, and each firmware arrives the first "
             "time it's written. Without WiFi, fill the card from a computer with a card reader: "
