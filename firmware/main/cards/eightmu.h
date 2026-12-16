@@ -1,16 +1,17 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
+#include "cards/eightmu_model.h"
 #include "esp_err.h"
 
 namespace wscards {
 
-// Watches the USB port for an 8mu and asks for its current configuration. This is the
-// first half of the 8mu editor: the protocol is in cards/eightmu, and this keeps the
-// hardware side on its own task while the screens read the result. It never writes to
-// the 8mu yet.
-class EightMu {
+// Watches the USB port for an 8mu and asks for its current configuration. The protocol is
+// in cards/eightmu; this keeps the hardware side on its own task while the screens read
+// the result.
+class EightMu : public cards::EightMuModel {
  public:
   // Starts the USB MIDI host and its SysEx handler. Safe after usbPicobootBegin(): both
   // drivers share the installed USB host and have their own clients.
@@ -19,6 +20,11 @@ class EightMu {
   // Call from the UI loop. Asks again once a second until the 8mu replies.
   void tick(uint32_t nowMs);
 
+  Status status() const override;
+  bool reload() override;
+  bool write(const cards::eightmu::Config& config) override;
+  bool selectBank(uint8_t bank) override;
+
   // A short line for the System page, e.g. "v1 1.5.2 bank 1". Empty when no MIDI device
   // is on the port, so the row can stay out of the page.
   void statusText(char* out, int size) const;
@@ -26,14 +32,13 @@ class EightMu {
  private:
   static void onSysex(const uint8_t* data, int length, void* context);
   void handleSysex(const uint8_t* data, int length);
+  bool sendRequest(uint32_t nowMs);
 
+  mutable std::mutex configMutex_;
+  cards::eightmu::Config config_;
   std::atomic<bool> midi_{false};
   std::atomic<bool> seen_{false};
-  std::atomic<bool> samd21_{false};
-  std::atomic<uint8_t> bank_{0};
-  std::atomic<uint8_t> major_{0};
-  std::atomic<uint8_t> minor_{0};
-  std::atomic<uint8_t> patch_{0};
+  std::atomic<uint32_t> generation_{0};
   std::atomic<uint32_t> lastRequestMs_{0};
   std::atomic<uint32_t> requests_{0};
 };

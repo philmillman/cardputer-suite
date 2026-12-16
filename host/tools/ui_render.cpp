@@ -10,10 +10,12 @@
 #include <string>
 #include <vector>
 
+#include "cards/eightmu_screens.h"
 #include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "cards/splash.h"
 #include "fake_cards.h"
+#include "fake_eightmu.h"
 #include "fake_seq.h"
 #include "fake_synth.h"
 #include "fake_system.h"
@@ -494,6 +496,8 @@ struct CardsPages {
   FakeNet net;
   cards::NetworkScreen network{net};
   cards::SystemPage system;
+  FakeEightMu eightMu;
+  cards::EightMuScreen eightMuPage{eightMu};
 };
 
 struct CardsScenario {
@@ -509,6 +513,7 @@ struct CardsScenario {
   std::function<void(FakeNet&)> netAfter;
   // Typed after the keys, a character at a time with Shift where it needs it.
   const char* typed = nullptr;
+  std::function<void(FakeEightMu&)> eightMuSetUp;
 };
 
 // Makes the fake system look like the board in host mode with the cable's state.
@@ -621,6 +626,23 @@ void fillCatalogue(FakeCards& c) {
             {{"Zinc Phaser", 100 * k, true, false}});
 }
 
+void fillEightMu(FakeEightMu& e) {
+  cards::eightmu::Config c;
+  c.major = 1;
+  c.minor = 0;
+  c.patch = 0;
+  c.bankIndex = 7;
+  for (int i = 0; i < cards::eightmu::kAnalogControls; ++i) {
+    c.bank.usb[i] = {1, static_cast<uint8_t>(34 + i)};
+    c.bank.trs[i] = {1, static_cast<uint8_t>(34 + i)};
+  }
+  for (int i = 0; i < cards::eightmu::kButtons; ++i) {
+    c.bank.usbButtons[i] = {1, 0, static_cast<uint8_t>(36 + i), 100};
+    c.bank.trsButtons[i] = {1, 0, static_cast<uint8_t>(36 + i), 100};
+  }
+  e.setConfig(c);
+}
+
 cards::WriteResult failure(cards::WriteError error) {
   cards::WriteResult r;
   r.error = error;
@@ -634,7 +656,8 @@ std::vector<CardsScenario> cardsScenarios() {
                  std::function<void(FakeCards&, FakeSystem&)> setUp,
                  std::function<void(FakeCards&)> after = nullptr) {
     list.push_back(
-        {name, keys, std::move(setUp), std::move(after), false, nullptr, nullptr, nullptr});
+        {name, keys, std::move(setUp), std::move(after), false, nullptr, nullptr, nullptr,
+         nullptr});
   };
   auto files = [](FakeCards& c, FakeSystem&) { fillFiles(c); };
   auto computer = [](cards::Link link) {
@@ -652,6 +675,19 @@ std::vector<CardsScenario> cardsScenarios() {
   auto fail = [&](const char* name, cards::WriteResult result) {
     add(name, kStart, boot, [result](FakeCards& c) { c.finish(result); });
   };
+
+  auto eightMu = [](FakeCards&, FakeSystem&) {};
+  auto add8mu = [&](const char* name, const char* keys, bool ready) {
+    add(name, keys, eightMu);
+    if (ready) list.back().eightMuSetUp = [](FakeEightMu& e) { fillEightMu(e); };
+  };
+  add8mu("cards_8mu_none", "tab tab tab tab tab", false);
+  add8mu("cards_8mu", "tab tab tab tab tab", true);
+  add8mu("cards_8mu_controls", "tab tab tab tab tab down enter", true);
+  add8mu("cards_8mu_control", "tab tab tab tab tab down enter enter", true);
+  add8mu("cards_8mu_buttons", "tab tab tab tab tab down down enter", true);
+  add8mu("cards_8mu_button", "tab tab tab tab tab down down enter enter", true);
+  add8mu("cards_8mu_options", "tab tab tab tab tab down down down enter", true);
 
   auto catalogue = [](FakeCards& c, FakeSystem&) { fillCatalogue(c); };
   auto bootCatalogue = [](FakeCards& c, FakeSystem&) {
@@ -857,7 +893,7 @@ std::vector<CardsScenario> cardsScenarios() {
                     const char* typed = nullptr,
                     std::function<void(FakeCards&, FakeSystem&)> cardsSetUp = nullptr) {
     CardsScenario scenario{name, keys, cardsSetUp ? cardsSetUp : [](FakeCards&, FakeSystem&) {},
-                           nullptr, true, std::move(setUp), std::move(after), typed};
+                           nullptr, true, std::move(setUp), std::move(after), typed, nullptr};
     list.push_back(std::move(scenario));
   };
   using cards::NetError;
@@ -964,6 +1000,7 @@ int renderCards(const std::string& outDir, int scale) {
       pages.catalogue.setNet(&pages.net);
     }
     if (scenario.netSetUp) scenario.netSetUp(pages.net);
+    if (scenario.eightMuSetUp) scenario.eightMuSetUp(pages.eightMu);
     syncCardsSystem(pages.model, system);
     ui::App app(system, {cards::kBadge, false, false, ui::Manual::Workshop});
     app.addPage(&pages.catalogue);
@@ -971,6 +1008,7 @@ int renderCards(const std::string& outDir, int scale) {
     app.addPage(&pages.computer);
     app.addPage(&pages.network);
     app.addPage(&pages.system);
+    app.addPage(&pages.eightMuPage);
     uint32_t now = 1000;
     app.tick(now);
     for (const ui::RawKey& key : parseKeys(scenario.keys)) {

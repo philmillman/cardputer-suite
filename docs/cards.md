@@ -150,6 +150,7 @@ after it, which is why the check takes a file in several rising runs.
 | Computer | Whether a Computer is connected and ready, how to connect one, what's on the card in its slot, and a way to restart it |
 | Network | WiFi: joining a network, updating the catalogue, turning it off |
 | System | Brightness, Press any key, SD card test, battery, free memory, Back to Bay Mud, and Flash mode; an 8mu row appears while one is connected |
+| 8mu | Editing a Music Thing Modular 8mu's current bank and device options |
 
 On the Cards page, `,` and `/` move a screenful, and a letter or digit jumps to the next
 card starting with it. Space changes which cards show: all of them, the ones with firmware
@@ -199,16 +200,49 @@ with a bar on the Cards page. After that it opens straight away.
 
 ## The 8mu
 
-The same USB host also watches for a Music Thing Modular 8mu. Plug one in and the System
-page grows an `8mu` row with its firmware version and current bank, for example
-`v2 1.0.0  bank 8`. An 8mu v1 needs firmware 1.5.0 or newer; the row says so when it's too
-old. It asks the 8mu for its configuration once a second until it replies, and reads only:
-it doesn't change the 8mu's settings, bank or flash. The protocol and its tests are in
-`firmware/components/cards/src/eightmu.cpp`; the editor page comes next.
+The same USB host also watches for a Music Thing Modular 8mu, and the 8mu page edits it
+from the Cardputer.
+
+The main page has:
+
+- **Bank:** left and right, or Enter for the next bank, send a Program Change to the 8mu.
+  Changing bank with unsaved edits asks first.
+- **Status:** the version and whether the page has unsaved changes. It also says when the
+  8mu has changed bank on its own.
+- **Faders & motion:** the 16 analogue controls. Each has a USB and a TRS channel and CC;
+  channel 0 turns it off. Enter opens a field for typing, and the arrows step it.
+- **Buttons:** the four buttons. Each has USB and TRS channel, mode (note or CC), note or
+  CC number, and velocity or on value.
+- **Options:** LED flash, rotate 180°, MIDI thru, and TRS type A or B.
+- **Write to 8mu:** asks first, sends the current bank and the device options, then reads
+  them back to check. **Reload from 8mu** throws away edits and reads the current bank
+  again.
+
+An 8mu v1 needs firmware 1.5.0 or newer; the page says so when it's too old. The 8mu
+reports and accepts one bank at a time, so this edits the bank it is on. Saving all eight
+banks on the SD card, and a live monitor, are still to come. The protocol and its tests
+are in `firmware/components/cards/src/eightmu.cpp`.
 
 **First board run, 16 December 2026:** a v2 8mu on firmware 1.0.0 showed `v2 1.0.0  bank 8`.
 Switching banks on the 8mu changed the row, unplugging removed it and plugging it back
 restored it, and the Workshop Computer's card writer still worked with the shared host.
+
+### 8mu editor checks on the board
+
+- [ ] The `8mu` page opens, shows the version and bank, and lists Faders & motion,
+      Buttons and Options.
+- [ ] Edit a fader's USB CC, write it, and see `Saved`; the 8mu sends that CC from the new
+      number.
+- [ ] Edit its TRS channel and CC too, with a TRS synth listening.
+- [ ] Change a button's mode and values, write, and check the button on the 8mu.
+- [ ] Change an option, write, and check it on the 8mu.
+- [ ] Change bank from the page, with and without unsaved changes. No asks before
+      discarding, and Yes switches.
+- [ ] Change bank on the 8mu itself while the page is clean, then while it has unsaved
+      changes: the page follows in the first case and warns in the second.
+- [ ] Unplug the 8mu while the page is open and plug it back in; the page recovers.
+- [ ] With the 8mu still on the Cardputer's port, connect a Workshop Computer on the other
+      side of a hub: the card writer still finds it. (Or note what the hub does.)
 
 The header shows **HOST** in green when a Computer is ready to be written, and amber when
 something else is plugged in.

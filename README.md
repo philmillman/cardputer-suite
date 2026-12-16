@@ -11,7 +11,7 @@ the original Cardputer.
 
 | [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) |
 |---|---|---|
-| Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards | Portative sampler and step sequencer |
+| Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards and edits an 8mu | Portative sampler and step sequencer |
 | [Manual](docs/bay-mud-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=baymud) | [Manual](docs/workshop-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=workshop) | [Manual](docs/sistra-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=sistra) |
 
 ## Bay Mud
@@ -62,6 +62,10 @@ files from the SD card. Every write is checked first, read back afterwards, and 
 Computer is restarted into the new firmware. You can give each card stars and keep a note
 on it, to remember what you've tried; both are plain text on the SD card, so notes can be
 written on a computer too.
+
+Its 8mu page edits a Music Thing Modular 8mu over the same USB port: the current bank's
+fader and accelerometer channels and CCs, the four buttons, and the device options, for
+both USB and TRS. It writes the changes to the 8mu and reads them back to check.
 
 It runs on the original Cardputer as well as the ADV, and finds out which one it's on at
 start-up. On the original, flash Workshop Cardputer on its own: Bay Mud and Sistra

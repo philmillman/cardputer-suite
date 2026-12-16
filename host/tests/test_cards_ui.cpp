@@ -7,8 +7,10 @@
 #include <string>
 
 #include "../tools/fake_cards.h"
+#include "../tools/fake_eightmu.h"
 #include "../tools/fake_system.h"
 #include "../tools/key_script.h"
+#include "cards/eightmu_screens.h"
 #include "cards/local_files.h"
 #include "cards/net_screens.h"
 #include "cards/screens.h"
@@ -24,6 +26,7 @@ namespace {
 // The Workshop Cardputer's pages in a real App, over fakes.
 struct Rig {
   FakeCards cards;
+  FakeEightMu eightMu;
   FakeSystem system;
   ui::App app{system, {kBadge, false, false, ui::Manual::Workshop}};
   WriteScreen write{cards};
@@ -32,6 +35,7 @@ struct Rig {
   FilesScreen files{cards, write};
   ComputerScreen computer{cards};
   SystemPage systemPage;
+  EightMuScreen eightMuPage{eightMu};
   ui::Canvas canvas;
   uint32_t now = 1000;
 
@@ -42,6 +46,7 @@ struct Rig {
     app.addPage(&files);
     app.addPage(&computer);
     app.addPage(&systemPage);
+    app.addPage(&eightMuPage);
     cards.addFile("Chord Blimey.uf2", 262144);
     cards.addFile("Simple MIDI.UF2", 1572864);
     cards.addFile("Sample Slicer.uf2", 16777216);
@@ -839,7 +844,7 @@ void manyCards(FakeCards& cards, int n) {
 
 }  // namespace
 
-TEST(cards_ui_pages_are_cards_files_computer_system) {
+TEST(cards_ui_pages_are_cards_files_computer_system_8mu) {
   Rig r(true);
   CHECK_EQ(r.app.page(), 0);
   CHECK(r.app.top() == &r.catalogue);
@@ -850,6 +855,8 @@ TEST(cards_ui_pages_are_cards_files_computer_system) {
   CHECK(r.app.top() == &r.computer);
   r.keys("tab");
   CHECK(r.app.top() == &r.systemPage);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.eightMuPage);
   r.keys("tab");
   CHECK(r.app.top() == &r.catalogue);
 }
@@ -1974,6 +1981,8 @@ struct NetRig {
   ComputerScreen computer{cards};
   NetworkScreen network{net};
   SystemPage systemPage;
+  FakeEightMu eightMu;
+  EightMuScreen eightMuPage{eightMu};
   ui::Canvas canvas;
   uint32_t now = 1000;
 
@@ -1985,6 +1994,7 @@ struct NetRig {
     app.addPage(&computer);
     app.addPage(&network);
     app.addPage(&systemPage);
+    app.addPage(&eightMuPage);
     app.tick(now);
     cards.addCard("Alpha Delay", 'R', "1.0", "Ann", "Echoes.", "More.",
                   {{"Alpha Delay", 262144, true, false}});
@@ -2031,15 +2041,17 @@ struct NetRig {
 
 }  // namespace
 
-TEST(cards_ui_net_pages_are_cards_files_computer_network_system) {
+TEST(cards_ui_net_pages_are_cards_files_computer_network_system_8mu) {
   NetRig r;
-  CHECK_EQ(r.app.pageCount(), 5);
+  CHECK_EQ(r.app.pageCount(), 6);
   CHECK(r.app.top() == &r.catalogue);
   r.keys("tab tab tab");
   CHECK(r.app.top() == &r.network);
   CHECK(std::strcmp(r.network.title(), "Network") == 0);
   r.keys("tab");
   CHECK(r.app.top() == &r.systemPage);
+  r.keys("tab");
+  CHECK(r.app.top() == &r.eightMuPage);
   r.keys("tab");
   CHECK(r.app.top() == &r.catalogue);
 }

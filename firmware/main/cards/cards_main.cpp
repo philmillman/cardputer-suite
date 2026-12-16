@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "../app/crash_log.h"
+#include "cards/eightmu_screens.h"
 #include "cards/net_screens.h"
 #include "cards/screens.h"
 #include "cards/splash.h"
@@ -53,6 +54,7 @@ cards::FilesScreen gFilesPage(gWorker, gWriteScreen);
 cards::ComputerScreen gComputerPage(gWorker);
 cards::NetworkScreen gNetworkPage(gWorker);
 cards::SystemPage gSystemPage;
+cards::EightMuScreen gEightMuPage(gEightMu);
 
 // Kept across a reset, so after a crash the next start can say how far it got.
 constexpr uint32_t kStageMagic = 0x5354414Eu;
@@ -190,6 +192,7 @@ extern "C" void app_main(void) {
   gApp.addPage(&gComputerPage);
   gApp.addPage(&gNetworkPage);
   gApp.addPage(&gSystemPage);
+  gApp.addPage(&gEightMuPage);
   // A card's page can fetch its firmware, and shows the fetch on the Network page's
   // progress screen.
   gCardScreen.setNet(&gWorker, &gNetworkPage.jobScreen());

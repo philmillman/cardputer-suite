@@ -636,6 +636,7 @@ def workshop():
          "card is in its slot, and restarting it"],
         ["<m>Network</m>", "WiFi: joining a network, updating the catalogue, turning it off"],
         ["<m>System</m>", "Brightness, the SD card, battery, memory, Bay Mud and the flasher"],
+        ["<m>8mu</m>", "Editing a Music Thing Modular 8mu's current bank and options"],
     ], [62, W - 62])
     s += h2("Power on")
     s += screens([("cards_splash_waiting", "The splash, waiting for a key"),
@@ -853,6 +854,35 @@ def workshop():
     s += [P("It says so when the card holds something the site doesn't list, such as your own "
             "build or an older version, and when nothing came back but empty space, which is how "
             "both a blank card and an empty slot read.")]
+
+    # ---- 8mu
+    s += chapter("8MU", "The 8mu",
+                 "The 8mu page edits a Music Thing Modular 8mu over the same USB-C port. It "
+                 "changes the bank the 8mu is on, and the settings that apply to the whole "
+                 "device.")
+    s += screens([("cards_8mu", "The 8mu page, on bank 8"),
+                  ("cards_8mu_controls", "Its faders and motion axes")])
+    s += table([
+        ["Row", "What it does"],
+        ["Bank", "Left and right, or Enter, choose a bank. The 8mu changes to it at once"],
+        ["Status", "The version, and whether there are unsaved changes"],
+        ["Faders & motion", "The 16 analogue controls, each with USB and TRS channel and CC"],
+        ["Buttons", "The four buttons: channel, note or CC, and its two values"],
+        ["Options", "LED flash, rotate 180 degrees, MIDI thru, and TRS type A or B"],
+        ["Write to 8mu", "Sends the current bank and the options, then reads them back"],
+        ["Reload from 8mu", "Reads the current bank again, throwing away unsaved changes"],
+    ], [90, W - 90])
+    s += screens([("cards_8mu_control", "One control, for USB and TRS"),
+                  ("cards_8mu_buttons", "The four buttons"),
+                  ("cards_8mu_options", "The options for the whole device")])
+    s += [P("On a control, <k>Enter</k> types a channel or CC and the arrows step it; Shift or "
+            "Fn takes bigger steps. Channel 0 turns that output off. On a button, mode chooses "
+            "between a note and a CC, and the two values are the note and velocity, or the CC "
+            "and its value.")]
+    s += [P("The 8mu sends and accepts one bank at a time. Writing sends the current bank, then "
+            "asks for it back to check; the status says <m>Saved</m>, or tells you it didn't "
+            "arrive. An 8mu v1 needs firmware 1.5.0 or newer. The Cardputer has one USB-C port, "
+            "so the 8mu and a Workshop Computer take turns unless a hub works for both.")]
 
     # ---- Network
     s += chapter("NET", "WiFi",
