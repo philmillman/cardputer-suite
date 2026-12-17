@@ -1,4 +1,4 @@
-schema: https://instrument-firmware.example/info/v1.json
+schema: https://schema.ifw-wg.org/info/v1.json
 id: ent_N1BA0W7KF98SFTYQC7AD0Q9V60
 name: Sistra Cardputer
 kind: firmware
