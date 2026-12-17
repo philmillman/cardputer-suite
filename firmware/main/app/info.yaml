@@ -1,0 +1,28 @@
+schema: https://instrument-firmware.example/info/v1.json
+id: ent_Q0MH1NRMEKHGV9WNH8V1SMYA74
+name: Bay Mud
+kind: firmware
+summary: >-
+  Cardputer-ADV firmware with three modes: a six-voice guitar synth played one voice per string from a Fishman TriplePlay, an 8-track polyphonic MIDI sequencer, and 16 LFOs and envelopes sent as CCs to external gear.
+firmware_type: full-replacement
+license_notes: >-
+  The midi/ device charts are CC BY-SA 4.0, mostly from pencilresearch/midi. The BMI270 config is BSD-3-Clause. The Bay Mud name and logo belong to their owners and are used with permission, outside the MIT License. THIRD_PARTY_NOTICES.md lists the libraries in the images.
+hosts:
+  - m5stack-cardputer # Cardputer-ADV only; the hardware registry has no Cardputer-ADV record yet
+release_tags: "bay-mud-v*"
+install:
+  preserves: [user-data]
+artifacts:
+  - name: Web installer
+    method: installer
+    url: https://cardputer.philmill.dev
+  - name: Images and esptool command
+    release_asset: "bay-mud-*.zip"
+    format: zip
+media:
+  - {type: image, url: "https://cardputer.philmill.dev/manual/bay-mud/cover.png", alt: "Bay Mud's start-up screen"}
+links:
+  manual: https://cardputer.philmill.dev/manual/bay-mud/
+x-altstrument:
+  schema: https://altstrument.org/schema/x-altstrument/v1.json
+  slug: bay-mud

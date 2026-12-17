@@ -1,0 +1,15 @@
+# Shared by the three firmwares in this repo. Each has its own info.yaml
+# next to its code in firmware/main/<dir>. See https://github.com/ifw-working-group/ifw-core
+schema: https://instrument-firmware.example/ifw/v1.json
+entries: ["firmware/main/*"]
+defaults:
+  authors: [{ name: philmillman, url: https://github.com/philmillman }]
+  license: MIT
+  homepage: https://cardputer.philmill.dev
+  runtime: [on-device]
+  built_with:
+    languages: [cpp, c]
+    toolchain: [esp-idf]
+  install:
+    mechanism: [web-installer]
+    writes: [bootloader, app-region]

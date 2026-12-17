@@ -1,0 +1,31 @@
+schema: https://instrument-firmware.example/info/v1.json
+id: ent_RJNDMHQZVN6N7XJRZ5EM4GHZDR
+name: Workshop Cardputer
+kind: tool
+summary: >-
+  Cardputer and Cardputer-ADV firmware that writes Workshop System Computer program cards over USB without a laptop, fetching any card in the official catalogue over Wi-Fi or taking your own .uf2 files from the SD card, and edits a Music Thing 8mu.
+tool_role: [flasher, editor]
+license_notes: >-
+  Music Thing Modular's Workshop Computer artwork in firmware/components/cards/assets/ is used with permission. No card firmware is kept in the repository; each card stays under the licence its catalogue entry lists. THIRD_PARTY_NOTICES.md lists the libraries in the images.
+hosts:
+  - m5stack-cardputer # also runs on the Cardputer-ADV, which the hardware registry doesn't list yet
+works_with:
+  - device: music-thing-workshop-computer
+release_tags: "workshop-cardputer-v*"
+artifacts:
+  - name: Web installer
+    method: installer
+    url: https://cardputer.philmill.dev
+  - name: Images and esptool command
+    release_asset: "workshop-cardputer-*.zip"
+    format: zip
+  - name: Single image
+    release_asset: "workshop-cardputer-*.bin"
+    format: bin
+media:
+  - {type: image, url: "https://cardputer.philmill.dev/manual/workshop/cover.png", alt: "Workshop Cardputer's start-up screen"}
+links:
+  manual: https://cardputer.philmill.dev/manual/workshop/
+x-altstrument:
+  schema: https://altstrument.org/schema/x-altstrument/v1.json
+  slug: workshop-cardputer
