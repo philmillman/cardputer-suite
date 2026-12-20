@@ -461,11 +461,12 @@ std::vector<Scenario> scenarios() {
     l.toggleSolo(1);
     l.toggleSolo(3);
   });
-  addLfo("lfo_edit_bipolar", "fn+2 down down down down down down", [rig](ui::LfoMode& l) {
+  addLfo("lfo_edit_bipolar", "fn+2 down down down down down down down", [rig](ui::LfoMode& l) {
     rig(l);
     l.mod(0).setBipolar(true);
     l.mod(0).low = 64;
     l.mod(0).depth = 24;
+    for (int i = 0; i < 40; ++i) l.sequencer().advanceMicros(5209);
   });
   addLfo("lfo_scope", "fn+3", rig);
   addLfo("lfo_scope_env", "down down fn+3", rig);
