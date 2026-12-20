@@ -290,13 +290,15 @@ void Sequencer::firePatternSteps() {
     const uint32_t stepTicks = std::max<uint8_t>(track.stepTicks, 1);
     if (trackTick_[t] % stepTicks != 0) continue;
     const uint32_t length = std::max<uint8_t>(project_.lengths[pattern_][t], 1);
-    if (!track.muted) {
-      fireStep(t, static_cast<uint8_t>((trackTick_[t] / stepTicks) % length));
-    }
+    if (project_.silenced(t)) continue;
+    const auto stepIndex = static_cast<uint8_t>((trackTick_[t] / stepTicks) % length);
+    // Swing: the second step of each pair plays late, by up to half a step at 75%.
+    const uint32_t swing = std::clamp(project_.swing, kMinSwing, kMaxSwing) - kMinSwing;
+    fireStep(t, stepIndex, (stepIndex & 1) ? stepTicks * swing / 50 : 0);
   }
 }
 
-void Sequencer::fireStep(uint8_t t, uint8_t stepIndex) {
+void Sequencer::fireStep(uint8_t t, uint8_t stepIndex, uint32_t delay) {
   const Step* step = project_.steps.find(pattern_, t, stepIndex);
   if (!step || step->count == 0) return;
   if (step->probability < 100 && (nextRandom() % 100) >= step->probability) return;
@@ -310,8 +312,8 @@ void Sequencer::fireStep(uint8_t t, uint8_t stepIndex) {
     arp.count = std::min<uint8_t>(step->count, kArpHeld);
     std::memcpy(arp.held, step->notes, arp.count);
     arp.velocity = step->velocity;
-    arp.untilTick = now_ + std::max<uint32_t>(stepTicks * step->gate / 100, 1);
-    arp.nextTick = now_;
+    arp.untilTick = now_ + delay + std::max<uint32_t>(stepTicks * step->gate / 100, 1);
+    arp.nextTick = now_ + delay;
     arp.position = 0;
     return;
   }
@@ -321,7 +323,7 @@ void Sequencer::fireStep(uint8_t t, uint8_t stepIndex) {
   const uint32_t length = std::max<uint32_t>(slot * step->gate / 100, 1);
   for (uint32_t r = 0; r < ratchet; ++r) {
     for (int n = 0; n < step->count; ++n) {
-      emitNote(t, step->notes[n], step->velocity, now_ + r * slot, length);
+      emitNote(t, step->notes[n], step->velocity, now_ + delay + r * slot, length);
     }
   }
 }
@@ -373,7 +375,7 @@ void Sequencer::runArps() {
     if (!isDue(arp.nextTick, now_)) continue;
     const uint32_t rate = std::max<uint8_t>(track.arp.rateTicks, 1);
     arp.nextTick = now_ + rate;
-    if (track.muted) continue;
+    if (project_.silenced(t)) continue;
     const uint8_t note = arpNote(arp, track.arp);
     emitNote(t, note, arp.velocity, now_, std::max<uint32_t>(rate * track.arp.gate / 100, 1));
   }
@@ -385,10 +387,12 @@ void Sequencer::noteStarted(uint8_t t) {
   const bool wasSilent = trackNotes_[t] == 0;
   ++trackNotes_[t];
   const Track& track = project_.tracks[t];
-  if (track.muted) return;
+  if (project_.silenced(t)) return;
+  const bool anySolo = anyModSolo();
   // Restarting twice on one tick changes nothing, so a chord counts once.
   for (uint8_t m = 0; m < kCcMods; ++m) {
     const CcMod& mod = track.mods[m];
+    if (anySolo && !mod.solo) continue;
     if (mod.source == ModSource::Lfo && mod.lfo.retrigger && playing_) {
       ModState& state = mods_[t][m];
       state.lfoOrigin = transportTick_;
@@ -408,11 +412,13 @@ void Sequencer::noteEnded(uint8_t t) {
 }
 
 void Sequencer::triggerPatternEnvelopes() {
+  const bool anySolo = anyModSolo();
   for (uint8_t t = 0; t < kTracks; ++t) {
     const Track& track = project_.tracks[t];
-    if (track.muted) continue;
+    if (project_.silenced(t)) continue;
     for (uint8_t m = 0; m < kCcMods; ++m) {
       const CcMod& mod = track.mods[m];
+      if (anySolo && !mod.solo) continue;
       if (mod.source == ModSource::Envelope && mod.env.trigger == EnvTrigger::Pattern) {
         triggerEnvelope(t, m);
       }
@@ -421,16 +427,27 @@ void Sequencer::triggerPatternEnvelopes() {
 }
 
 void Sequencer::triggerShakeEnvelopes() {
+  const bool anySolo = anyModSolo();
   for (uint8_t t = 0; t < kTracks; ++t) {
     const Track& track = project_.tracks[t];
-    if (track.muted) continue;
+    if (project_.silenced(t)) continue;
     for (uint8_t m = 0; m < kCcMods; ++m) {
       const CcMod& mod = track.mods[m];
+      if (anySolo && !mod.solo) continue;
       if (mod.source == ModSource::Envelope && mod.env.trigger == EnvTrigger::Shake) {
         triggerEnvelope(t, m);
       }
     }
   }
+}
+
+bool Sequencer::anyModSolo() const {
+  for (const Track& track : project_.tracks) {
+    for (const CcMod& mod : track.mods) {
+      if (mod.solo) return true;
+    }
+  }
+  return false;
 }
 
 float Sequencer::motionLevel(const MotionConfig& motion) const {
@@ -548,9 +565,7 @@ bool Sequencer::sendModValue(uint8_t t, uint8_t m, float level) {
   const Track& track = project_.tracks[t];
   const CcMod& mod = track.mods[m];
   ModState& state = mods_[t][m];
-  const float range = static_cast<float>(mod.high) - static_cast<float>(mod.low);
-  const int value =
-      std::clamp(static_cast<int>(static_cast<float>(mod.low) + range * level + 0.5f), 0, 127);
+  const int value = mod.valueAt(level);
   if (value == state.lastValue) return false;
   state.lastValue = static_cast<int16_t>(value);
   const uint8_t channel = mod.channel < 0 ? track.channel : static_cast<uint8_t>(mod.channel);
@@ -574,6 +589,9 @@ void Sequencer::runMods() {
   // CC movement can't be allowed to crowd out notes and clock.
   int budget = ccPerUpdate_;
   const int first = nextMod_;
+  const bool anySolo = anyModSolo();
+  bool silenced[kTracks];
+  for (int t = 0; t < kTracks; ++t) silenced[t] = project_.silenced(t);
   for (int i = 0; i < kModCount && budget > 0; ++i) {
     const int index = (first + i) % kModCount;
     const uint8_t t = static_cast<uint8_t>(index / kCcMods);
@@ -586,7 +604,7 @@ void Sequencer::runMods() {
       state.lastValue = -1;
       continue;
     }
-    if (track.muted) {
+    if (silenced[t] || (anySolo && !mod.solo)) {
       parkEnvelope(t, m);
       continue;
     }

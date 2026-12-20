@@ -24,10 +24,12 @@ std::vector<uint8_t> encode(const Project& p) {
 
 namespace {
 
-// Turns a version 4 file with no custom sounds into an older version: version 3 has no
-// motion axis at the end of each modulator; version 2 has no custom-effects byte after the
-// clock, nor a custom-sound byte at the end of each track; version 1 also lacks each
-// track's three synth bytes before that.
+// Turns a version 5 file with no custom sounds into an older version: version 4 has no
+// swing byte after the custom-effects byte, no polarity and solo bytes at the end of each
+// modulator, nor a solo byte at the end of each track; version 3 also has no motion axis at
+// the end of each modulator; version 2 has no custom-effects byte after the clock, nor a
+// custom-sound byte at the end of each track; version 1 also lacks each track's three synth
+// bytes before that.
 std::vector<uint8_t> downgrade(std::vector<uint8_t> bytes, const Project& p, int version) {
   constexpr int kFxCustomAt = 11;
   const int tracksAt = kFxCustomAt + 1 + 1 + 2 * p.chainLength + kPatterns * (2 + kTracks);
@@ -37,6 +39,25 @@ std::vector<uint8_t> downgrade(std::vector<uint8_t> bytes, const Project& p, int
     uint8_t pattern, track, index;
     stepBytes += 8 + p.steps.at(i, pattern, track, index).count;
   }
+  // Version 5's extras, from the end backwards so the offsets before them hold.
+  {
+    constexpr int kModsAt = 19;
+    constexpr int kModV5 = 22;
+    const int tracksV5At = tracksAt + 1;
+    const int trackV5 = (static_cast<int>(bytes.size()) - tracksV5At - stepBytes) / kTracks;
+    CHECK_EQ(trackV5, 112);
+    for (int t = kTracks - 1; t >= 0; --t) {
+      const int track = tracksV5At + t * trackV5;
+      bytes.erase(bytes.begin() + track + trackV5 - 1);
+      for (int m = kCcMods - 1; m >= 0; --m) {
+        const auto mod = bytes.begin() + track + kModsAt + m * kModV5;
+        bytes.erase(mod + kModV5 - 2, mod + kModV5);
+      }
+    }
+    bytes.erase(bytes.begin() + kFxCustomAt + 1);
+  }
+  bytes[4] = static_cast<uint8_t>(version);
+  if (version == 4) return bytes;
   // A track: 19 bytes, then 4 modulators of 20, then 4 more.
   constexpr int kModsAt = 19;
   constexpr int kModV4 = 20;
@@ -266,6 +287,45 @@ TEST(project_io_round_trip) {
   CHECK_EQ(s->gate, 140);
   CHECK(b.steps.find(15, 7, 63) != nullptr);
   CHECK(encode(b) == bytes);
+}
+
+TEST(project_io_keeps_swing_solo_and_polarity) {
+  static Project a;
+  static Project b;
+  a = Project();
+  a.swing = 66;
+  a.tracks[4].solo = true;
+  CcMod& m = a.tracks[1].mods[3];
+  m.source = ModSource::Lfo;
+  m.bipolar = true;
+  m.low = 70;
+  m.depth = -25;
+  m.solo = true;
+  const std::vector<uint8_t> bytes = encode(a);
+  b = Project();
+  CHECK(decodeProject(bytes.data(), static_cast<int>(bytes.size()), &b));
+  CHECK_EQ(b.swing, 66);
+  CHECK(b.tracks[4].solo);
+  CHECK(!b.tracks[3].solo);
+  const CcMod& n = b.tracks[1].mods[3];
+  CHECK(n.bipolar);
+  CHECK(n.solo);
+  CHECK_EQ(n.low, 70);
+  CHECK_EQ(n.depth, -25);
+  CHECK(!b.tracks[1].mods[2].bipolar);
+  // An older file is straight, with nothing soloed.
+  a.swing = 75;
+  const std::vector<uint8_t> v4 = downgrade(encode(a), a, 4);
+  b = Project();
+  b.swing = 60;
+  CHECK(decodeProject(v4.data(), static_cast<int>(v4.size()), &b));
+  CHECK_EQ(b.swing, 50);
+  CHECK(!b.tracks[4].solo);
+  CHECK(!b.tracks[1].mods[3].bipolar);
+  // Swing outside 50 to 75 isn't a project.
+  std::vector<uint8_t> bad = encode(a);
+  bad[12] = 80;
+  CHECK(!decodeProject(bad.data(), static_cast<int>(bad.size()), nullptr));
 }
 
 TEST(project_io_bad_file_leaves_project_alone) {

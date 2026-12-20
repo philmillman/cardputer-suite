@@ -89,6 +89,8 @@ bool LfoSlotsScreen::onKey(const KeyAction& key, App& app) {
         lfo_.tap();
       } else if (key.ch == 'm') {
         lfo_.toggleSlot(lfo_.slot());
+      } else if (key.ch == 's') {
+        lfo_.toggleSolo(lfo_.slot());
       } else if (key.ch == 'l') {
         picker_.openSetups(app);
       } else {
@@ -113,6 +115,7 @@ void LfoSlotsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   drawTransport(canvas, body, lfo_);
   char text[24];
   const int first = (lfo_.slot() / kPerPage) * kPerPage;
+  const bool anySolo = lfo_.anySolo();
   const int top = body.y + 16;
   const int rowH = 13;
   for (int i = 0; i < kPerPage; ++i) {
@@ -121,17 +124,25 @@ void LfoSlotsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     const int y = top + i * rowH;
     const bool selected = s == lfo_.slot();
     const bool off = m.source == seq::ModSource::Off;
+    // Another slot is soloed, so this one sends nothing.
+    const bool quiet = off || (anySolo && !m.solo);
     if (selected) {
       canvas.fillRect(0, y - 1, Canvas::kWidth, rowH, kPanel);
       canvas.fillRect(0, y - 1, 2, rowH, kAccent);
     }
     std::snprintf(text, sizeof(text), "%2d", s + 1);
-    canvas.text(kMargin, y + 2, text, selected ? kAccent : kTextDim);
+    if (m.solo) {
+      // A soloed slot's number is on a block.
+      canvas.fillRect(kMargin - 1, y, 14, rowH - 2, kInfo);
+      canvas.text(kMargin, y + 2, text, kBlack);
+    } else {
+      canvas.text(kMargin, y + 2, text, selected ? kAccent : kTextDim);
+    }
     canvas.text(kMargin + 16, y + 2, sourceTag(m.source), sourceColor(m.source));
     formatCc(lfo_.profile(s), m.cc, text, sizeof(text));
-    canvas.text(kMargin + 38, y + 2, text, off ? kLine : kText, Font::Small, 82);
+    canvas.text(kMargin + 38, y + 2, text, quiet ? kLine : kText, Font::Small, 82);
     std::snprintf(text, sizeof(text), "ch%d", (m.channel < 0 ? 0 : m.channel) + 1);
-    canvas.text(kMargin + 124, y + 2, text, off ? kLine : kTextDim);
+    canvas.text(kMargin + 124, y + 2, text, quiet ? kLine : kTextDim);
 
     if (!off && lfo_.blocked(s)) {
       // An Action on the slot's device: nothing goes out.
@@ -143,8 +154,9 @@ void LfoSlotsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     const int v = off ? -1 : lfo_.value(s);
     canvas.fillRect(bar, kPanelHi);
     // The range it moves over, then where it is now.
-    const int lo = std::min(m.low, m.high);
-    const int hi = std::max(m.low, m.high);
+    int lo = 0;
+    int hi = 0;
+    rangeSpan(m, lo, hi);
     if (!off) {
       canvas.fillRect(bar.x + bar.w * lo / 127, bar.y + 2, std::max(1, bar.w * (hi - lo) / 127),
                       1, kLine);
@@ -216,8 +228,14 @@ int LfoEditScreen::build(ListRow* rows, int* ids) {
     const size_t used = std::strlen(cc.value);
     std::snprintf(cc.value + used, sizeof(cc.value) - used, " %s", ccKindTag(entry->kind));
   }
-  valueText(add(kLow, "Low"), m.low);
-  valueText(add(kHigh, "High"), m.high);
+  n = addPolarityRow(m, rows, ids, n);
+  valueText(add(kLow, rangeLabel(m, false)), m.low);
+  if (m.bipolar) {
+    ListRow& depth = add(kHigh, rangeLabel(m, true));
+    formatDepth(m.depth, depth.value, sizeof(depth.value));
+  } else {
+    valueText(add(kHigh, rangeLabel(m, true)), m.high);
+  }
   return addSourceSettings(m, rows, ids, n);
 }
 
@@ -245,8 +263,8 @@ void LfoEditScreen::change(int id, int d, bool big) {
         lfo_.setCc(s, static_cast<uint8_t>(step(m.cc, 1, 10, 0, 127)));
       }
       return;
-    case kLow: m.low = static_cast<uint8_t>(step(m.low, 1, 10, 0, 127)); break;
-    case kHigh: m.high = static_cast<uint8_t>(step(m.high, 1, 10, 0, 127)); break;
+    case kLow: changeRange(m, false, d, big); break;
+    case kHigh: changeRange(m, true, d, big); break;
     default: return;
   }
   lfo_.edited();

@@ -64,6 +64,7 @@ ui::ModScreen gModPage(gGuitar);
 ui::PatternsScreen gPatternsPage(app::seqMode());
 ui::StepsScreen gStepsPage(app::seqMode());
 ui::TrackScreen gTrackPage(app::seqMode());
+ui::MixerScreen gMixerPage(app::seqMode());
 ui::ProjectScreen gProjectPage(app::seqMode());
 ui::LfoPickerScreen gLfoPicker(app::lfoMode());
 // Device charts and setups from /midi on the SD card, for LFO mode.
@@ -143,6 +144,7 @@ void addPages(ui::Mode mode) {
       gApp.addPage(&gPatternsPage);
       gApp.addPage(&gStepsPage);
       gApp.addPage(&gTrackPage);
+      gApp.addPage(&gMixerPage);
       gApp.addPage(&gProjectPage);
       break;
     case ui::Mode::Lfo:

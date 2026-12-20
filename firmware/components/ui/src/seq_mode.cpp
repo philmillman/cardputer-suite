@@ -223,6 +223,46 @@ void SeqMode::clearPattern() {
   dirty_ = true;
 }
 
+bool SeqMode::copyPatternTo(int to) {
+  Lock lock(*this);
+  if (to < 0 || to >= seq::kPatterns || to == pattern()) return false;
+  if (!project_.copyPattern(static_cast<uint8_t>(pattern()), static_cast<uint8_t>(to))) {
+    return false;
+  }
+  dirty_ = true;
+  return true;
+}
+
+bool SeqMode::patternEmpty(int pattern) {
+  Lock lock(*this);
+  return project_.steps.countPattern(static_cast<uint8_t>(pattern)) == 0;
+}
+
+void SeqMode::setSwing(int percent) {
+  Lock lock(*this);
+  project_.swing = static_cast<uint8_t>(std::clamp<int>(percent, seq::kMinSwing, seq::kMaxSwing));
+  dirty_ = true;
+}
+
+void SeqMode::toggleMute(int track) {
+  Lock lock(*this);
+  project_.tracks[track].muted = !project_.tracks[track].muted;
+  dirty_ = true;
+}
+
+void SeqMode::toggleSolo(int track) {
+  Lock lock(*this);
+  project_.tracks[track].solo = !project_.tracks[track].solo;
+  dirty_ = true;
+}
+
+bool SeqMode::anySolo() const {
+  for (const seq::Track& t : project_.tracks) {
+    if (t.solo) return true;
+  }
+  return false;
+}
+
 void SeqMode::setInternalPreset(int index) {
   Lock lock(*this);
   project_.internalPreset = static_cast<uint8_t>(index);

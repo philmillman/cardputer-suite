@@ -266,14 +266,34 @@ def bay_mud():
          "tempo"],
         ["<m>2 Steps</m>", "The selected track's steps, 16 at a time"],
         ["<m>3 Track</m>", "Output, channel, the synth's sound, voices and level, length, step "
-         "size, mute, arp and MIDI effects. <k>Enter</k> on Modulators opens the track's four "
-         "CC modulators: LFOs, envelopes or the board's motion"],
-        ["<m>4 Project</m>", "Tempo, clock, the synth's effects, pattern length, clearing, 8 save "
-         "slots, and projects on the SD card"],
-        ["<m>5 System</m>", "Settings shared by every mode"],
+         "size, mute, solo, arp and MIDI effects. <k>Enter</k> on Modulators opens the track's "
+         "four CC modulators: LFOs, envelopes or the board's motion"],
+        ["<m>4 Mixer</m>", "The 8 tracks side by side: each synth track's level, and every "
+         "track's mute and solo"],
+        ["<m>5 Project</m>", "Tempo, swing, clock, the synth's effects, pattern length, copying "
+         "and clearing patterns, 8 save slots, and projects on the SD card"],
+        ["<m>6 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += [P("<k>Space</k> starts and stops on every page. On Patterns, <k>m</k> mutes the track, "
-            "<k>t</k> taps the tempo, <k>r</k> arms recording, and <k>Enter</k> opens Steps.")]
+            "<k>s</k> solos it, <k>c</k> copies the pattern to the next one, <k>t</k> taps the "
+            "tempo, <k>r</k> arms recording, and <k>Enter</k> opens Steps.")]
+    s += h2("Mute, solo and the Mixer")
+    s += screens([("seq_patterns_solo", "Two tracks soloed, and swing at 62%"),
+                  ("seq_mixer", "Mixer: synth tracks' levels; MIDI tracks are greyed out")])
+    s += [P("While any track is soloed, only soloed tracks play, and the others are dimmed. "
+            "Several can be soloed at once, and mute wins over solo. A track that isn't playing "
+            "sends nothing from its modulators either. On Patterns a soloed track shows a blue "
+            "<m>S</m>, and a muted one an orange <m>M</m>.")]
+    s += [P("On the <b>Mixer</b>, left and right or <k>1</k> to <k>8</k> pick a track, "
+            "<k>-</k> and <k>=</k> change a synth track's level, and <k>m</k> and <k>s</k> mute "
+            "and solo. A MIDI track's fader is greyed out: its level is set on the gear.")]
+    s += h2("Swing and copying patterns")
+    s += [P("<b>Swing</b>, on Project, runs from Off (50%) to 75%. Every second step of each "
+            "track plays later, by up to half a step at 75%; about 66% is a triplet shuffle. "
+            "Arps and ratchets move with their step.")]
+    s += [P("<k>c</k> on Patterns copies the pattern to the next one, and <b>Copy pattern to</b> "
+            "on Project to any pattern. A copy takes every track's steps and lengths and the "
+            "pattern's length. Copying over a pattern with steps asks first.")]
     s += h2("Where tracks go")
     s += [P("Each track goes to an <b>output</b>: <m>MIDI out</m> (USB and DIN together), the "
             "internal <m>Synth</m>, or a synth profile from the SD card. Routing is by channel, so "
@@ -359,9 +379,10 @@ def bay_mud():
     s += table([
         ["Page", "What's on it"],
         ["<m>1 Slots</m>", "The 16 slots, 8 at a time. Up and down pick a slot, left and right "
-         "switch eights, <k>Enter</k> edits, <k>m</k> turns a slot off or back on, <k>Del</k> clears it, <k>l</k> loads a setup"],
-        ["<m>2 Edit</m>", "The slot's source, device, channel, CC, low and high, then the LFO or "
-         "envelope"],
+         "switch eights, <k>Enter</k> edits, <k>m</k> turns a slot off or back on, <k>s</k> "
+         "solos it, <k>Del</k> clears it, <k>l</k> loads a setup"],
+        ["<m>2 Edit</m>", "The slot's source, device, channel, CC, polarity and range, then the "
+         "LFO or envelope"],
         ["<m>3 Scope</m>", "The slot's value over the last 6 seconds"],
         ["<m>4 Clock</m>", "Tempo, clock source, sending clock, and which notes fire "
          "envelopes"],
@@ -374,6 +395,17 @@ def bay_mud():
     s += [P("A slot <k>m</k> turns back on is the LFO, envelope or motion slot it was. After a "
             "restart, a reset or opening a project, it comes on as an LFO. <k>Del</k> asks first, then empties "
             "the slot, its device included.")]
+    s += h2("Solo and polarity")
+    s += screens([("lfo_slots_solo", "Slots 2 and 4 soloed"),
+                  ("lfo_edit_bipolar", "A bipolar slot: centre and depth")])
+    s += [P("<k>s</k> solos a slot. While any slot is soloed only soloed slots send, and the "
+            "others are dimmed. Several can be soloed at once; a soloed slot's number is on a "
+            "blue block.")]
+    s += [P("<b>Polarity</b> on Edit is <m>Unipolar</m>, sweeping from Low to High, or "
+            "<m>Bipolar</m>, swinging either side of a <b>Centre</b> by a <b>Depth</b>: centre 64 "
+            "and depth 20 goes from 44 to 84, and past 0 or 127 it flattens. A negative depth "
+            "turns it upside down. Switching keeps the same sweep, so only the way it's set "
+            "changes.")]
     s += h2("LFOs")
     s += screens([("lfo_edit_lfo", "Edit: an LFO slot"), ("lfo_scope", "Scope: the last 6 seconds")])
     s += [P("Shapes are <m>Sine</m>, <m>Triangle</m>, <m>Ramp</m>, <m>Saw</m>, <m>Square</m>, "

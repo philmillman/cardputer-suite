@@ -12,7 +12,9 @@ constexpr uint8_t kMagic[4] = {'B', 'M', 'S', 'Q'};
 // 2 added each track's synth sound. Version 1 files still load, with every track on the
 // project's one synth preset.
 // 3 added user preset sounds and effects, copied into the project.
-constexpr uint8_t kVersion = 4;
+// 4 added the board's motion as a source, and shakes as a trigger.
+// 5 added swing, solo on tracks and modulators, and bipolar modulators.
+constexpr uint8_t kVersion = 5;
 
 void writeName(Writer& w, const char* name) {
   // Zeros after the end, so a name never carries old bytes.
@@ -55,6 +57,7 @@ void writeAll(const Project& p, Writer& w) {
     uint8_t fx[synth::kFxBytes];
     writeBytes(w, fx, synth::encodeFx(p.fx, fx, sizeof(fx)));
   }
+  w.u8(p.swing);
 
   w.u8(p.chainLength);
   for (int i = 0; i < p.chainLength; ++i) {
@@ -103,6 +106,8 @@ void writeAll(const Project& p, Writer& w) {
       w.u8(m.env.sustain);
       w.u16(m.env.releaseTicks);
       w.u8(static_cast<uint8_t>(m.motion.axis));
+      w.u8(static_cast<uint8_t>((m.bipolar ? 1 : 0) | (m.solo ? 2 : 0)));
+      w.u8(static_cast<uint8_t>(m.depth));
     }
     w.u8(t.synthPreset);
     w.u8(t.synthVoices);
@@ -115,6 +120,7 @@ void writeAll(const Project& p, Writer& w) {
       uint8_t mod[synth::kModBytes];
       writeBytes(w, mod, synth::encodeMod(t.synthMod, mod, sizeof(mod)));
     }
+    w.u8(t.solo ? 1 : 0);
   }
   w.u16(static_cast<uint16_t>(p.steps.size()));
   for (int i = 0; i < p.steps.size(); ++i) {
@@ -173,7 +179,13 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
         if (!readBlock(r, fx, synth::decodeFx)) return false;
       }
     }
+    uint8_t swing = kMinSwing;
+    if (version >= 5) {
+      swing = r.u8();
+      if (swing < kMinSwing || swing > kMaxSwing) return false;
+    }
     if (p) {
+      p->swing = swing;
       p->bpmHundredths = bpm;
       p->internalPreset = preset;
       p->externalClock = externalClock;
@@ -255,6 +267,13 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
           m.motion.axis = static_cast<MotionAxis>(
               r.below(static_cast<uint8_t>(MotionAxis::Shake) + 1));
         }
+        if (version >= 5) {
+          const uint8_t flags = r.below(4);
+          m.bipolar = (flags & 1) != 0;
+          m.solo = (flags & 2) != 0;
+          m.depth = static_cast<int8_t>(r.u8());
+          if (m.depth < -kMaxDepth) return false;
+        }
       }
       if (version >= 2) {
         t.synthPreset = r.u8();
@@ -274,6 +293,7 @@ bool decodeProject(const uint8_t* data, int size, Project* out) {
           if (version >= 4 && !readBlock(r, t.synthMod, synth::decodeMod)) return false;
         }
       }
+      if (version >= 5) t.solo = r.below(2) != 0;
       if (p) p->tracks[ti] = t;
     }
 

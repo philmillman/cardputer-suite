@@ -46,7 +46,7 @@ class LfoEditScreen : public Screen {
     kCc,
     kLow,
     kHigh,
-    kRowCount = 8 + kMaxSourceRows,
+    kRowCount = 9 + kMaxSourceRows,
   };
   int build(ListRow* rows, int* ids);
   void change(int id, int direction, bool big);
