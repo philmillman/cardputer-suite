@@ -37,6 +37,7 @@ class StepPool {
   Step* findOrCreate(uint8_t pattern, uint8_t track, uint8_t step);
   void erase(uint8_t pattern, uint8_t track, uint8_t step);
   void clearPattern(uint8_t pattern);
+  int countPattern(uint8_t pattern) const;
   void clear() { size_ = 0; }
   int size() const { return size_; }
   // The i-th used step, in pattern, track, step order.
@@ -149,23 +150,35 @@ struct MotionConfig {
   MotionAxis axis = MotionAxis::TiltX;
 };
 
-// Drives one CC from an LFO, an envelope or the board's motion. Set low above high to
-// invert it.
+constexpr int kMaxDepth = 127;
+
+// Drives one CC from an LFO, an envelope or the board's motion. Unipolar, it moves from
+// low to high; set low above high to invert it. Bipolar, low is a centre it swings either
+// side of by depth, clipped to 0..127; a negative depth inverts it.
 struct CcMod {
   ModSource source = ModSource::Off;
   uint8_t cc = 1;
   uint8_t low = 0;
   uint8_t high = 127;
   int8_t channel = -1;  // -1 follows the track; set it to reach gear the track doesn't play
+  bool bipolar = false;
+  int8_t depth = 0;     // bipolar only, -kMaxDepth..kMaxDepth
+  bool solo = false;    // LFO mode: while any modulator is soloed, only soloed ones send
   LfoConfig lfo;
   EnvConfig env;
   MotionConfig motion;
+
+  // The CC value for a level from 0 to 1.
+  int valueAt(float level) const;
+  // Switches between unipolar and bipolar, keeping the same sweep as near as it can.
+  void setBipolar(bool on);
 };
 
 struct Track {
   uint8_t channel = 0;
   uint8_t profile = 0;
   bool muted = false;
+  bool solo = false;  // while any track is soloed, only soloed ones play
   uint8_t stepTicks = kDefaultStepTicks;
   ArpConfig arp;
   FxConfig fx;
@@ -201,6 +214,9 @@ struct Project {
   ChainEntry chain[kChainLength];
   uint8_t chainLength = 0;
   uint32_t bpmHundredths = 12000;
+  // Percent: 50 is straight, 75 a full triplet shuffle. Every second step of each track
+  // plays this much later.
+  uint8_t swing = 50;
   // The factory preset whose effects the internal synth uses. Each track picks its own
   // sound; the effects are shared.
   uint8_t internalPreset = 0;
@@ -215,6 +231,14 @@ struct Project {
   bool toggleNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note);
   // Adds a note if the chord doesn't have it already. Returns false if it's full.
   bool addNote(uint8_t pattern, uint8_t track, uint8_t step, uint8_t note);
+  // Replaces pattern `to` with a copy of `from`: its steps, its tracks' lengths and its
+  // length in bars. False, changing nothing, when the step pool hasn't room.
+  bool copyPattern(uint8_t from, uint8_t to);
+  // A track that's muted, or that isn't soloed while another is.
+  bool silenced(int track) const;
 };
+
+constexpr uint8_t kMinSwing = 50;
+constexpr uint8_t kMaxSwing = 75;
 
 }  // namespace seq

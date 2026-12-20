@@ -80,6 +80,7 @@ struct ModePages {
   ui::PatternsScreen patterns{seqMode};
   ui::StepsScreen steps{seqMode};
   ui::TrackScreen track{seqMode};
+  ui::MixerScreen mixer{seqMode};
   ui::ProjectScreen projectPage{seqMode};
   seq::Project lfoProject;
   FakeSeq lfoBackend;
@@ -99,6 +100,7 @@ struct ModePages {
         app.addPage(&patterns);
         app.addPage(&steps);
         app.addPage(&track);
+        app.addPage(&mixer);
         app.addPage(&projectPage);
         break;
       case ui::Mode::Lfo:
@@ -316,24 +318,49 @@ std::vector<Scenario> scenarios() {
   });
   addSeq("seq_steps_long_track", "4 enter down down down", song);
   addSeq("seq_track", "fn+3", song);
-  addSeq("seq_track_mods", "fn+3 down down down down down down down down down down down down down down down down down down down down down down down down enter down inc inc inc down down down down down inc", song);
+  addSeq("seq_track_mods", "fn+3 down down down down down down down down down down down down down down down down down down down down down down down down down enter down inc inc inc down down down down down down inc", song);
   addSeq("seq_track_scrolled", "fn+3 down down down down down down down down down down down",
          [](ui::SeqMode& m) {
            m.project().tracks[0].arp.mode = seq::ArpMode::UpDown;
            m.project().tracks[0].fx.scale = seq::Scale::Dorian;
            m.project().tracks[0].fx.echoRepeats = 2;
          });
-  addSeq("seq_project", "fn+4", song);
-  addSeq("seq_project_load", "fn+4 down down down down down down down down enter", [](ui::SeqMode& m) {
+  addSeq("seq_project", "fn+5", [song](ui::SeqMode& m) {
+    song(m);
+    m.setSwing(58);
+  });
+  addSeq("seq_project_load", "fn+5 down down down down down down down down down down enter", [](ui::SeqMode& m) {
     m.saveSlot(1);
   });
-  addSeq("seq_project_sd", "fn+4 down down down down down down down down down down enter",
+  addSeq("seq_project_sd", "fn+5 down down down down down down down down down down down down enter",
          [song](ui::SeqMode& m) {
            song(m);
            m.saveSd("Bay Mud demo");
            m.saveSd("night drive");
            m.saveSd("jam 2");
          });
+  addSeq("seq_patterns_solo", "", [song](ui::SeqMode& m) {
+    song(m);
+    m.toggleSolo(0);
+    m.toggleSolo(3);
+    m.setSwing(62);
+  });
+  addSeq("seq_patterns_copy_confirm", "c", [song](ui::SeqMode& m) {
+    song(m);
+    m.project().addNote(1, 2, 0, 42);
+  });
+  addSeq("seq_project_copy_to", "fn+5 down down down down down down enter 9", song);
+  addSeq("seq_mixer", "fn+4", [song](ui::SeqMode& m) {
+    song(m);
+    seq::Project& p = m.project();
+    for (int t : {2, 3, 5}) p.tracks[t].profile = ui::kOutputSynth;
+    p.tracks[2].synthLevel = 65;
+    p.tracks[3].synthLevel = 80;
+    p.tracks[5].synthLevel = 40;
+    m.toggleSolo(3);
+    m.applySynth();
+  });
+  addSeq("seq_mixer_midi_track", "fn+4 right", song);
   auto addLfo = [&](const char* name, const char* keys, std::function<void(ui::LfoMode&)> setUp) {
     add(name, Mode::Lfo, keys);
     list.back().setUpLfo = std::move(setUp);
@@ -427,8 +454,19 @@ std::vector<Scenario> scenarios() {
   addLfo("lfo_slots_empty", "", nullptr);
   addLfo("lfo_slots_page2", "right", rig);
   addLfo("lfo_edit_lfo", "fn+2", rig);
-  addLfo("lfo_edit_motion", "fn+2 down inc inc down down down down down down", rig);
-  addLfo("lfo_edit_env", "down down fn+2 down down down down down down down down", rig);
+  addLfo("lfo_edit_motion", "fn+2 down inc inc down down down down down down down", rig);
+  addLfo("lfo_edit_env", "down down fn+2 down down down down down down down down down", rig);
+  addLfo("lfo_slots_solo", "", [rig](ui::LfoMode& l) {
+    rig(l);
+    l.toggleSolo(1);
+    l.toggleSolo(3);
+  });
+  addLfo("lfo_edit_bipolar", "fn+2 down down down down down down", [rig](ui::LfoMode& l) {
+    rig(l);
+    l.mod(0).setBipolar(true);
+    l.mod(0).low = 64;
+    l.mod(0).depth = 24;
+  });
   addLfo("lfo_scope", "fn+3", rig);
   addLfo("lfo_scope_env", "down down fn+3", rig);
   addLfo("lfo_scope_off", "down down down down fn+3", rig);

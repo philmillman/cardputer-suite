@@ -153,6 +153,13 @@ class SeqMode : public SdProjectOwner {
   void setBpm(int hundredths);
   void setExternalClock(bool external);
   void queuePattern(int pattern);
+  // Swing, from 50 (straight) to 75.
+  void setSwing(int percent);
+
+  // ---- Mute and solo. While any track is soloed, only soloed tracks play.
+  void toggleMute(int track);
+  void toggleSolo(int track);
+  bool anySolo() const;
 
   // ---- Editing the selected track in the current pattern
   const seq::Step* step(int index) const;
@@ -162,6 +169,11 @@ class SeqMode : public SdProjectOwner {
   void clearStep(int index);
   void changeStep(int index, StepParam param, int delta);
   void clearPattern();
+  // Replaces pattern `to` with a copy of the current one. False when there's no room for
+  // its steps.
+  bool copyPatternTo(int to);
+  // True when the pattern has no steps.
+  bool patternEmpty(int pattern);
   // The factory preset whose effects the internal synth uses.
   void setInternalPreset(int index);
 

@@ -85,6 +85,9 @@ class LfoMode : public SdProjectOwner {
   void toggleSlot(int slot);
   // Back to an empty slot: off, with its own CC, on channel 1 and no device.
   void clearSlot(int slot);
+  // While any slot is soloed, only soloed slots send.
+  void toggleSolo(int slot);
+  bool anySolo() const;
   void edited() { dirty_ = true; }
 
   // ---- Transport

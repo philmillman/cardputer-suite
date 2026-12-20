@@ -11,7 +11,9 @@ track's four. They're `Track::mods` in `firmware/components/seq/include/seq/proj
 |---|---|
 | Source | Off, LFO, envelope or motion |
 | CC | The controller number to send |
-| Low, high | The CC range it moves over. Set low above high to invert it |
+| Polarity | **Unipolar** moves from low to high. **Bipolar** swings either side of a centre by a depth |
+| Low, high | Unipolar: the CC range it moves over. Set low above high to invert it |
+| Centre, depth | Bipolar: the value it swings around, and how far either side. Past 0 or 127 it flattens; a negative depth inverts it |
 | Channel | The track's channel by default, or any other, to reach gear the track doesn't play |
 
 ## LFO
@@ -58,7 +60,10 @@ toward the output limit like any other modulator. Without an IMU it sits at the 
 
 - **Stop:** a running envelope goes straight to its low value. An LFO stays at its last value.
 - **Mute:** a muted track sends no CCs from its modulators, and a running envelope goes to
-  its low value.
+  its low value. A track that isn't soloed while another is behaves the same.
+- **Solo:** in LFO mode, while any slot is soloed only soloed slots send; the others behave
+  as muted. Switching polarity keeps the sweep, so a bipolar envelope's low value is the
+  centre minus the depth.
 - **Power on:** an envelope that hasn't been triggered sends nothing, so it can't move
   anything on the receiving gear.
 - **Same CC twice:** nothing stops two modulators sending the same CC on the same channel.
