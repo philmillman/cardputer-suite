@@ -5,15 +5,16 @@ CXX ?= clang++
 ROOT := ..
 COMP := $(ROOT)/firmware/components
 INCLUDES := -I$(COMP)/midi/include -I$(COMP)/motion/include -I$(COMP)/synth/include -I$(COMP)/seq/include \
-            -I$(COMP)/ui/include -I$(COMP)/cards/include -I$(COMP)/sistra/include -Itests
+            -I$(COMP)/ui/include -I$(COMP)/cards/include -I$(COMP)/sistra/include \
+            -I$(COMP)/clack/include -Itests
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wdouble-promotion -Werror=double-promotion $(INCLUDES)
 LIB_SRC := $(wildcard $(COMP)/midi/src/*.cpp $(COMP)/motion/src/*.cpp $(COMP)/synth/src/*.cpp $(COMP)/seq/src/*.cpp \
-                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp $(COMP)/sistra/src/*.cpp)
+                     $(COMP)/ui/src/*.cpp $(COMP)/cards/src/*.cpp $(COMP)/sistra/src/*.cpp $(COMP)/clack/src/*.cpp)
 LIB_HDR := $(wildcard $(COMP)/*/include/*/*.h $(COMP)/*/src/*.h) $(wildcard tools/*.h tests/*.h)
 TEST_SRC := $(wildcard tests/*.cpp)
 BUILD := build
 
-.PHONY: all test render bench ui sting manual clean cards-check demos adpcm
+.PHONY: all test render bench ui sting manual clean cards-check demos adpcm clack-kits
 all: $(BUILD)/run_tests $(BUILD)/render_wav $(BUILD)/bench $(BUILD)/ui_render
 
 $(BUILD)/run_tests: $(LIB_SRC) $(TEST_SRC) $(LIB_HDR) tests/test.h
@@ -31,6 +32,10 @@ $(BUILD)/bench: $(LIB_SRC) tools/bench.cpp $(LIB_HDR)
 $(BUILD)/ui_render: $(LIB_SRC) tools/ui_render.cpp $(LIB_HDR)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/ui_render.cpp -o $@
+
+$(BUILD)/clack_render: $(LIB_SRC) tools/clack_render.cpp $(LIB_HDR)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(LIB_SRC) tools/clack_render.cpp -o $@
 
 test: $(BUILD)/run_tests
 	./$(BUILD)/run_tests
@@ -80,6 +85,11 @@ render: $(BUILD)/render_wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_holdoff_12ms.wav 12
 	@./$(BUILD)/render_wav sequencer 5 out/sequencer_demo.wav
 	@./$(BUILD)/render_wav sistra out/sistra_demo.wav
+
+# Clackputer's kits, a WAV of each in host/out, every pad low to high.
+clack-kits: $(BUILD)/clack_render
+	@mkdir -p out
+	@./$(BUILD)/clack_render kits out
 
 bench: $(BUILD)/bench
 	./$(BUILD)/bench
