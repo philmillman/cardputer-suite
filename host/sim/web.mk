@@ -1,5 +1,5 @@
-# The simulator in a browser: Bay Mud and Sistra Cardputer built with Emscripten, with the
-# page in sim/web. Included from host/Makefile after sim/sim.mk; needs Emscripten
+# The simulator in a browser: Bay Mud, Sistra Cardputer and Clackputer built with Emscripten,
+# with the page in sim/web. Included from host/Makefile after sim/sim.mk; needs Emscripten
 # (brew install emscripten).
 #
 #   make sim-web        builds host/out/sim-web
@@ -28,6 +28,10 @@ $(SIMW_BUILD)/fw/%.o: $(ROOT)/%.cpp
 	@mkdir -p $(dir $@)
 	$(EMXX) $(SIMW_CXXFLAGS) -include $(SIM)/include/sim/fs.h -c $< -o $@
 
+$(SIMW_BUILD)/clack_samples.o: $(FW)/main/clack/clack_samples.S $(SIM_CLACK_SAMPLES)
+	@mkdir -p $(dir $@)
+	$(EMXX) -pthread -DCLACK_SAMPLES_FILE='"$(abspath $(SIM_CLACK_SAMPLES))"' -c $< -o $@
+
 $(SIMW_BUILD)/sim/%.o: $(SIM)/src/%.cpp
 	@mkdir -p $(dir $@)
 	$(EMXX) $(SIMW_CXXFLAGS) -c $< -o $@
@@ -43,13 +47,17 @@ $(SIMW_OUT)/sim_%.js: $(SIMW_BUILD)/main_%.o $(SIMW_DRIVER_OBJ) $(SIMW_LIB_OBJ)
 
 $(SIMW_OUT)/sim_baymud.js: $(call simw_fw_obj,$(SIM_BAYMUD_SRC))
 $(SIMW_OUT)/sim_sistra.js: $(call simw_fw_obj,$(SIM_SISTRA_SRC))
+$(SIMW_OUT)/sim_clack.js: $(call simw_fw_obj,$(SIM_CLACK_SRC)) $(SIMW_BUILD)/clack_samples.o
+# It has no use for an SD card.
+$(SIMW_OUT)/sim_clack.js: SIMW_SEED :=
 
 $(SIMW_OUT)/%: $(SIM)/web/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
 .PHONY: sim-web sim-web-serve
-sim-web: $(SIMW_OUT)/sim_baymud.js $(SIMW_OUT)/sim_sistra.js $(addprefix $(SIMW_OUT)/,index.html sim.js audio-worklet.js)
+sim-web: $(SIMW_OUT)/sim_baymud.js $(SIMW_OUT)/sim_sistra.js $(SIMW_OUT)/sim_clack.js \
+         $(addprefix $(SIMW_OUT)/,index.html sim.js audio-worklet.js)
 
 sim-web-serve: sim-web
 	python3 $(SIM)/web/serve.py

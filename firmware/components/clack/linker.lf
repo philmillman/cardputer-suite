@@ -1,0 +1,12 @@
+# The audio task's hot path runs from IRAM, not through the flash cache. The sounds stream
+# through that cache too, from wherever in 2.4MB each voice is reading, so code there can be
+# pushed out and fetched again every block. The sources stay free of hardware code; this only
+# applies to the firmware's build. The looper is here too, for the blocks where every loop has a
+# hit at once.
+[mapping:clack]
+archive: libclack.a
+entries:
+    voice (noflash)
+    engine (noflash)
+    effects (noflash)
+    looper (noflash)

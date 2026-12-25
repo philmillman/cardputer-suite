@@ -48,6 +48,41 @@ int addSourceRow(const seq::CcMod& m, ListRow* rows, int* ids, int n) {
   return n + 1;
 }
 
+int addPolarityRow(const seq::CcMod& m, ListRow* rows, int* ids, int n) {
+  rows[n] = ListRow{};
+  rows[n].label = "Polarity";
+  std::snprintf(rows[n].value, sizeof(rows[n].value), "%s", m.bipolar ? "Bipolar" : "Unipolar");
+  ids[n] = kRowPolarity;
+  return n + 1;
+}
+
+const char* rangeLabel(const seq::CcMod& m, bool second) {
+  if (m.bipolar) return second ? "  Depth" : "  Centre";
+  return second ? "  High" : "  Low";
+}
+
+void changeRange(seq::CcMod& m, bool second, int d, bool big) {
+  const int amount = d * (big ? 10 : 1);
+  if (!second) {
+    m.low = static_cast<uint8_t>(std::clamp(m.low + amount, 0, 127));
+  } else if (m.bipolar) {
+    m.depth = static_cast<int8_t>(std::clamp(m.depth + amount, -seq::kMaxDepth, seq::kMaxDepth));
+  } else {
+    m.high = static_cast<uint8_t>(std::clamp(m.high + amount, 0, 127));
+  }
+}
+
+void formatDepth(int depth, char* out, int size) {
+  std::snprintf(out, static_cast<size_t>(size), depth == 0 ? "0" : "%+d", depth);
+}
+
+void rangeSpan(const seq::CcMod& m, int& lo, int& hi) {
+  const int a = m.valueAt(0.0f);
+  const int b = m.valueAt(1.0f);
+  lo = std::min(a, b);
+  hi = std::max(a, b);
+}
+
 int addSourceSettings(const seq::CcMod& m, ListRow* rows, int* ids, int n) {
   auto add = [&](int id, const char* label) -> ListRow& {
     rows[n] = ListRow{};
@@ -86,6 +121,9 @@ bool changeSourceRow(seq::CcMod& m, int id, int d, bool big) {
   switch (id) {
     case kRowSource:
       m.source = static_cast<seq::ModSource>(wrap(static_cast<int>(m.source) + d, kSourceCount));
+      return true;
+    case kRowPolarity:
+      m.setBipolar(!m.bipolar);
       return true;
     case kRowShape:
       m.lfo.shape = static_cast<seq::LfoShape>(wrap(static_cast<int>(m.lfo.shape) + d, 7));

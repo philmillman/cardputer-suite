@@ -1,19 +1,26 @@
 // Flashes Bay Mud, Workshop Cardputer or both, the way `pio run -t upload` does
 // (firmware/upload_slot.py): the bootloader, partition table and otadata always, then each
 // chosen firmware in its own slot. nvs and storage are left alone unless the user asks to
-// erase everything. Sistra Cardputer is its own set, with its own partition table, and
-// can't be picked with the others.
+// erase everything. Sistra Cardputer and Clackputer are each their own set, with their own
+// partition table, and can't be picked with the others.
 import { ESPLoader, Transport } from "https://cdn.jsdelivr.net/npm/esptool-js@0.7.0/bundle.js";
 
 const ESPRESSIF_VID = 0x303a;
 const USB_JTAG_SERIAL_PID = 0x1001; // the chip's own USB serial port, as in download mode
-// firmware/components/platform/src/usb_midi.cpp: Bay Mud's, and Sistra Cardputer's too.
+// firmware/components/platform/src/usb_midi.cpp: every firmware's but Workshop Cardputer's.
 const MIDI_USB_PID = 0x4008;
 
-const NAMES = { baymud: "Bay Mud", workshop: "Workshop Cardputer", sistra: "Sistra Cardputer" };
+const NAMES = {
+  baymud: "Bay Mud", workshop: "Workshop Cardputer", sistra: "Sistra Cardputer", clackputer: "Clackputer",
+};
+// Each of these goes on a board alone. What flashing it replaces, to ask first.
+const ALONE = {
+  sistra: "Bay Mud and Workshop Cardputer, and Bay Mud's presets and projects",
+  clackputer: "whatever firmware is on the board, but not Bay Mud's presets and projects",
+};
 
 const $ = (id) => document.getElementById(id);
-const picks = { baymud: $("pick-baymud"), workshop: $("pick-workshop"), sistra: $("pick-sistra") };
+const picks = Object.fromEntries(Object.keys(NAMES).map((k) => [k, $(`pick-${k}`)]));
 const flashButton = $("flash");
 const statusBox = $("status");
 const progress = $("progress");
@@ -43,22 +50,20 @@ function startsIn() {
   return document.querySelector('input[name="start"]:checked').value;
 }
 
-// Sistra Cardputer goes on a board alone, so picking it clears the others, and the other way.
+// Picking one that goes on a board alone clears the others, and the other way.
 function exclusive(event) {
   const picked = event.target;
   if (!picked.checked) return;
-  if (picked === picks.sistra) {
-    picks.baymud.checked = false;
-    picks.workshop.checked = false;
-  } else {
-    picks.sistra.checked = false;
+  const alone = Object.keys(ALONE).some((k) => picks[k] === picked);
+  for (const [k, input] of Object.entries(picks)) {
+    if (input !== picked && (alone || k in ALONE)) input.checked = false;
   }
 }
 
 function update() {
   const list = chosen();
-  $("sistra-note").hidden = !picks.sistra.checked;
-  $("first-time").hidden = picks.sistra.checked;
+  for (const k of Object.keys(ALONE)) $(`${k}-note`).hidden = !picks[k].checked;
+  $("first-time").hidden = list.some((k) => k in ALONE);
   $("start-in").hidden = list.length !== 2;
   $("start-only").textContent = list.length === 1 ? `It will start in ${NAMES[list[0]]}.` : "";
   $("start-only").hidden = list.length !== 1;
@@ -75,6 +80,7 @@ const RELEASE_NAMES = {
   "bay-mud": NAMES.baymud,
   "workshop-cardputer": NAMES.workshop,
   "sistra-cardputer": NAMES.sistra,
+  "clackputer": NAMES.clackputer,
 };
 
 function element(tag, text = "", className = "") {
@@ -117,7 +123,7 @@ async function loadManifest() {
     manifest = await response.json();
     // Each firmware's version, as its System page will show it and the changelog numbers it.
     const versions = manifest.versions || {};
-    for (const key of ["baymud", "workshop", "sistra"]) {
+    for (const key of Object.keys(NAMES)) {
       const version = versions[key] ? `${versions[key]} · ` : "";
       $(`meta-${key}`).textContent = version + kb(manifest.parts[`${key}-firmware`].size);
     }
@@ -142,8 +148,9 @@ async function fetchPart(key) {
 }
 
 function partsFor(list, start) {
-  if (list.includes("sistra")) {
-    return ["sistra-bootloader", "sistra-partitions", "sistra-otadata", "sistra-firmware"];
+  const alone = list.find((k) => k in ALONE);
+  if (alone) {
+    return ["bootloader", "partitions", "otadata", "firmware"].map((part) => `${alone}-${part}`);
   }
   const keys = ["common-bootloader", "common-partitions",
     start === "workshop" ? "common-otadata-ota0" : "common-otadata-factory"];
@@ -180,8 +187,8 @@ async function flash() {
   if (erase && !confirm("Erase everything on the Cardputer, including settings, presets and projects?")) {
     return;
   }
-  if (!erase && list.includes("sistra") &&
-      !confirm("Sistra Cardputer replaces Bay Mud and Workshop Cardputer, and Bay Mud's presets and projects. Flash it?")) {
+  const alone = list.find((k) => k in ALONE);
+  if (!erase && alone && !confirm(`${NAMES[alone]} replaces ${ALONE[alone]}. Flash it?`)) {
     return;
   }
 
@@ -197,7 +204,7 @@ async function flash() {
 
   const { usbProductId } = port.getInfo();
   if (usbProductId === MIDI_USB_PID) {
-    setStatus("That's Bay Mud or Sistra Cardputer running, not download mode. Press Fn+b on the Cardputer, then try again.", "error");
+    setStatus("That's a firmware running, not download mode. Press Fn+b on the Cardputer, then try again.", "error");
     return;
   }
 

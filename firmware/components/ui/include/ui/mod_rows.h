@@ -22,6 +22,7 @@ enum SourceRow {
   kRowSustain,
   kRowRelease,
   kRowAxis,
+  kRowPolarity,
 };
 // The most rows addSourceSettings adds.
 constexpr int kMaxSourceRows = 6;
@@ -34,7 +35,20 @@ uint8_t sourceColor(seq::ModSource source);
 int addSourceRow(const seq::CcMod& m, ListRow* rows, int* ids, int n);
 int addSourceSettings(const seq::CcMod& m, ListRow* rows, int* ids, int n);
 
-// Changes one of those rows. False, changing nothing, when `id` isn't one.
+// Changes one of those rows, or the Polarity row. False, changing nothing, when `id` isn't
+// one.
 bool changeSourceRow(seq::CcMod& m, int id, int direction, bool big);
+
+// The Polarity row: Unipolar sweeps from low to high, Bipolar swings either side of a
+// centre by a depth.
+int addPolarityRow(const seq::CcMod& m, ListRow* rows, int* ids, int n);
+// "Low" and "High", or "Centre" and "Depth" when bipolar.
+const char* rangeLabel(const seq::CcMod& m, bool second);
+// Changes low (the centre, bipolar) or, as `second`, high (the depth).
+void changeRange(seq::CcMod& m, bool second, int direction, bool big);
+// "+20" for a bipolar depth.
+void formatDepth(int depth, char* out, int size);
+// The lowest and highest values the modulator reaches.
+void rangeSpan(const seq::CcMod& m, int& lo, int& hi);
 
 }  // namespace ui

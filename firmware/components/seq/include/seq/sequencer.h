@@ -114,7 +114,9 @@ class Sequencer {
   void tick();
   void runDueEvents();
   void firePatternSteps();
-  void fireStep(uint8_t trackIndex, uint8_t stepIndex);
+  // `delay` ticks from now, for swing.
+  void fireStep(uint8_t trackIndex, uint8_t stepIndex, uint32_t delay);
+  bool anyModSolo() const;
   void runArps();
   void runMods();
   void triggerPatternEnvelopes();

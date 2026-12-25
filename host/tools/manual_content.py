@@ -1,4 +1,5 @@
-"""What the manuals say: Bay Mud's, Workshop Cardputer's and Sistra Cardputer's, as lists of blocks.
+"""What the manuals say: Bay Mud's, Workshop Cardputer's, Sistra Cardputer's and Clackputer's, as
+lists of blocks.
 
 tools/make_manual.py draws each list twice, as an A5 PDF and as HTML pages for the web
 flasher, so the words live here once. A block is a tuple:
@@ -266,14 +267,34 @@ def bay_mud():
          "tempo"],
         ["<m>2 Steps</m>", "The selected track's steps, 16 at a time"],
         ["<m>3 Track</m>", "Output, channel, the synth's sound, voices and level, length, step "
-         "size, mute, arp and MIDI effects. <k>Enter</k> on Modulators opens the track's four "
-         "CC modulators: LFOs, envelopes or the board's motion"],
-        ["<m>4 Project</m>", "Tempo, clock, the synth's effects, pattern length, clearing, 8 save "
-         "slots, and projects on the SD card"],
-        ["<m>5 System</m>", "Settings shared by every mode"],
+         "size, mute, solo, arp and MIDI effects. <k>Enter</k> on Modulators opens the track's "
+         "four CC modulators: LFOs, envelopes or the board's motion"],
+        ["<m>4 Mixer</m>", "The 8 tracks side by side: each synth track's level, and every "
+         "track's mute and solo"],
+        ["<m>5 Project</m>", "Tempo, swing, clock, the synth's effects, pattern length, copying "
+         "and clearing patterns, 8 save slots, and projects on the SD card"],
+        ["<m>6 System</m>", "Settings shared by every mode"],
     ], [66, W - 66])
     s += [P("<k>Space</k> starts and stops on every page. On Patterns, <k>m</k> mutes the track, "
-            "<k>t</k> taps the tempo, <k>r</k> arms recording, and <k>Enter</k> opens Steps.")]
+            "<k>s</k> solos it, <k>c</k> copies the pattern to the next one, <k>t</k> taps the "
+            "tempo, <k>r</k> arms recording, and <k>Enter</k> opens Steps.")]
+    s += h2("Mute, solo and the Mixer")
+    s += screens([("seq_patterns_solo", "Two tracks soloed, and swing at 62%"),
+                  ("seq_mixer", "Mixer: synth tracks' levels; MIDI tracks are greyed out")])
+    s += [P("While any track is soloed, only soloed tracks play, and the others are dimmed. "
+            "Several can be soloed at once, and mute wins over solo. A track that isn't playing "
+            "sends nothing from its modulators either. On Patterns a soloed track shows a blue "
+            "<m>S</m>, and a muted one an orange <m>M</m>.")]
+    s += [P("On the <b>Mixer</b>, left and right or <k>1</k> to <k>8</k> pick a track, "
+            "<k>-</k> and <k>=</k> change a synth track's level, and <k>m</k> and <k>s</k> mute "
+            "and solo. A MIDI track's fader is greyed out: its level is set on the gear.")]
+    s += h2("Swing and copying patterns")
+    s += [P("<b>Swing</b>, on Project, runs from Off (50%) to 75%. Every second step of each "
+            "track plays later, by up to half a step at 75%; about 66% is a triplet shuffle. "
+            "Arps and ratchets move with their step.")]
+    s += [P("<k>c</k> on Patterns copies the pattern to the next one, and <b>Copy pattern to</b> "
+            "on Project to any pattern. A copy takes every track's steps and lengths and the "
+            "pattern's length. Copying over a pattern with steps asks first.")]
     s += h2("Where tracks go")
     s += [P("Each track goes to an <b>output</b>: <m>MIDI out</m> (USB and DIN together), the "
             "internal <m>Synth</m>, or a synth profile from the SD card. Routing is by channel, so "
@@ -359,9 +380,10 @@ def bay_mud():
     s += table([
         ["Page", "What's on it"],
         ["<m>1 Slots</m>", "The 16 slots, 8 at a time. Up and down pick a slot, left and right "
-         "switch eights, <k>Enter</k> edits, <k>m</k> turns a slot off or back on, <k>Del</k> clears it, <k>l</k> loads a setup"],
-        ["<m>2 Edit</m>", "The slot's source, device, channel, CC, low and high, then the LFO or "
-         "envelope"],
+         "switch eights, <k>Enter</k> edits, <k>m</k> turns a slot off or back on, <k>s</k> "
+         "solos it, <k>Del</k> clears it, <k>l</k> loads a setup"],
+        ["<m>2 Edit</m>", "The slot's source, device, channel, CC, polarity and range, then the "
+         "LFO or envelope"],
         ["<m>3 Scope</m>", "The slot's value over the last 6 seconds"],
         ["<m>4 Clock</m>", "Tempo, clock source, sending clock, and which notes fire "
          "envelopes"],
@@ -374,6 +396,17 @@ def bay_mud():
     s += [P("A slot <k>m</k> turns back on is the LFO, envelope or motion slot it was. After a "
             "restart, a reset or opening a project, it comes on as an LFO. <k>Del</k> asks first, then empties "
             "the slot, its device included.")]
+    s += h2("Solo and polarity")
+    s += screens([("lfo_slots_solo", "Slots 2 and 4 soloed"),
+                  ("lfo_edit_bipolar", "A bipolar slot: centre and depth")])
+    s += [P("<k>s</k> solos a slot. While any slot is soloed only soloed slots send, and the "
+            "others are dimmed. Several can be soloed at once; a soloed slot's number is on a "
+            "blue block.")]
+    s += [P("<b>Polarity</b> on Edit is <m>Unipolar</m>, sweeping from Low to High, or "
+            "<m>Bipolar</m>, swinging either side of a <b>Centre</b> by a <b>Depth</b>: centre 64 "
+            "and depth 20 goes from 44 to 84, and past 0 or 127 it flattens. A negative depth "
+            "turns it upside down. Switching keeps the same sweep, so only the way it's set "
+            "changes.")]
     s += h2("LFOs")
     s += screens([("lfo_edit_lfo", "Edit: an LFO slot"), ("lfo_scope", "Scope: the last 6 seconds")])
     s += [P("Shapes are <m>Sine</m>, <m>Triangle</m>, <m>Ramp</m>, <m>Saw</m>, <m>Square</m>, "
@@ -1417,4 +1450,316 @@ def sistra():
         ["<k>Shift+Enter</k>", "Onto the selected track"],
         ["<k>q</k>", "32kHz, 24kHz, 16kHz or ADPCM"],
     ], [80, W - 80])
+    return s
+
+
+# ---- Clackputer ----
+
+def clackputer():
+    s = []
+
+    # ---- Starting
+    s += chapter("START", "Getting started",
+                 "Clackputer is a percussion instrument made of keys, buttons, knobs and latches: "
+                 "55 recordings, played on the Cardputer's own keyboard. There's no step "
+                 "sequencer. You play into eight loops and build them up as they go round.")
+    s += table([
+        ["Page", "What's on it"],
+        ["<m>loops</m>", "All eight loops, as rings turning past a needle"],
+        ["<m>loop</m>", "The selected loop's kit, effects, chance, direction, speed and length"],
+        ["<m>mixer</m>", "Every loop's volume, its echo and reverb, and the master volume"],
+        ["<m>master</m>", "Effects on everything, and what tilting and shaking do"],
+        ["<m>song</m>", "Tempo, quantize, rolls, scale, MIDI, and saving and opening"],
+        ["<m>System</m>", "Volume, brightness, battery, and the flasher"],
+    ], [62, W - 62])
+    s += h2("Power on")
+    s += screens([("clack_splash_waiting", "The splash, waiting for a key"),
+                  ("clack_loops_new", "Then loops, all empty")])
+    s += [P("Slide the side switch on. The anchor presses down like a key and springs back. Any "
+            "key opens the loops page; the System page can turn the wait off. What you were "
+            "playing last is there again, stopped.")]
+    s += h2("Your first loop")
+    s += bullets([
+        "Play some letters to hear what they do.",
+        "Press <k>1</k>. The ring blinks, and says <m>arm</m>. Nothing is recorded yet.",
+        "Play. Recording starts on your first hit.",
+        "Press <k>1</k> again where the loop should come round. It plays straight away, and its "
+        "length sets the tempo.",
+        "Press <k>1</k> once more to play on top of it, and again to stop adding.",
+        "Press <k>2</k> and do it all over with another loop.",
+    ])
+    s += h2("Keys everywhere")
+    s += table([
+        ["Key", "What it does"],
+        ["<k>Tab</k>, <k>Shift+Tab</k>", "Next or previous page"],
+        ["<k>;  .  ,  /</k>", "Up, down, left and right on the song, songs and System pages. On "
+         "the others hold <k>Fn</k> with them"],
+        ["<k>-  =</k>", "Change the value. With <k>Shift</k>, a bigger step"],
+        ["<k>Enter</k>", "Open, choose or switch"],
+        ["<k>Space</k>", "Start and stop"],
+        ["<k>Fn+x</k>", "Stop every sound"],
+        ["<k>Fn+h</k>", "A QR code that opens this manual on your phone"],
+        ["<k>Fn+b</k>", "Restart into the flasher, after a confirm"],
+    ], [80, W - 80])
+
+    # ---- Pads
+    s += chapter("PADS", "Playing the pads",
+                 "The 26 letters are pads. Low sounds are on the bottom row, middling ones in the "
+                 "middle and high ones on top.")
+    s += [P("Each sound was recorded several times over, and each hit picks a different "
+            "take from the last. A key going down plays the button being "
+            "pressed, and coming up plays it being let go. <m>releases</m> on the loop page turns "
+            "the second part off.")]
+    s += h2("Kits")
+    s += table([
+        ["Kit", "Sounds like"],
+        ["<m>best of</m>", "Some of everything, with drums' places in mind: thumps low, ticks high"],
+        ["<m>thock</m>", "Deep, soft keyboards"],
+        ["<m>tick</m>", "Mice, microswitches and small bright clicks"],
+        ["<m>latch</m>", "Locks, toggles, a camera's latch"],
+        ["<m>tonal</m>", "Buttons with a note in them"],
+        ["<m>dice</m>", "A dice popper, and the odd ones out"],
+    ], [62, W - 62])
+    s += [P("<k>[</k> and <k>]</k> change the selected loop's kit. A loop remembers which pads you "
+            "played, not their sounds, so changing its kit plays the same rhythm on other "
+            "buttons.")]
+    s += h2("Ways to hit a pad")
+    s += table([
+        ["Key", "What it does"],
+        ["<k>Shift</k> + pad", "An accent: louder"],
+        ["<k>Ctrl</k> + pad", "Rolls at 1/8 for as long as you hold it"],
+        ["<k>Opt</k> + pad", "Rolls at 1/16"],
+        ["<k>Alt</k> + pad", "Rolls at 1/32"],
+        ["<k>\\</k>", "Pitched pads: the last sound you hit, up a scale across all the letters"],
+    ], [80, W - 80])
+    s += [P("<m>rolls</m> on the song page makes them triplets, and <m>scale</m> picks the pitched "
+            "pads' scale. <m>humanize</m> varies each hit's level and pitch a little."),
+          P("The sounds are from Josh Comeau's <m>button-sounds</m>, at "
+            "<m>github.com/joshwcomeau/button-sounds</m>, under the MIT License.", "dim")]
+
+    # ---- Loops
+    s += chapter("LOOPS", "Loops",
+                 "Each ring is a loop. Its marks are the hits, and they sound as they pass the "
+                 "needle at the top.")
+    s += big_screen("clack_loops_playing", "Five loops: 2 is muted, and 5 is selected")
+    s += table([
+        ["On the screen", "Means"],
+        ["Square frame", "The selected loop, which the pads play through"],
+        ["<m>arm</m>, blinking", "Recording starts on your next hit"],
+        ["<m>rec</m>, a thick blinking ring", "Recording"],
+        ["<m>dub</m>, a thick ring", "Playing, and adding what you play"],
+        ["<m>mute</m>, dim", "Muted"],
+        ["Number on a light block", "Soloed"],
+        ["<m>off</m>, dim", "Silent while another loop is soloed"],
+        ["<m>1/16</m>, <m>pitch</m> at the top", "Quantize is on, at that grid; the pads are "
+         "pitched"],
+    ], [120, W - 120])
+    s += h2("One key a loop")
+    s += [P("<k>1</k> to <k>8</k> each work a loop like a looper pedal. Pressing one also selects "
+            "its loop.")]
+    s += table([
+        ["The loop is", "Its key"],
+        ["Empty", "Arms it"],
+        ["Armed", "Disarms it"],
+        ["Recording", "Closes it, and plays it"],
+        ["Playing", "Starts overdubbing"],
+        ["Overdubbing", "Stops adding, and plays on"],
+        ["Stopped", "Starts everything"],
+    ], [80, W - 80])
+    s += screens([("clack_loops_recording", "Recording the first loop"),
+                  ("clack_loops_overdub", "Overdubbing loop 3")])
+    s += table([
+        ["Key", "On the loops page"],
+        ["<k>Shift</k> + <k>1</k>-<k>8</k>", "Mute"],
+        ["<k>Fn</k> + <k>1</k>-<k>8</k>", "Solo"],
+        ["<k>Fn</k> + <k>,  /  ;  .</k>", "Select another loop, without recording"],
+        ["<k>Del</k>", "Undo the last time round you added something"],
+        ["<k>Fn+Del</k>", "Clear the loop. <k>Del</k> brings it back"],
+        ["<k>-  =</k>", "The loop's volume"],
+        ["<k>Enter</k>", "The loop's page"],
+    ], [80, W - 80])
+    s += h2("Length and tempo")
+    s += [P("The first loop's length is taken as 1, 2, 4, 8 or more beats, whichever puts the "
+            "tempo from 80 to 160 BPM. The loops after it are fitted to it: half as long, the "
+            "same, twice or four times. Close one a little early or late and it still lands in "
+            "time. A loop can be up to 64 beats long.")]
+    s += [P("Set a loop's <m>length</m> to <m>free</m> on its page before you record it, and it "
+            "keeps exactly the length you play, drifting against the others.")]
+    s += [P("To choose the tempo first, turn on the metronome with <k>9</k>, and tap <k>0</k> in "
+            "time. <m>bars to record</m> on the song page sets how long each loop is, whenever "
+            "you close it.")]
+    s += h2("Quantize")
+    s += [P("<k>Fn+q</k> turns it on and off. While it's on, each hit you record is moved to the "
+            "nearest step of the grid, which <m>grid</m> on the song page sets, from 1/4 to 1/32. "
+            "What you recorded with it off stays as you played it. The first loop is quantized as "
+            "you close it, since there's no grid until then.")]
+    s += h2("Punch-ins")
+    s += [P("Hold one of these on the loops page to bend everything that's playing, and let go to "
+            "drop back in time.")]
+    s += table([
+        ["Hold", "What it does"],
+        ["<k>,</k>", "Stutter: repeats the last moment"],
+        ["<k>.</k>", "Tape stop"],
+        ["<k>/</k>", "Reverse"],
+        ["<k>;</k>", "Half speed"],
+    ], [62, W - 62])
+    s += screens([("clack_loops_punch", "Holding the tape stop"),
+                  ("clack_loops_solo", "Loops 1 and 4 soloed")])
+
+    # ---- Loop
+    s += chapter("LOOP", "Loop",
+                 "The selected loop's own settings. The letters still play, so you can hear a "
+                 "change; <k>1</k> to <k>8</k> pick another loop. Move with <k>Fn</k> and the "
+                 "arrows, and change with <k>-</k> and <k>=</k>.")
+    s += screens([("clack_loop", "Loop 5, playing"),
+                  ("clack_loop_effects", "A filter and the resonator")])
+    s += table([
+        ["Row", "What it does"],
+        ["<m>volume</m>, <m>kit</m>", "As on the loops page"],
+        ["<m>releases</m>", "Whether letting go of a key sounds"],
+        ["<m>pitch</m>", "Two octaves down to two up"],
+        ["<m>filter</m>, <m>cutoff</m>, <m>resonance</m>", "Low-pass, high-pass or band-pass"],
+        ["<m>resonator</m>, <m>tuned to</m>, <m>ringing</m>", "A string that every hit plucks: how "
+         "much of it, its note, and how long it rings"],
+        ["<m>drive</m>, <m>grit</m>", "Saturation, and a crushed, low-rate sound"],
+        ["<m>echo</m>, <m>reverb</m>", "How much goes to each"],
+        ["<m>chance</m>", "How likely each hit is to play, each time round"],
+        ["<m>direction</m>", "Forward, backward, or ping-pong: there and back"],
+        ["<m>speed</m>", "Half, normal or double"],
+        ["<m>length</m>", "Locked to the other loops, or free. Set it before recording"],
+        ["<m>mute</m>, <m>solo</m>", "As on the loops page"],
+        ["<m>reset these settings</m>", "Back to how they started, after a confirm. The hits "
+         "stay"],
+    ], [120, W - 120])
+
+    # ---- Mixer
+    s += chapter("MIX", "Mixer", "Eight faders, with each loop's meter beside it.")
+    s += screens([("clack_mixer", "The faders"),
+                  ("clack_mixer_sends", "Loop 4's echo")])
+    s += [P("<k>1</k> to <k>8</k>, or <k>Fn</k> with left and right, pick a loop, and <k>-</k> and "
+            "<k>=</k> set its volume. Down goes to that loop's echo and reverb, and the master "
+            "volume.")]
+
+    # ---- Master
+    s += chapter("MASTER", "Master", "Effects on the whole mix.")
+    s += screens([("clack_master", "Master")], 2)
+    s += table([
+        ["Row", "What it does"],
+        ["<m>volume</m>", "The whole mix"],
+        ["<m>sweep</m>", "One filter: down takes off the highs, up the lows"],
+        ["<m>drive</m>, <m>grit</m>", "On everything"],
+        ["<m>echo time</m>", "In steps of the tempo, 1/32 to 1/4"],
+        ["<m>echo repeats</m>, <m>tone</m>, <m>level</m>", "How long it goes on, how bright, how "
+         "loud"],
+        ["<m>reverb size</m>, <m>decay</m>, <m>level</m>", "The room, its tail, how loud"],
+        ["<m>punch-in size</m>", "How much the stutter repeats, 1/32 to 1/4"],
+        ["<m>tilt moves</m>, <m>tilt depth</m>", "Tilting the board plays the sweep, drive, grit, "
+         "echo or reverb"],
+        ["<m>shake plays</m>", "A stutter, or eight pads picked at random"],
+    ], [120, W - 120])
+
+    # ---- Song
+    s += chapter("SONG", "Song", "Tempo and feel, MIDI, and saving. On this page the letters don't "
+                 "play, so the arrows work without <k>Fn</k>.")
+    s += screens([("clack_song", "Song"), ("clack_songs", "Sixteen places for songs")])
+    s += table([
+        ["Row", "What it does"],
+        ["<m>song</m>, <m>save</m>, <m>new song</m>", "The saved songs; save this one; start "
+         "again"],
+        ["<m>tempo</m>", "40 to 300 BPM. Loops follow it"],
+        ["<m>tempo from</m>", "The first loop, set by hand, or MIDI clock"],
+        ["<m>beats in a bar</m>", "For the metronome, and for bars"],
+        ["<m>bars to record</m>", "With the tempo set first: 1 to 16, or whatever's nearest when "
+         "you close the loop"],
+        ["<m>metronome</m>", "<k>9</k> on the loops page"],
+        ["<m>quantize</m>, <m>grid</m>", "<k>Fn+q</k>, and what it moves hits to"],
+        ["<m>humanize</m>", "Small random changes to each hit"],
+        ["<m>rolls</m>", "Straight or triplets"],
+        ["<m>pitched pads</m>, <m>scale</m>", "<k>\\</k>, and the scale"],
+        ["<m>send clock</m>, <m>notes out</m>, <m>notes in</m>", "See MIDI"],
+    ], [120, W - 120])
+    s += h2("Saving")
+    s += table([
+        ["Key", "On the songs page"],
+        ["<k>Enter</k>", "Open a song, or save into an empty place"],
+        ["<k>s</k>", "Save here"],
+        ["<k>n</k>", "Rename the open song"],
+        ["<k>Del</k>", "Delete, after a confirm"],
+    ], [80, W - 80])
+    s += [P("Songs are kept on the board, and don't need an SD card. The one you're working on "
+            "saves itself a few seconds after the music stops, and is there at the next start. "
+            "Saving while loops are playing asks to stop them first, because writing to the "
+            "board's flash interrupts the sound.")]
+
+    # ---- MIDI
+    s += chapter("MIDI", "MIDI",
+                 "Over USB, as a MIDI device. Each part has its own row on the song page.")
+    s += screens([("clack_song_midi", "The MIDI rows")])
+    s += table([
+        ["Row", "Does"],
+        ["<m>tempo from</m>: midi clock", "Follows clock, start and stop from other gear"],
+        ["<m>send clock</m>", "Sends clock, start and stop"],
+        ["<m>notes in</m>", "Notes 36 to 61 play the pads, low ones on the bottom row, into the "
+         "selected loop"],
+        ["<m>notes in channel</m>", "Any, or 1 to 16"],
+        ["<m>notes out</m>", "Every hit, as the same notes, with loop 1 on channel 1 up to loop 8 "
+         "on channel 8. Pitched hits go out as their pitch around middle C"],
+    ], [120, W - 120])
+
+    # ---- System
+    s += chapter("SYS", "System", "The board's own settings.")
+    s += screens([("clack_system", "System"), ("clack_system_end", "And its last rows")])
+    s += table([
+        ["Row", "What it does"],
+        ["Volume", "The output, speaker or headphones"],
+        ["Brightness", "The screen"],
+        ["Press any key", "Whether the splash waits for a key"],
+        ["Battery, Motion, Memory", "Charge, the motion sensor, and free memory"],
+        ["Diagnostics", "CPU, voices, underruns, for when something goes wrong"],
+        ["Flash mode", "Restarts into the flasher"],
+        ["Firmware", "This firmware's version"],
+        ["Sounds by", "Josh Comeau, who recorded them"],
+    ], [100, W - 100])
+    s += h2("Updating the firmware")
+    s += [P("The easiest way is the web flasher at <m>cardputer.philmill.dev</m>, in Chrome or Edge "
+            "on a computer. Tick Clackputer, put the board in download mode, and flash."),
+          *bullets([
+              "<b>Download mode, on a running board:</b> plug it in and press <k>Fn+b</k>, or "
+              "Flash mode on the System page, and confirm.",
+              "<b>On a board that won't start:</b> switch it off and unplug it, hold the "
+              "<m>G0</m> button and plug USB back in.",
+          ]),
+          P("<b>Clackputer has the board to itself.</b> Flashing it replaces Bay Mud and Workshop "
+            "Cardputer, or Sistra Cardputer and its samples. Bay Mud's presets and projects stay, "
+            "and are there again if you flash it back. Updating Clackputer keeps your songs."),
+          P("From the firmware repo, <m>pio run -e clack -t upload</m> does the same.", "dim")]
+
+    # ---- Quick reference
+    s += chapter("REF", "Quick reference")
+    s += table([
+        ["Loops", ""],
+        ["<k>1</k>-<k>8</k>", "Arm, record, play, overdub"],
+        ["<k>Shift</k>, <k>Fn</k> + <k>1</k>-<k>8</k>", "Mute, solo"],
+        ["<k>Fn</k> + arrows", "Select"],
+        ["<k>Space</k>", "Start, stop"],
+        ["<k>Del</k>, <k>Fn+Del</k>", "Undo, clear"],
+        ["<k>-  =</k>", "Volume"],
+        ["<k>,  .  /  ;</k> held", "Stutter, tape stop, reverse, half speed"],
+        ["<k>9</k>, <k>0</k>", "Metronome, tap tempo"],
+        ["<k>Fn+q</k>", "Quantize"],
+    ], [100, W - 100])
+    s += table([
+        ["Pads", ""],
+        ["Letters", "Play"],
+        ["<k>Shift</k>", "Accent"],
+        ["<k>Ctrl  Opt  Alt</k>", "Roll at 1/8, 1/16, 1/32"],
+        ["<k>[  ]</k>", "Kit"],
+        ["<k>\\</k>", "Pitched"],
+    ], [100, W - 100])
+    s += table([
+        ["Everywhere", ""],
+        ["<k>Tab</k>", "Pages"],
+        ["<k>Fn+x</k>", "Stop every sound"],
+        ["<k>Fn+h</k>, <k>Fn+b</k>", "This manual's QR code, the flasher"],
+    ], [100, W - 100])
     return s

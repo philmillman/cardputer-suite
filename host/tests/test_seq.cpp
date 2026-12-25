@@ -1238,3 +1238,179 @@ TEST(a_shake_fires_shake_envelopes) {
   r.advance(20);
   CHECK_EQ(modCcs(r).size(), sent);
 }
+
+// ---- Solo, swing, copying patterns and bipolar modulators ----
+
+TEST(solo_plays_only_soloed_tracks) {
+  Rig r;
+  r.project->toggleNote(0, 0, 0, 60);
+  r.project->toggleNote(0, 1, 0, 62);
+  r.project->toggleNote(0, 2, 0, 64);
+  r.project->tracks[1].solo = true;
+  r.project->tracks[2].solo = true;
+  r.project->tracks[2].muted = true;  // mute wins over solo
+  r.start();
+  r.advance(30);
+  CHECK(sameNotes(notesOf(r.out.noteOns()), {62}));
+  CHECK(r.project->silenced(0));
+  CHECK(!r.project->silenced(1));
+  CHECK(r.project->silenced(2));
+}
+
+TEST(solo_on_a_track_quiets_other_tracks_mods) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 127);  // on track 3
+  r.project->tracks[0].solo = true;
+  r.start();
+  r.advance(20);
+  CHECK(modCcs(r).empty());
+  r.project->tracks[0].solo = false;
+  r.advance(20);
+  CHECK(!modCcs(r).empty());
+}
+
+TEST(swing_delays_every_second_step) {
+  Rig r;
+  for (uint8_t i = 0; i < 4; ++i) r.project->toggleNote(0, 0, i, static_cast<uint8_t>(60 + i));
+  r.project->swing = 75;  // half a 16th: 12 ticks
+  r.start();
+  r.advance(120);
+  const auto ons = r.out.noteOns();
+  CHECK_EQ(ons.size(), 4);
+  CHECK_EQ(ons[0].tick, 0);
+  CHECK_EQ(ons[1].tick, 24 + 12);
+  CHECK_EQ(ons[2].tick, 48);
+  CHECK_EQ(ons[3].tick, 72 + 12);
+  CHECK_EQ(r.out.soundingCount(), 0);
+}
+
+TEST(swing_follows_the_step_size) {
+  Rig r;
+  r.project->tracks[0].stepTicks = 48;  // 8ths
+  r.project->toggleNote(0, 0, 1, 60);
+  r.project->swing = 60;  // a fifth of a half step: 48 * 10 / 50
+  r.start();
+  r.advance(100);
+  const auto ons = r.out.noteOns();
+  CHECK_EQ(ons.size(), 1);
+  CHECK_EQ(ons[0].tick, 48 + 9);
+}
+
+TEST(swing_moves_an_arp_with_its_step) {
+  Rig r;
+  r.project->tracks[0].arp.mode = ArpMode::Up;
+  r.project->tracks[0].arp.rateTicks = 6;
+  r.project->toggleNote(0, 0, 1, 60);
+  r.project->swing = 75;
+  r.start();
+  r.advance(60);
+  const auto ons = r.out.noteOns();
+  CHECK(!ons.empty());
+  if (!ons.empty()) CHECK_EQ(ons[0].tick, 24 + 12);
+}
+
+TEST(copy_pattern_copies_steps_lengths_and_bars) {
+  std::unique_ptr<Project> owned = std::make_unique<Project>();
+  Project& p = *owned;
+  p.toggleNote(2, 0, 0, 60);
+  p.toggleNote(2, 5, 31, 72);
+  p.steps.find(2, 5, 31)->velocity = 33;
+  p.lengths[2][5] = 32;
+  p.patternTicks[2] = kPpqn * 8;
+  p.toggleNote(7, 1, 3, 50);  // replaced
+  CHECK(p.copyPattern(2, 7));
+  CHECK(p.steps.find(7, 1, 3) == nullptr);
+  CHECK(p.steps.find(7, 0, 0) != nullptr);
+  CHECK_EQ(p.steps.find(7, 5, 31)->velocity, 33);
+  CHECK_EQ(p.lengths[7][5], 32);
+  CHECK_EQ(p.patternTicks[7], kPpqn * 8);
+  CHECK_EQ(p.steps.countPattern(2), 2);
+  CHECK_EQ(p.steps.countPattern(7), 2);
+}
+
+TEST(copy_pattern_refuses_when_the_pool_is_full) {
+  std::unique_ptr<Project> p = std::make_unique<Project>();
+  // Fill pattern 0 and enough of the rest that a second copy of pattern 0 can't fit.
+  for (uint8_t t = 0; t < kTracks; ++t) {
+    for (uint8_t i = 0; i < kMaxSteps; ++i) p->toggleNote(0, t, i, 60);
+  }
+  for (uint8_t pat = 1; p->steps.size() < kStepPoolSize; ++pat) {
+    for (uint8_t t = 0; t < kTracks && p->steps.size() < kStepPoolSize; ++t) {
+      for (uint8_t i = 0; i < kMaxSteps && p->steps.size() < kStepPoolSize; ++i) {
+        p->toggleNote(pat, t, i, 61);
+      }
+    }
+  }
+  p->steps.erase(1, 0, 0);
+  const int before = p->steps.size();
+  CHECK(!p->copyPattern(0, 15));  // 15 is empty, and there are 512 to find room for
+  CHECK_EQ(p->steps.size(), before);
+  CHECK(p->copyPattern(0, 1));  // over a full pattern of its own size, it fits
+  CHECK_EQ(p->steps.countPattern(1), kTracks * kMaxSteps);
+}
+
+TEST(bipolar_swings_around_the_centre) {
+  Rig r;
+  CcMod& mod = setUpLfo(r, LfoShape::Triangle, 0, 0);
+  mod.bipolar = true;
+  mod.low = 64;  // the centre
+  mod.depth = 20;
+  r.start();
+  r.advance(96 * 2);
+  int lo = 127, hi = 0;
+  for (const Logged& l : modCcs(r)) {
+    lo = std::min<int>(lo, l.event.d2);
+    hi = std::max<int>(hi, l.event.d2);
+  }
+  CHECK_EQ(lo, 44);
+  CHECK_EQ(hi, 84);
+}
+
+TEST(bipolar_clips_at_the_ends_and_inverts_with_negative_depth) {
+  CcMod m;
+  m.bipolar = true;
+  m.low = 120;
+  m.depth = 20;
+  CHECK_EQ(m.valueAt(0.0f), 100);
+  CHECK_EQ(m.valueAt(1.0f), 127);
+  m.depth = -20;
+  CHECK_EQ(m.valueAt(0.0f), 127);
+  CHECK_EQ(m.valueAt(1.0f), 100);
+  m.low = 5;
+  CHECK_EQ(m.valueAt(1.0f), 0);
+}
+
+TEST(switching_polarity_keeps_the_sweep) {
+  CcMod m;
+  m.low = 20;
+  m.high = 100;
+  m.setBipolar(true);
+  CHECK_EQ(m.low, 60);
+  CHECK_EQ(m.depth, 40);
+  CHECK_EQ(m.valueAt(0.0f), 20);
+  CHECK_EQ(m.valueAt(1.0f), 100);
+  m.depth = -30;
+  m.setBipolar(false);
+  CHECK_EQ(m.low, 90);
+  CHECK_EQ(m.high, 30);
+  CHECK(!m.bipolar);
+  m.low = 100;
+  m.high = 10;  // inverted
+  m.setBipolar(true);
+  CHECK_EQ(m.depth, -45);
+  CHECK_EQ(m.valueAt(0.0f), 100);
+}
+
+TEST(mod_solo_quiets_the_other_mods) {
+  Rig r;
+  setUpLfo(r, LfoShape::Ramp, 0, 127);  // track 3, mod 1
+  CcMod& other = r.project->tracks[0].mods[2];
+  other.source = ModSource::Lfo;
+  other.cc = kModCc + 1;
+  other.lfo.periodTicks = 96;
+  other.solo = true;
+  r.start();
+  r.advance(40);
+  CHECK(modCcs(r).empty());
+  CHECK(!modCcs(r, kModCc + 1).empty());
+}

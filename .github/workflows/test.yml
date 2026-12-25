@@ -1,4 +1,4 @@
-# The desktop tests of all three firmwares, and the web pages' tests, on every pull request
+# The desktop tests of all four firmwares, and the web pages' tests, on every pull request
 # and push to main. Each set runs only when something it reads has changed: the firmware
 # tests for the firmware's components, host/, the files the tests load (midi/, profiles/,
 # demos/) and the changelog and flasher pages the version tests check; the web tests for

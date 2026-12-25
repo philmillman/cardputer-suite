@@ -32,6 +32,7 @@ struct Rig {
   PatternsScreen patterns{mode};
   StepsScreen steps{mode};
   TrackScreen track{mode};
+  MixerScreen mixer{mode};
   ProjectScreen projectPage{mode};
   uint32_t now = 1000;
 
@@ -39,6 +40,7 @@ struct Rig {
     app.addPage(&patterns);
     app.addPage(&steps);
     app.addPage(&track);
+    app.addPage(&mixer);
     app.addPage(&projectPage);
     mode.begin();
     app.tick(now);
@@ -288,7 +290,7 @@ TEST(seq_ui_second_synth_track_gets_its_own_channel) {
 TEST(seq_ui_project_page_clear_and_save) {
   Rig& r = *fresh();
   r.mode.toggleStep(0);
-  r.keys("fn+4 down down down down down enter y");
+  r.keys("fn+5 down down down down down down down enter y");
   CHECK(r.mode.step(0) == nullptr);
   r.mode.toggleStep(4);
   r.keys("down down enter");  // Save to slot 1, which is empty: no confirm
@@ -304,7 +306,7 @@ TEST(seq_ui_project_page_saves_and_opens_on_the_sd_card) {
   r.mode.toggleStep(3);
   r.mode.setBpm(9700);
   // Save to SD card, typing a name with characters a file can't have.
-  r.keys("fn+4 down down down down down down down down down enter j a m ? 1 enter");
+  r.keys("fn+5 down down down down down down down down down down down enter j a m ? 1 enter");
   CHECK_EQ(r.fake.sdFiles.count("jam1"), 1u);
   CHECK(std::strcmp(r.mode.sdName(), "jam1") == 0);
   CHECK_EQ(r.fake.lockedWrites, 0);
@@ -337,7 +339,7 @@ TEST(seq_ui_project_page_sd_without_a_card) {
   r.mode.toggleStep(2);
   CHECK(!r.mode.saveSd("jam"));
   CHECK(!r.mode.loadSd("jam"));
-  r.keys("fn+4 down down down down down down down down down down enter");  // Open
+  r.keys("fn+5 down down down down down down down down down down down down enter");  // Open
   CHECK_EQ(r.app.stackDepth(), 1);  // the list, saying there's no card
   r.keys("enter");
   CHECK_EQ(r.app.stackDepth(), 1);
@@ -354,7 +356,7 @@ TEST(seq_ui_project_names_are_cleaned) {
 
 TEST(seq_ui_project_page_synth_preset) {
   Rig& r = *fresh();
-  r.keys("fn+4 down down right right");  // Synth FX
+  r.keys("fn+5 down down down right right");  // Synth FX
   CHECK_EQ(r.project.internalPreset, 2);
   CHECK_EQ(r.fake.preset, 2);
   // The track's own sound doesn't change with the effects.
@@ -440,10 +442,10 @@ TEST(seq_ui_track_page_opens_its_modulators) {
   r.keys("down inc inc inc");
   const seq::CcMod& m = r.project.tracks[0].mods[0];
   CHECK(m.source == seq::ModSource::Motion);
-  r.keys("down down down down down inc");  // past channel, CC, low and high to Moved by
+  r.keys("down down down down down down inc");  // past channel, CC, polarity, low, high
   CHECK(m.motion.axis == seq::MotionAxis::TiltY);
   // The channel follows the track, then counts 1 to 16.
-  r.keys("up up up up inc");
+  r.keys("up up up up up inc");
   CHECK_EQ(m.channel, 0);
   r.keys("dec dec");
   CHECK_EQ(m.channel, 15);
@@ -475,4 +477,74 @@ TEST(seq_ui_track_sound_brings_its_modulation) {
   SynthSetup setup;
   r.mode.synthSetup(setup);
   CHECK(setup.parts[t.channel].mod.route[0].amount == 0.5f);
+}
+
+// ---- Solo, swing, copying patterns and the mixer ----
+
+TEST(seq_ui_patterns_page_solo_and_copy) {
+  Rig& r = *fresh();
+  r.keys("2 s");
+  CHECK(r.project.tracks[1].solo);
+  CHECK(r.mode.anySolo());
+  CHECK(r.project.silenced(0));
+  r.keys("s");
+  CHECK(!r.mode.anySolo());
+  // c copies to the next pattern, straight away while that one's empty.
+  r.mode.toggleStep(4);
+  r.project.lengths[0][1] = 9;
+  r.keys("c");
+  CHECK(r.project.steps.find(1, 1, 4) != nullptr);
+  CHECK_EQ(r.project.lengths[1][1], 9);
+  // Over a pattern with steps, it asks first.
+  r.project.steps.clearPattern(1);
+  r.project.toggleNote(1, 6, 6, 40);
+  r.keys("c");
+  CHECK(r.project.steps.find(1, 1, 4) == nullptr);
+  r.keys("n");
+  CHECK(r.project.steps.find(1, 6, 6) != nullptr);
+  r.keys("c y");
+  CHECK(r.project.steps.find(1, 6, 6) == nullptr);
+  CHECK(r.project.steps.find(1, 1, 4) != nullptr);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_project_page_swing_and_copy_to) {
+  Rig& r = *fresh();
+  r.keys("fn+5 down inc inc binc");  // Swing
+  CHECK_EQ(r.project.swing, 57);
+  r.keys("bdec bdec bdec");
+  CHECK_EQ(r.project.swing, 50);
+  r.mode.toggleStep(2);
+  r.keys("down down down down down enter 1 2 enter");  // Copy pattern to 12
+  CHECK(r.project.steps.find(11, 0, 2) != nullptr);
+  r.keys("enter 1 enter");  // itself
+  CHECK_EQ(r.project.steps.countPattern(0), 1);
+  CHECK(r.mode.takeDirty());
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+TEST(seq_ui_track_page_solo) {
+  Rig& r = *fresh();
+  r.keys("fn+3 down down down down down down down down down enter");  // Solo, after Mute
+  CHECK(r.project.tracks[0].solo);
+}
+
+TEST(seq_ui_mixer_levels_synth_tracks_only) {
+  Rig& r = *fresh();
+  r.keys("fn+4");
+  CHECK_EQ(r.app.page(), 3);
+  // Track 1 plays the synth.
+  r.keys("dec dec");
+  CHECK_EQ(r.project.tracks[0].synthLevel, 90);
+  CHECK_EQ(r.fake.synth.parts[0].level, 90);
+  // Track 2 is MIDI out: its fader does nothing.
+  r.keys("right inc");
+  CHECK_EQ(r.mode.track(), 1);
+  CHECK_EQ(r.project.tracks[1].synthLevel, 100);
+  r.keys("m s");
+  CHECK(r.project.tracks[1].muted);
+  CHECK(r.project.tracks[1].solo);
+  r.keys("1 binc binc");
+  CHECK_EQ(r.project.tracks[0].synthLevel, 100);
+  CHECK_EQ(r.fake.depth, 0);
 }

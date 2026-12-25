@@ -36,10 +36,13 @@ are in ESP-IDF's
   and written for this project; `midi/LICENSE.txt` has the sources.
 - `demos/samples/demo/`: public domain and CC0 recordings from Wikimedia Commons;
   `demos/samples/demo/CREDITS.txt` names each one.
+- `firmware/components/clack/assets/samples.bin`, which Clackputer's image contains: made from
+  the recordings in [button-sounds](https://github.com/joshwcomeau/button-sounds), MIT,
+  Copyright (c) 2026-present Josh Comeau.
 
 ## Licence texts
 
-### MIT (TinyUSB, M5GFX, esp_littlefs)
+### MIT (TinyUSB, M5GFX, esp_littlefs, button-sounds)
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this
 > software and associated documentation files (the "Software"), to deal in the Software

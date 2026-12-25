@@ -1,6 +1,6 @@
 # Workshop Cardputer
 
-One of the three firmwares in Cardputer Suite, with Bay Mud and Sistra Cardputer. It
+One of the four firmwares in Cardputer Suite, with Bay Mud, Sistra Cardputer and Clackputer. It
 writes firmware to the program card in a Music Thing Modular
 [Workshop Computer](https://github.com/TomWhitwell/Workshop_Computer), over USB, with no
 laptop. Its user manual is [workshop-manual.pdf](workshop-manual.pdf), made by
@@ -434,7 +434,7 @@ it serves. One image per mode might: see [issue 2](https://github.com/philmillma
 
 ## Original Cardputer
 
-Workshop Cardputer runs on the original Cardputer too. Bay Mud and Sistra Cardputer don't:
+Workshop Cardputer runs on the original Cardputer too. Bay Mud, Sistra Cardputer and Clackputer don't:
 they need the ADV's codec and motion sensor. The two boards have the same chip, screen, SD
 card, battery pin and USB port. Only the keyboard differs:
 

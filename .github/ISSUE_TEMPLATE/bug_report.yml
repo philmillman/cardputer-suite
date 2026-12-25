@@ -16,6 +16,7 @@ body:
         - Bay Mud
         - Workshop Cardputer
         - Sistra Cardputer
+        - Clackputer
         - Web flasher
         - SD card page
         - Preset editor
@@ -61,7 +62,7 @@ body:
       description: |
         A photo of the screen helps. After a crash, the next start-up shows where it happened
         along the bottom of the splash; a photo of that, or the serial output from a build
-        with logs (`app`, `sistra` or `cards-diag`), says the most. You can drag images in here.
+        with logs (`app`, `sistra`, `clack` or `cards-diag`), says the most. You can drag images in here.
     validations:
       required: false
 

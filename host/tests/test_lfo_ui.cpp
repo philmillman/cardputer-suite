@@ -329,7 +329,7 @@ TEST(lfo_edit_page_sets_up_slot) {
   r.keys("down down inc down binc");  // Channel 2, then CC +10
   CHECK_EQ(r.lfo.mod(0).channel, 1);
   CHECK_EQ(r.lfo.mod(0).cc, 80);
-  r.keys("down down down down inc");  // Period: 1 bar -> 2 bars
+  r.keys("down down down down down inc");  // Polarity, Low, High, Shape, Period: 1 -> 2 bars
   CHECK_EQ(r.lfo.mod(0).lfo.periodTicks, 768);
   CHECK(r.lfo.takeDirty());
   CHECK_EQ(r.fake.depth, 0);
@@ -377,17 +377,17 @@ TEST(lfo_edit_page_sets_up_motion) {
   LfoRig& r = *freshLfo();
   r.keys("fn+2 down inc inc inc");  // Source: Off -> LFO -> Envelope -> Motion
   CHECK(r.lfo.mod(0).source == seq::ModSource::Motion);
-  // Motion has one setting of its own, after High.
-  r.keys("down down down down down down inc inc");
+  // Motion has one setting of its own, after Polarity, Low and High.
+  r.keys("down down down down down down down inc inc");
   CHECK(r.lfo.mod(0).motion.axis == seq::MotionAxis::Shake);
   // It moves its CC while the transport is stopped.
   r.sequencer.setMotion(0.0f, 0.0f, 1.0f, 0);
   r.ticks(4);
   CHECK_EQ(r.lfo.value(0), 127);
   // An envelope can fire on a shake.
-  r.keys("up up up up up up dec");  // back to Envelope
+  r.keys("up up up up up up up dec");  // back to Envelope
   CHECK(r.lfo.mod(0).source == seq::ModSource::Envelope);
-  r.keys("down down down down down down dec");  // Trigger: Every note -> Each shake
+  r.keys("down down down down down down down dec");  // Trigger: Every note -> Each shake
   CHECK(r.lfo.mod(0).env.trigger == seq::EnvTrigger::Shake);
 }
 
@@ -581,5 +581,54 @@ TEST(lfo_slots_page_del_clears_a_slot) {
   CHECK(r.lfo.takeSettingsDirty());
   r.keys("m");  // nothing of the envelope is left
   CHECK(m.source == seq::ModSource::Lfo);
+  CHECK_EQ(r.fake.depth, 0);
+}
+
+// ---- Solo and polarity ----
+
+TEST(lfo_slots_page_solo) {
+  LfoRig& r = *freshLfo();
+  r.lfo.mod(0).source = seq::ModSource::Lfo;
+  r.lfo.mod(1).source = seq::ModSource::Lfo;
+  r.lfo.mod(1).cc = 75;
+  r.keys("down s");
+  CHECK(r.lfo.mod(1).solo);
+  CHECK(r.lfo.anySolo());
+  CHECK(r.lfo.takeDirty());
+  r.fake.sent.clear();
+  r.ticks(48);
+  bool slot0 = false, slot1 = false;
+  for (const midi::Event& e : r.fake.sent) {
+    if (e.type() != midi::kControlChange) continue;
+    slot0 = slot0 || e.d1 == r.lfo.mod(0).cc;
+    slot1 = slot1 || e.d1 == 75;
+  }
+  CHECK(!slot0);
+  CHECK(slot1);
+  r.keys("s");
+  CHECK(!r.lfo.anySolo());
+  // Clearing a slot forgets its solo.
+  r.keys("s");
+  r.lfo.clearSlot(1);
+  CHECK(!r.lfo.anySolo());
+}
+
+TEST(lfo_edit_page_polarity) {
+  LfoRig& r = *freshLfo();
+  seq::CcMod& m = r.lfo.mod(0);
+  m.source = seq::ModSource::Lfo;
+  m.low = 20;
+  m.high = 100;
+  r.keys("fn+2 down down down down down inc");  // Polarity, after the CC
+  CHECK(m.bipolar);
+  CHECK_EQ(m.low, 60);
+  CHECK_EQ(m.depth, 40);
+  r.keys("down binc down bdec bdec bdec bdec bdec");  // Centre +10, Depth -50
+  CHECK_EQ(m.low, 70);
+  CHECK_EQ(m.depth, -10);
+  r.keys("up up inc");
+  CHECK(!m.bipolar);
+  CHECK_EQ(m.low, 80);
+  CHECK_EQ(m.high, 60);
   CHECK_EQ(r.fake.depth, 0);
 }

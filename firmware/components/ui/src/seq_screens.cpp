@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "synth/patch.h"
@@ -60,13 +61,46 @@ void drawTransport(Canvas& canvas, const Rect& body, SeqMode& seq) {
   } else {
     formatBpm(seq.project().bpmHundredths, text, sizeof(text));
   }
-  canvas.text({kMargin, body.y + 2, Canvas::kWidth - 2 * kMargin, 11}, text, kText,
-              Font::Small, Align::Right);
+  // The swing, if there is any, left of the tempo.
+  const int w = canvas.text({kMargin, body.y + 2, Canvas::kWidth - 2 * kMargin, 11}, text, kText,
+                            Font::Small, Align::Right);
+  if (seq.project().swing > seq::kMinSwing) {
+    std::snprintf(text, sizeof(text), "sw%d", seq.project().swing);
+    canvas.text({kMargin, body.y + 2, Canvas::kWidth - 2 * kMargin - w - 5, 11}, text, kInfo,
+                Font::Small, Align::Right);
+  }
 }
 
 }  // namespace
 
+// ---- Copying patterns ----
+
+void copyPatternTo(SeqMode& seq, int to, App& app, Screen* owner, int confirmId) {
+  if (to == seq.pattern()) return;
+  if (seq.patternEmpty(to)) {
+    finishCopyPatternTo(seq, to, app);
+    return;
+  }
+  char text[40];
+  std::snprintf(text, sizeof(text), "Copy over pattern %02d?", to + 1);
+  app.confirm(text, owner, confirmId);
+}
+
+void finishCopyPatternTo(SeqMode& seq, int to, App& app) {
+  char text[32];
+  if (seq.copyPatternTo(to)) {
+    std::snprintf(text, sizeof(text), "Copied to pattern %02d", to + 1);
+  } else {
+    std::snprintf(text, sizeof(text), "No room for its steps");
+  }
+  app.toast(text);
+}
+
 // ---- Patterns ----
+
+void PatternsScreen::onConfirm(int id, App& app) {
+  if (id == kConfirmCopy) finishCopyPatternTo(seq_, wrap(seq_.pattern() + 1, seq::kPatterns), app);
+}
 
 bool PatternsScreen::onKey(const KeyAction& key, App& app) {
   SeqMode::Lock lock(seq_);
@@ -97,8 +131,11 @@ bool PatternsScreen::onKey(const KeyAction& key, App& app) {
       if (key.ch == ' ') {
         seq_.togglePlay();
       } else if (key.ch == 'm') {
-        p.tracks[seq_.track()].muted = !p.tracks[seq_.track()].muted;
-        seq_.edited();
+        seq_.toggleMute(seq_.track());
+      } else if (key.ch == 's') {
+        seq_.toggleSolo(seq_.track());
+      } else if (key.ch == 'c') {
+        copyPatternTo(seq_, wrap(seq_.pattern() + 1, seq::kPatterns), app, this, kConfirmCopy);
       } else if (key.ch == 't') {
         seq_.tap();
       } else if (key.ch == 'r') {
@@ -129,6 +166,7 @@ void PatternsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   const uint8_t pattern = static_cast<uint8_t>(seq_.pattern());
   for (int t = 0; t < seq::kTracks; ++t) {
     const seq::Track& track = p.tracks[t];
+    const bool silent = p.silenced(t);
     const int y = top + t * rowH;
     const bool selected = t == seq_.track();
     if (selected) {
@@ -139,8 +177,12 @@ void PatternsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
     canvas.text(kMargin + 2, y + 2, text, selected ? kAccent : kTextDim);
     std::snprintf(text, sizeof(text), "%s%d", profiles().internal(track.profile) ? "S" : "c",
                   track.channel + 1);
-    canvas.text(kMargin + 12, y + 2, text, track.muted ? kLine : kTextDim);
-    if (track.muted) canvas.text(stripX - 9, y + 2, "M", kWarn);
+    canvas.text(kMargin + 12, y + 2, text, silent ? kLine : kTextDim);
+    if (track.solo) {
+      canvas.text(stripX - 9, y + 2, "S", kInfo);
+    } else if (track.muted) {
+      canvas.text(stripX - 9, y + 2, "M", kWarn);
+    }
 
     const int length = p.lengths[pattern][t];
     const int position = s.playing() ? s.stepPosition(static_cast<uint8_t>(t)) : -1;
@@ -153,7 +195,7 @@ void PatternsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
       const bool hasNotes = p.steps.find(pattern, static_cast<uint8_t>(t),
                                          static_cast<uint8_t>(index)) != nullptr;
       uint8_t color = (index % 4 == 0) ? kLine : kPanelHi;
-      if (hasNotes) color = track.muted ? kTextDim : filled;
+      if (hasNotes) color = silent ? kTextDim : filled;
       canvas.fillRect(cell, color);
       if (index == position) canvas.rect(cell, kWhite);
     }
@@ -404,7 +446,7 @@ void TrackScreen::build(ListRow* rows) {
   static const char* const kLabels[kRows] = {
       "Track",       "Output",      "Channel",       "  Sound",     "  Voices",
       "  Level",     "Length",      "Step size",
-      "Mute",        "Arp",         "  Arp rate",    "  Arp octaves", "  Arp gate",
+      "Mute",        "Solo",        "Arp",         "  Arp rate",    "  Arp octaves", "  Arp gate",
       "Transpose",   "Chord",       "Scale",         "  Root",      "Echo repeats",
       "  Echo time", "  Echo decay", "Humanize time", "Humanize vel", "Velocity",
       "  Amount",    "Modulators"};
@@ -446,6 +488,8 @@ void TrackScreen::build(ListRow* rows) {
   formatDivision(t.stepTicks, rows[kStepSize].value, sizeof(rows[kStepSize].value));
   text(kMute, t.muted ? "Muted" : "Off");
   rows[kMute].valueColor = t.muted ? kWarn : kText;
+  text(kSolo, t.solo ? "Soloed" : "Off");
+  rows[kSolo].valueColor = t.solo ? kInfo : kText;
   text(kArp, kArps[static_cast<int>(t.arp.mode)]);
   formatDivision(t.arp.rateTicks, rows[kArpRate].value, sizeof(rows[kArpRate].value));
   value(kArpOctaves, "%d", t.arp.octaves);
@@ -542,6 +586,7 @@ void TrackScreen::change(int row, int d, bool big) {
     }
     case kStepSize: t.stepTicks = division(t.stepTicks); break;
     case kMute: t.muted = !t.muted; break;
+    case kSolo: t.solo = !t.solo; break;
     case kArp:
       t.arp.mode = static_cast<seq::ArpMode>(wrap(static_cast<int>(t.arp.mode) + d, 6));
       break;
@@ -645,8 +690,14 @@ int TrackModsScreen::build(ListRow* rows, int* ids) {
   }
   ListRow& cc = add(kCc, "CC");
   formatCc(t.profile, m.cc, cc.value, sizeof(cc.value));
-  std::snprintf(add(kLow, "Low").value, sizeof(rows[0].value), "%d", m.low);
-  std::snprintf(add(kHigh, "High").value, sizeof(rows[0].value), "%d", m.high);
+  n = addPolarityRow(m, rows, ids, n);
+  std::snprintf(add(kLow, rangeLabel(m, false)).value, sizeof(rows[0].value), "%d", m.low);
+  ListRow& second = add(kHigh, rangeLabel(m, true));
+  if (m.bipolar) {
+    formatDepth(m.depth, second.value, sizeof(second.value));
+  } else {
+    std::snprintf(second.value, sizeof(second.value), "%d", m.high);
+  }
   n = addSourceSettings(m, rows, ids, n);
   if (m.source == seq::ModSource::Off) {
     for (int i = 0; i < n; ++i) {
@@ -667,8 +718,8 @@ void TrackModsScreen::change(int id, int d, bool big) {
       // Track's channel, then 1 to 16.
       case kChannel: m.channel = static_cast<int8_t>(wrap(m.channel + 1 + d, 17) - 1); break;
       case kCc: m.cc = static_cast<uint8_t>(step(m.cc, 1, 10, 0, 127)); break;
-      case kLow: m.low = static_cast<uint8_t>(step(m.low, 1, 10, 0, 127)); break;
-      case kHigh: m.high = static_cast<uint8_t>(step(m.high, 1, 10, 0, 127)); break;
+      case kLow: changeRange(m, false, d, big); break;
+      case kHigh: changeRange(m, true, d, big); break;
       default: return;
     }
   }
@@ -704,6 +755,106 @@ void TrackModsScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   drawList(canvas, body.inset(2), rows, n, selected_, scroll_);
 }
 
+// ---- Mixer ----
+
+bool MixerScreen::onKey(const KeyAction& key, App& app) {
+  (void)app;
+  SeqMode::Lock lock(seq_);
+  seq::Project& p = seq_.project();
+  const int t = seq_.track();
+  switch (key.action) {
+    case Action::Left:
+    case Action::Up:
+      seq_.setTrack(wrap(t - 1, seq::kTracks));
+      return true;
+    case Action::Right:
+    case Action::Down:
+      seq_.setTrack(wrap(t + 1, seq::kTracks));
+      return true;
+    case Action::Inc:
+    case Action::Dec: {
+      // The level of the sound this track plays, which may be a lower track's on its channel.
+      const int owner = seq_.synthSoundTrack(t);
+      if (owner < 0) return true;
+      uint8_t& level = p.tracks[owner].synthLevel;
+      level = static_cast<uint8_t>(std::clamp(
+          level + (key.action == Action::Inc ? 1 : -1) * (key.big ? 25 : 5), 0, 100));
+      seq_.applySynth();
+      seq_.edited();
+      return true;
+    }
+    case Action::Char:
+      if (!key.pressed) return false;
+      if (key.ch == ' ') {
+        seq_.togglePlay();
+      } else if (key.ch == 'm') {
+        seq_.toggleMute(t);
+      } else if (key.ch == 's') {
+        seq_.toggleSolo(t);
+      } else if (key.ch >= '1' && key.ch <= '8') {
+        seq_.setTrack(key.ch - '1');
+      } else {
+        return false;
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
+void MixerScreen::draw(Canvas& canvas, const Rect& body, App& app) {
+  (void)app;
+  SeqMode::Lock lock(seq_);
+  const seq::Project& p = seq_.project();
+  char text[32];
+  const int colW = (Canvas::kWidth - 2 * kMargin) / seq::kTracks;
+  const int top = body.y + 14;
+  const int faderH = 52;
+  for (int t = 0; t < seq::kTracks; ++t) {
+    const seq::Track& track = p.tracks[t];
+    const int x = kMargin + t * colW;
+    const bool selected = t == seq_.track();
+    const bool silent = p.silenced(t);
+    const int owner = seq_.synthSoundTrack(t);
+    if (selected) canvas.fillRect(x, body.y + 1, colW - 1, faderH + 37, kPanel);
+    // Level, as a percent, above the fader.
+    if (owner >= 0) {
+      std::snprintf(text, sizeof(text), "%d", p.tracks[owner].synthLevel);
+    } else {
+      std::snprintf(text, sizeof(text), "MIDI");
+    }
+    canvas.text({x, body.y + 3, colW - 1, 9}, text, owner >= 0 ? kText : kLine, Font::Small,
+                Align::Center);
+    const Rect slot{x + colW / 2 - 2, top, 4, faderH};
+    canvas.fillRect(slot, owner >= 0 ? kBlack : kPanelHi);
+    if (owner >= 0) {
+      const int h = faderH * p.tracks[owner].synthLevel / 100;
+      canvas.fillRect(slot.x, slot.bottom() - h, slot.w, h,
+                      silent ? kLine : (selected ? kAccent : kAccentDim));
+    }
+    std::snprintf(text, sizeof(text), "%d", t + 1);
+    canvas.text({x, top + faderH + 3, colW - 1, 9}, text, selected ? kAccent : kTextDim,
+                Font::Small, Align::Center);
+    const char* state = track.solo ? "S" : (track.muted ? "M" : "");
+    canvas.text({x, top + faderH + 13, colW - 1, 9}, state, track.solo ? kInfo : kWarn,
+                Font::Small, Align::Center);
+  }
+  // What the selected track plays.
+  const int t = seq_.track();
+  const seq::Track& track = p.tracks[t];
+  const int owner = seq_.synthSoundTrack(t);
+  if (owner < 0) {
+    std::snprintf(text, sizeof(text), "T%d %s ch%d", t + 1, outputName(track.profile),
+                  track.channel + 1);
+  } else if (owner != t) {
+    std::snprintf(text, sizeof(text), "T%d plays T%d's sound", t + 1, owner + 1);
+  } else {
+    std::snprintf(text, sizeof(text), "T%d %s", t + 1, seq_.trackSoundName(t));
+  }
+  canvas.text(kMargin, body.bottom() - 10, text, kTextDim, Font::Small,
+              Canvas::kWidth - 2 * kMargin);
+}
+
 // ---- Project ----
 
 void ProjectScreen::build(ListRow* rows, App& app) {
@@ -713,8 +864,9 @@ void ProjectScreen::build(ListRow* rows, App& app) {
     sizesRead_ = true;
   }
   static const char* const kLabels[kRows] = {
-      "Tempo", "Clock",  "Synth FX", "Pattern",  "Pattern length",
-      "Clear pattern", "Slot", "  Save to slot", "  Load slot", "Save to SD card",
+      "Tempo",          "Swing",           "Clock",         "Synth FX",
+      "Pattern",        "Pattern length",  "Copy pattern to", "Clear pattern",
+      "Slot",           "  Save to slot",  "  Load slot",   "Save to SD card",
       "Open from SD card", "New project"};
   for (int i = 0; i < kRows; ++i) {
     rows[i] = ListRow{};
@@ -724,6 +876,12 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   const seq::Project& p = seq_.project();
   formatBpm(p.bpmHundredths, rows[kTempo].value, sizeof(rows[kTempo].value));
   if (p.externalClock) rows[kTempo].valueColor = kTextDim;
+  if (p.swing > seq::kMinSwing) {
+    std::snprintf(rows[kSwing].value, sizeof(rows[kSwing].value), "%d%%", p.swing);
+  } else {
+    std::snprintf(rows[kSwing].value, sizeof(rows[kSwing].value), "Off");
+    rows[kSwing].valueColor = kTextDim;
+  }
   std::snprintf(rows[kClock].value, sizeof(rows[kClock].value), "%s",
                 p.externalClock ? "External" : "Internal");
   std::snprintf(rows[kSynthFx].value, sizeof(rows[kSynthFx].value), "%s", seq_.synthFxName());
@@ -738,6 +896,7 @@ void ProjectScreen::build(ListRow* rows, App& app) {
   const int bars = p.patternTicks[seq_.pattern()] / (seq::kPpqn * 4);
   std::snprintf(rows[kPatternLength].value, sizeof(rows[kPatternLength].value),
                 bars == 1 ? "%d bar" : "%d bars", bars);
+  rows[kCopyPattern].opens = true;
   rows[kClearPattern].opens = true;
   std::snprintf(rows[kSlot].value, sizeof(rows[kSlot].value), "%d  %s", slot_,
                 slotSizes_[slot_] < 0 ? "empty" : "saved");
@@ -777,6 +936,9 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
     case kTempo:
       if (d) seq_.setBpm(static_cast<int>(p.bpmHundredths) + d * (key.big ? 1000 : 100));
       break;
+    case kSwing:
+      if (d) seq_.setSwing(p.swing + d * (key.big ? 5 : 1));
+      break;
     case kClock: seq_.setExternalClock(!p.externalClock); break;
     case kSynthFx:
       seq_.stepSynthFx(d ? d : 1);
@@ -790,6 +952,9 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
       seq_.edited();
       break;
     }
+    case kCopyPattern:
+      if (enter) app.editText("Copy to pattern", "", this, kCopyPattern, 2);
+      break;
     case kClearPattern:
       if (enter) {
         std::snprintf(text, sizeof(text), "Clear pattern %02d?", seq_.pattern() + 1);
@@ -833,11 +998,25 @@ bool ProjectScreen::onKey(const KeyAction& key, App& app) {
 
 void ProjectScreen::onText(int id, const char* text, App& app) {
   if (id == kSdSave) sdSaver_.onText(text, app, this, kSdSave);
+  if (id == kCopyPattern) {
+    const int n = std::atoi(text);
+    if (n < 1 || n > seq::kPatterns) {
+      app.toast("Patterns are 1 to 16");
+    } else if (n - 1 == seq_.pattern()) {
+      app.toast("That's this pattern");
+    } else {
+      copyTo_ = n - 1;
+      copyPatternTo(seq_, copyTo_, app, this, kCopyPattern);
+    }
+  }
 }
 
 void ProjectScreen::onConfirm(int id, App& app) {
   char text[32];
   switch (id) {
+    case kCopyPattern:
+      if (copyTo_ >= 0) finishCopyPatternTo(seq_, copyTo_, app);
+      break;
     case kClearPattern:
       seq_.clearPattern();
       app.toast("Pattern cleared");

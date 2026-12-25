@@ -255,12 +255,35 @@ been sent.
 |---|---|
 | 1 Patterns | All 8 tracks of the current pattern, with the playhead. Up and down pick a track, as do `1` to `8`. Left and right change pattern. `-` and `=` change tempo |
 | 2 Steps | The selected track's steps, 16 at a time |
-| 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, arp and MIDI effects. Enter on Modulators opens the track's four CC modulators |
-| 4 Project | Tempo, clock, the internal synth's effects, pattern length, clearing, the save slots, and saving to and opening from the SD card |
-| 5 System | See below |
+| 3 Track | Output, channel, synth sound, voices and level, length, step size, mute, solo, arp and MIDI effects. Enter on Modulators opens the track's four CC modulators |
+| 4 Mixer | The 8 tracks side by side: each synth track's level as a fader, and every track's mute and solo |
+| 5 Project | Tempo, swing, clock, the internal synth's effects, pattern length, copying and clearing patterns, the save slots, and saving to and opening from the SD card |
+| 6 System | See below |
 
 On every Sequencer page, Space starts and stops. On Patterns, `m` mutes the selected
-track, `t` taps the tempo, `r` arms recording, and Enter opens Steps.
+track, `s` solos it, `c` copies the pattern to the next one, `t` taps the tempo, `r` arms
+recording, and Enter opens Steps.
+
+**Mute and solo.** While any track is soloed, only the soloed tracks play, and the rest are
+dimmed on Patterns. Mute wins over solo, so a soloed track that's also muted stays quiet.
+Several tracks can be soloed at once. A track that isn't playing sends nothing from its
+modulators either. On Patterns, a soloed track shows a blue `S` and a muted one an orange `M`.
+
+**Swing**, on Project, goes from Off (50%) to 75%. Every second step of each track plays
+later, by up to half a step at 75%; about 66% is a triplet shuffle. It follows each track's
+step size, and arps and ratchets move with their step. The transport shows it, as `sw62`,
+left of the tempo.
+
+**Copying patterns.** `c` on Patterns copies the current pattern to the next one, and Copy
+pattern to, on Project, asks for any pattern from 1 to 16. A copy takes every track's steps,
+their lengths and the pattern's length in bars. Copying over a pattern that has steps asks
+first. When the project's 2048 steps can't hold the copy, nothing changes and a message says
+so.
+
+**Mixer.** Left and right, or up and down, pick a track, as do `1` to `8`. `-` and `=` change
+a synth track's level by 5% (Shift for 25%), the same Level as on Track; two synth tracks on
+one channel share the lower one's. A MIDI track's fader is greyed out and says `MIDI`, since
+its level is set on the gear. `m` mutes and `s` solos the selected track.
 
 **Outputs.** Each track goes to a profile: the built-in **MIDI out**, which is USB and DIN
 together, the built-in internal **Synth**, or a synth profile from SD (see below). Picking
@@ -319,7 +342,7 @@ it's still there after a restart. Project has 8 save slots. Saving to a used slo
 and starting a new project all ask first.
 
 **On the SD card.** Save to SD card asks for a name and writes the project, in the same
-encoding as the slots (`seq/project_io.h`, version 4; 1 to 3 still load), to `/baymud/projects/<name>.mud`. It's written
+encoding as the slots (`seq/project_io.h`, version 5; 1 to 4 still load), to `/baymud/projects/<name>.mud`. It's written
 to `~saving.tmp` first and renamed, so a card pulled halfway doesn't leave half a project.
 Names keep letters, numbers, spaces, `-` and `_`, up to 24. Open from SD card lists the
 folder in name order and opens one after a yes, checking the whole file before it touches
@@ -334,8 +357,8 @@ LFO mode sends LFOs and envelopes to CCs on external gear, with no internal synt
 
 | Page | What it does |
 |---|---|
-| 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, `m` turns a slot off or back on, and Del clears it, after a yes |
-| 2 Edit | The selected slot: source, device, channel, CC, low and high, then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
+| 1 Slots | The 16 slots, 8 at a time, each with its CC, channel and a live value bar. Up and down pick a slot, left and right switch between the two sets of 8, Enter opens Edit, `m` turns a slot off or back on, `s` solos it, and Del clears it, after a yes |
+| 2 Edit | The selected slot: source, device, channel, CC, polarity, low and high (or centre and depth), then the LFO, envelope or motion settings. Enter on Device or CC opens a list to pick from |
 | 3 Scope | The selected slot's value over the last 6 seconds. Up and down change slot |
 | 4 Clock | Tempo, clock source, sending clock, and which notes fire envelopes |
 | 5 Project | Saving to the SD card, opening from it, and resetting every slot |
@@ -345,7 +368,19 @@ Space starts and stops, `t` taps the tempo, and `-` and `=` change it on Slots. 
 Slots loads a ready-made setup; see [Device presets](#device-presets). A slot `m` turns
 back on is the LFO, envelope or motion slot it was. That's remembered until a restart, a reset or
 opening a project; after that, or on an empty slot, it comes on as an LFO.
-A cleared slot is off, on its own CC, channel 1 and MIDI out.
+A cleared slot is off, on its own CC, channel 1 and MIDI out, and not soloed.
+
+**Solo.** `s` solos the selected slot. While any slot is soloed, only soloed slots send, and
+the others' CCs are dimmed; a running envelope on one of them goes to its low value, as when
+muted. Several slots can be soloed at once, and a soloed slot's number is on a blue block.
+Solo is saved with the slots, and in projects.
+
+**Polarity**, on Edit, is Unipolar or Bipolar. Unipolar sweeps from Low to High, as before.
+Bipolar swings either side of a **Centre** by a **Depth**: centre 64 with depth 20 goes from
+44 to 84. A sweep that would go past 0 or 127 flattens there, and a negative depth turns it
+upside down. Switching between the two keeps the same sweep, as near as it can, so only the
+way it's set changes. It applies to envelopes and motion too: a bipolar envelope rests at
+centre minus depth, and tilt rests at the centre.
 
 **Motion** sends the board's tilt (X or Y) or how hard it's shaken, from low to high, level
 in the middle. It runs whether or not the transport does, and sends only when the value

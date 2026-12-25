@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cardputer Simulator</title>
-  <meta name="description" content="Bay Mud and Sistra Cardputer running in the browser: the firmwares' own code, with the computer's keyboard and speakers.">
+  <meta name="description" content="Bay Mud, Sistra Cardputer and Clackputer running in the browser: the firmwares' own code, with the computer's keyboard and speakers.">
   <link rel="stylesheet" href="../site.css">
   <style>
     /* The simulator's own: a wider page, the screen in a bezel, the keys in a grid. */
@@ -50,6 +50,7 @@
         <a href="../manual/bay-mud/">Bay Mud manual</a>
         <a href="../manual/workshop/">Workshop Cardputer manual</a>
         <a href="../manual/sistra/">Sistra Cardputer manual</a>
+        <a href="../manual/clackputer/">Clackputer manual</a>
         <a href="../changes/">Changes</a>
       </div>
     </details>
@@ -65,6 +66,7 @@
     <nav class="fw-tabs" aria-label="Firmware">
       <a data-fw="baymud" href="?fw=baymud">Bay Mud</a>
       <a data-fw="sistra" href="?fw=sistra">Sistra Cardputer</a>
+      <a data-fw="clack" href="?fw=clack">Clackputer</a>
     </nav>
 
     <div class="device">
@@ -75,11 +77,11 @@
 
     <div class="keys">
       <div>The Cardputer's keys are where they are on yours</div>
-      <div><kbd>Option</kbd> or <kbd>Ctrl</kbd> is Fn</div>
+      <div id="fn-key"><kbd>Option</kbd> or <kbd>Ctrl</kbd> is Fn</div>
       <div><kbd>Esc</kbd> is <kbd>`</kbd>, to go back</div>
       <div>Arrows are Fn + <kbd>;</kbd> <kbd>.</kbd> <kbd>,</kbd> <kbd>/</kbd></div>
       <div><kbd>Backspace</kbd> is Del, <kbd>Return</kbd> is Enter</div>
-      <div>Fn + <kbd>`</kbd> opens the modes</div>
+      <div id="modes-key">Fn + <kbd>`</kbd> opens the modes</div>
       <div>Dragging on the screen tilts the board; on a phone, tilting the phone does</div>
     </div>
 
@@ -95,6 +97,8 @@
       <button id="reset" class="quiet" type="button">Start over as a new board</button>
     </div>
 
+    <p id="credit" class="tagline" hidden>Clackputer's sounds are Josh Comeau's
+      <a href="https://github.com/joshwcomeau/button-sounds">button-sounds</a>.</p>
     <p class="tagline">Not an emulator: it builds the firmware's own code for the browser, with
       the board's screen, keys, codec, flash and SD card swapped for this computer's. The board's
       flash and SD card are kept in this browser. USB host mode, DIN MIDI and the TriplePlay
@@ -105,6 +109,7 @@
     <a href="../">Flasher</a> &middot;
     <a href="../manual/bay-mud/">Bay Mud manual</a> &middot;
     <a href="../manual/sistra/">Sistra Cardputer manual</a> &middot;
+    <a href="../manual/clackputer/">Clackputer manual</a> &middot;
     <a href="https://github.com/philmillman/cardputer-suite">Source on GitHub</a>
   </footer>
   <script src="sim.js"></script>

@@ -240,6 +240,20 @@ void LfoMode::toggleSlot(int slot) {
   dirty_ = true;
 }
 
+void LfoMode::toggleSolo(int slot) {
+  Lock lock(*this);
+  seq::CcMod& m = mod(slot);
+  m.solo = !m.solo;
+  dirty_ = true;
+}
+
+bool LfoMode::anySolo() const {
+  for (int s = 0; s < kLfoSlots; ++s) {
+    if (mod(s).solo) return true;
+  }
+  return false;
+}
+
 void LfoMode::clearSlot(int slot) {
   {
     Lock lock(*this);
