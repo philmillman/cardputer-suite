@@ -1,4 +1,4 @@
-# Shared by the three firmwares in this repo. Each has its own info.yaml
+# Shared by the four firmwares in this repo. Each has its own info.yaml
 # next to its code in firmware/main/<dir>. See https://github.com/ifw-working-group/ifw-core
 schema: https://schema.ifw-wg.org/ifw/v1.json
 entries: ["firmware/main/*"]

@@ -1,0 +1,33 @@
+schema: https://schema.ifw-wg.org/info/v1.json
+id: ent_A7MKCW7BN38E0T2M63Y3N5FBGM
+name: Clackputer
+kind: firmware
+summary: >-
+  Percussion instrument for the Cardputer-ADV that plays 55 recorded keys, buttons and latches from its keyboard into eight overdubbed loops, each with its own volume, filter, resonator and effect sends, plus master effects and USB MIDI clock and notes.
+firmware_type: full-replacement
+license_notes: >-
+  The built-in sounds are made from Josh Comeau's button-sounds, MIT. The nautical artifacts name and anchor aren't covered by the MIT License. THIRD_PARTY_NOTICES.md lists the libraries in the images.
+hosts:
+  - m5stack-cardputer # Cardputer-ADV only; the hardware registry has no Cardputer-ADV record yet
+release_tags: "clackputer-v*"
+install:
+  preserves: [user-data]
+artifacts:
+  - name: Web installer
+    method: installer
+    url: https://cardputer.philmill.dev
+    notes: Uses its own partition table, so it replaces Bay Mud and Workshop Cardputer, or Sistra Cardputer and its sample pool. Saved songs, and Bay Mud's presets and projects, stay in flash.
+  - name: Images and esptool command
+    release_asset: "clackputer-*.zip"
+    format: zip
+  - name: Single image for M5Burner or Launcher
+    release_asset: "clackputer-*.bin"
+    format: bin
+    notes: Written at 0x0.
+media:
+  - {type: image, url: "https://cardputer.philmill.dev/manual/clackputer/cover.png", alt: "Clackputer's start-up screen"}
+links:
+  manual: https://cardputer.philmill.dev/manual/clackputer/
+x-altstrument:
+  schema: https://altstrument.org/schema/x-altstrument/v1.json
+  slug: clackputer
