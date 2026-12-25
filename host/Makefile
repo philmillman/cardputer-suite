@@ -69,8 +69,9 @@ cards-check: $(BUILD)/cards_check
 clean:
 	rm -rf $(BUILD) out
 
-# Renders every simulator take, a sequencer demo and a Sistra Cardputer demo into host/out.
-render: $(BUILD)/render_wav
+# Renders every simulator take, a sequencer demo, and Sistra Cardputer and Clackputer demos
+# into host/out.
+render: $(BUILD)/render_wav $(BUILD)/clack_render
 	@mkdir -p out
 	@for s in strum_mono riff_with_bends poly_chords glitchy_mono; do \
 	  python3 tools/tripleplay_sim.py dump $$s out/$$s.txt; \
@@ -85,6 +86,7 @@ render: $(BUILD)/render_wav
 	@./$(BUILD)/render_wav guitar out/glitchy_mono.txt 2 out/glitchy_holdoff_12ms.wav 12
 	@./$(BUILD)/render_wav sequencer 5 out/sequencer_demo.wav
 	@./$(BUILD)/render_wav sistra out/sistra_demo.wav
+	@./$(BUILD)/clack_render demo out/clack_demo.wav
 
 # Clackputer's kits, a WAV of each in host/out, every pad low to high.
 clack-kits: $(BUILD)/clack_render
