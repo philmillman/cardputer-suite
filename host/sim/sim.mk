@@ -34,8 +34,8 @@ SIM_CLACK_SRC := $(addprefix $(FW)/main/clack/,clack_main.cpp clack_engine.cpp c
                    clack_system.cpp clack_bench.cpp) $(addprefix $(FW)/main/app/,motion_task.cpp storage.cpp)
 # Clackputer's sounds, built into it as on the board.
 SIM_CLACK_SAMPLES := $(COMP)/clack/assets/samples.bin
-SIM_CARDS_SRC := $(addprefix $(FW)/main/cards/,cards_main.cpp cards_net.cpp cards_store.cpp \
-                   cards_system.cpp cards_worker.cpp)
+SIM_CARDS_SRC := $(addprefix $(FW)/main/cards/,cards_main.cpp cards_keyboard.cpp cards_net.cpp \
+                   cards_store.cpp cards_system.cpp cards_worker.cpp eightmu.cpp)
 
 $(SIM_BUILD)/fw/%.o: $(ROOT)/%.cpp
 	@mkdir -p $(dir $@)

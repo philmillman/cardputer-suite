@@ -12,6 +12,7 @@ for the computer's:
 | ES8311 codec, speaker and mic | the sound card and microphone, at 32kHz |
 | USB MIDI device | CoreMIDI ports named as the board names itself |
 | USB host, for writing cards | a pretend Workshop Computer in its boot ROM, plugged in with F1 |
+| USB host, for an 8mu | an empty port |
 | WiFi | one open network, "This computer", over the computer's own connection |
 | SD card at `/sd` | `host/out/sim/sd` |
 | NVS, LittleFS and the other partitions | files in `host/out/sim/board` |
@@ -20,8 +21,9 @@ for the computer's:
 
 So the screens, the audio engine, the sequencer, saving and loading, and the start-up all
 run the same code as on the board. What it can't check is the board's drivers themselves,
-timing on the ESP32-S3 (the CPU figures are the computer's), USB MIDI host mode, DIN MIDI,
-the radio and the battery. The heap figures on the Diagnostics pages are made up, like the
+timing on the ESP32-S3 (the CPU figures are the computer's), USB MIDI host mode, and with it
+reading and writing an 8mu, the original Cardputer's keyboard, DIN MIDI, the radio and the
+battery. The heap figures on the Diagnostics pages are made up, like the
 board's, since the computer's heap says nothing about the board's.
 
 Only macOS for now, as the MIDI ports use CoreMIDI. It needs SDL2: `brew install sdl2`.
