@@ -800,8 +800,14 @@ void Looper::playLoops(Time end) {
     Time width;
     Time before;   // how much of the width was already due when the block started
     Time block;
+    // The same stretch in whole ticks and a little over, to pass by hits nowhere near it
+    // without the long sums. Most of a full song's 2048 are, every block.
+    int first;
+    int window;
+    int turn;  // the span
     bool on;
     bool audible;
+    bool backward;
     bool pingPong;
   };
   Turn turns[kLoops];
@@ -818,8 +824,12 @@ void Looper::playLoops(Time end) {
     t.before = travelled(l, now_) - start;
     t.block = t.width - t.before;
     t.audible = params_.audible(l);
-    t.pingPong =
-        static_cast<Direction>(params_.get(l, LoopParam::Direction)) == Direction::PingPong;
+    const Direction direction = static_cast<Direction>(params_.get(l, LoopParam::Direction));
+    t.backward = direction == Direction::Backward;
+    t.pingPong = direction == Direction::PingPong;
+    t.first = static_cast<int>(t.from >> 32);
+    t.window = static_cast<int>(t.width >> 32) + 2;
+    t.turn = static_cast<int>(t.span >> 32);
     loop.playedTo = end;
     if (t.from + t.width >= t.span && loop.state == LoopState::Overdub && loop.passUsed) {
       // Each time round is its own pass, so undo takes off one at a time.
@@ -834,6 +844,12 @@ void Looper::playLoops(Time end) {
     const Turn& t = turns[l];
     if (!t.on || (h.flags & kCleared)) continue;
     for (int back = 0; back < (t.pingPong && h.position ? 2 : 1); ++back) {
+      // timeOf(), in ticks.
+      int near = h.position;
+      if (near && (t.backward || back)) near = t.turn - near;
+      near -= t.first;
+      if (near < 0) near += t.turn;
+      if (near >= t.window) continue;
       Time due = timeOf(l, h.position, back != 0) - t.from;
       if (due < 0) due += t.span;
       if (due >= t.width) continue;

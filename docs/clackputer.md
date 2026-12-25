@@ -31,7 +31,7 @@ pio run -e clack -t upload
 |---|---|
 | `clack` | Clackputer, with USB MIDI plus a serial port for logs |
 | `clack-release` | The same with USB MIDI only |
-| `clack-bench` | Measures the engine at start-up, with 24 voices and each effect, and logs it |
+| `clack-bench` | Measures the engine and the looper at start-up and logs it, then logs its load, dropouts and memory as it's played |
 
 Or the web flasher (`web/`), where Clackputer is a choice of its own.
 
@@ -105,6 +105,11 @@ on core 0 reads the keyboard every millisecond and hands what's played to the au
 with the time it happened. The audio task, alone on core 1, plays it in the next 64-frame
 block (2ms) and records it where it was played, allowing for the output's own delay. Keys
 that change pages and settings go on to the UI task.
+
+On the board, 24 voices with every effect on take 48% of a block on average and 55% at most,
+and the looper with all 2048 hits up to 31%. Each block it passes over the hits nowhere near
+their time with one comparison in whole ticks. The voices, engine, effects and looper run
+from IRAM, as the sounds stream through the flash cache.
 
 Only the audio task touches the looper and the engine. Settings are atomics that it reads
 when they change, and everything else reaches it through queues.

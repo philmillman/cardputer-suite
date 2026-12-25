@@ -61,6 +61,7 @@ std::atomic<uint32_t> gUsbEvents{0};
 std::atomic<uint32_t> gPeakCycles{0};
 std::atomic<uint32_t> gAverageCycles{0};
 std::atomic<int> gActiveVoices{0};
+std::atomic<uint32_t> gKeyMicros{0};
 
 uint32_t nowMicros() { return static_cast<uint32_t>(esp_timer_get_time()); }
 
@@ -104,7 +105,13 @@ void audioTask(void*) {
     const uint32_t start = esp_cpu_get_cycle_count();
     gLooper.setMotion(motion.tiltX, motion.shakes);
     clack::Command c;
-    while (gKeysToAudio.pop(c)) gLooper.command(c, lateness(c.micros));
+    while (gKeysToAudio.pop(c)) {
+      const uint32_t waited = nowMicros() - c.micros;
+      if (waited < 1000000u && waited > gKeyMicros.load(std::memory_order_relaxed)) {
+        gKeyMicros.store(waited, std::memory_order_relaxed);
+      }
+      gLooper.command(c, lateness(c.micros));
+    }
     while (gUiToAudio.pop(c)) gLooper.command(c, lateness(c.micros));
     TimedMidi m;
     while (gUsbToAudio.pop(m)) gLooper.midi(m.event, lateness(m.micros));
@@ -250,6 +257,7 @@ EngineStats engineStats() {
       static_cast<int>(gPeakCycles.load(std::memory_order_relaxed) * 100 / kCyclesPerBlock);
   s.voices = gActiveVoices.load(std::memory_order_relaxed);
   s.usbEvents = gUsbEvents.load(std::memory_order_relaxed);
+  s.keyMicros = gKeyMicros.load(std::memory_order_relaxed);
   s.stackAudio = gAudioTask ? static_cast<int>(uxTaskGetStackHighWaterMark(gAudioTask)) : -1;
   return s;
 }

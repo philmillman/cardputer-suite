@@ -194,6 +194,20 @@ extern "C" void app_main(void) {
       render();
     }
     clack_fw::player().setFocus(gPages.focus(gApp));
+#ifdef CLACK_BENCH
+    // How it's doing as it's played.
+    static uint32_t lastLog = 0;
+    if (now - lastLog >= 2000) {
+      lastLog = now;
+      const clack_fw::EngineStats s = clack_fw::engineStats();
+      ESP_LOGI(kTag, "cpu %d%% peak %d%%, %d voices, %u hits, %s, underruns %lu, key wait %luus, heap %u min %u, stack %d",
+               s.cpuAverage, s.cpuPeak, s.voices, static_cast<unsigned>(clack_fw::looper().hitCount()),
+               gSongs.playing() ? "playing" : "stopped",
+               static_cast<unsigned long>(clack_fw::audio().underruns()),
+               static_cast<unsigned long>(s.keyMicros), static_cast<unsigned>(esp_get_free_heap_size()),
+               static_cast<unsigned>(esp_get_minimum_free_heap_size()), s.stackAudio);
+    }
+#endif
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }

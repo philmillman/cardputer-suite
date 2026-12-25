@@ -166,6 +166,61 @@ void runLooper(clack::Engine& engine, clack::Looper& looper, clack::Params& para
   both.log("looper and engine", engine.activeVoices());
 }
 
+// The most a song is likely to ask for: eight loops with a hit on every 16th, all landing in
+// the same block, their releases too, and every effect on.
+void runSong(clack::Engine& engine, clack::Looper& looper, clack::Params& params) {
+  setUp(params, kAll);
+  engine.prepare();
+  looper.newSong();
+  params.set(SongParam::TempoFrom, static_cast<int>(clack::TempoFrom::Set));
+  params.set(SongParam::Tempo, 14000);
+  params.set(SongParam::Quantize, 1);
+  params.set(SongParam::Bars, 1);
+  const auto send = [&](clack::Command::Type type, int index, int value) {
+    clack::Command c;
+    c.type = type;
+    c.index = static_cast<uint8_t>(index);
+    c.value = static_cast<uint8_t>(value);
+    looper.command(c, 0);
+  };
+  const auto pass = [&](int blocks) {
+    midi::Event e;
+    for (int b = 0; b < blocks; ++b) {
+      looper.process();
+      while (looper.takeMidi(e)) {
+      }
+    }
+  };
+  constexpr int kStepBlocks = 53;  // a 16th at 140 BPM
+  for (int l = 0; l < clack::kLoops; ++l) {
+    send(clack::Command::Tap, l, 0);
+    for (int h = 0; h < 16; ++h) {
+      send(clack::Command::PadOn, (l * 3 + h) % clack::kPads, clack::kPlainVelocity);
+      pass(kStepBlocks / 2);
+      send(clack::Command::PadOff, (l * 3 + h) % clack::kPads, 0);
+      pass(kStepBlocks - kStepBlocks / 2);
+    }
+    pass(kStepBlocks);
+    vTaskDelay(1);
+  }
+  Meter alone;
+  Meter both;
+  float out[clack::kBlockFrames];
+  for (int b = 0; b < kBlocks; ++b) {
+    const uint32_t start = esp_cpu_get_cycle_count();
+    looper.process();
+    const uint32_t middle = esp_cpu_get_cycle_count();
+    engine.render(out);
+    const uint32_t end = esp_cpu_get_cycle_count();
+    alone.add(middle - start);
+    both.add(end - start);
+  }
+  char name[40];
+  std::snprintf(name, sizeof(name), "busy song's looper, %d hits", looper.hitCount());
+  alone.log(name, engine.activeVoices());
+  both.log("busy song, everything", engine.activeVoices());
+}
+
 }  // namespace
 
 void benchEngine(const clack::SampleBank& bank, clack::Engine& engine, clack::Looper& looper,
@@ -185,8 +240,11 @@ void benchEngine(const clack::SampleBank& bank, clack::Engine& engine, clack::Lo
     }
     runLooper(engine, looper, params);
     vTaskDelay(pdMS_TO_TICKS(20));
+    runSong(engine, looper, params);
+    vTaskDelay(pdMS_TO_TICKS(20));
   }
   ESP_LOGI(kTag, "done");
+  params.reset();
   looper.newSong();
   engine.prepare();
 }

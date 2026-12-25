@@ -22,6 +22,7 @@ struct EngineStats {
   int voices = 0;
   uint32_t usbEvents = 0;
   int stackAudio = -1;
+  uint32_t keyMicros = 0;  // the longest a key has waited for the audio task
 };
 
 platform::AudioOut& audio();
