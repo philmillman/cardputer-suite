@@ -48,9 +48,11 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   copyText(wait.value, sizeof(wait.value), system.waitForKey() ? "On" : "Off");
   wait.valueColor = system.waitForKey() ? ui::kText : ui::kTextDim;
 
-  ui::ListRow& sd = add(kSdCard, "SD card");
-  copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
-  sd.opens = true;
+  if (sdCard_) {
+    ui::ListRow& sd = add(kSdCard, "SD card");
+    copyText(sd.value, sizeof(sd.value), s.sd[0] ? s.sd : "-");
+    sd.opens = true;
+  }
 
   if (pool_) {
     const PoolSummary p = pool_->poolSummary();
@@ -100,7 +102,7 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   flasher.opens = true;
 
   ui::ListRow& version = add(kVersionRow, "Firmware");
-  copyText(version.value, sizeof(version.value), kVersion);
+  copyText(version.value, sizeof(version.value), version_);
   version.valueColor = ui::kTextDim;
   version.info = true;
   return n;

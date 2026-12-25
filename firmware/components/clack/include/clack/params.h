@@ -45,7 +45,8 @@ struct ParamInfo {
   int16_t min;
   int16_t max;
   int16_t normal;  // what a new song has
-  int16_t big;     // what - and = move it by with Shift held
+  int16_t step;    // what - and = move it by
+  int16_t big;     // and with Shift held
   const char* const* names = nullptr;  // a name for each value, from min up
 };
 

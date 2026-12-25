@@ -17,6 +17,7 @@ const ManualInfo& infoFor(Manual manual) {
       {"Bay Mud", manual_qr::kBayMudPath, manual_qr::kBayMud},
       {"Workshop", manual_qr::kWorkshopPath, manual_qr::kWorkshop},
       {"Sistra", manual_qr::kSistraPath, manual_qr::kSistra},
+      {"Clackputer", manual_qr::kClackputerPath, manual_qr::kClackputer},
   };
   return kInfo[static_cast<int>(manual)];
 }
@@ -57,7 +58,9 @@ void ManualScreen::draw(Canvas& canvas, const Rect& body, App& app) {
   const int x = box.right() + 8;
   const int w = Canvas::kWidth - kMargin - x;
   int y = box.y + 2;
-  canvas.text(x, y, info.name, kText, Font::Medium, w);
+  // The larger font, for a name that fits in it.
+  const bool fits = Canvas::textWidth(info.name, Font::Medium) <= w;
+  canvas.text(x, fits ? y : y + 6, info.name, kText, fits ? Font::Medium : Font::Small, w);
   canvas.text(x, y + 18, "manual", kTextDim, Font::Small, w);
   y += 38;
   canvas.text(x, y, "Scan it, or go to", kText, Font::Small, w);

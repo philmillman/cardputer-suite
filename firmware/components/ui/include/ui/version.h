@@ -12,5 +12,6 @@ namespace ui {
 constexpr const char* kBayMudVersion = "0.5.0";     // bay-mud
 constexpr const char* kWorkshopVersion = "0.6.0";   // workshop-cardputer
 constexpr const char* kSistraVersion = "0.3.1";     // sistra-cardputer
+constexpr const char* kClackputerVersion = "0.1.0";  // clackputer
 
 }  // namespace ui

@@ -29,10 +29,12 @@ class PoolInfo {
 
 // Volume, brightness, the SD card, the sample pool, battery, memory, and the way back to
 // the ESP32's own flasher. Sistra Cardputer is the only firmware on its board, so there's
-// no row for switching to another.
+// no row for switching to another. Clackputer uses it too, with no pool and no SD card.
 class SystemPage : public ui::Screen {
  public:
-  explicit SystemPage(const PoolInfo* pool = nullptr) : pool_(pool) {}
+  explicit SystemPage(const PoolInfo* pool = nullptr, const char* version = kVersion,
+                      bool sdCard = true)
+      : pool_(pool), version_(version), sdCard_(sdCard) {}
 
   const char* title() const override { return "System"; }
   bool onKey(const ui::KeyAction& key, ui::App& app) override;
@@ -61,6 +63,8 @@ class SystemPage : public ui::Screen {
   int build(ui::App& app, ui::ListRow* rows, Row* ids);
 
   const PoolInfo* pool_;
+  const char* version_;
+  bool sdCard_;
   int selected_ = 0;
   int scroll_ = 0;
   ui::DiagnosticsScreen diagnostics_;

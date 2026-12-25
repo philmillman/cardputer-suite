@@ -20,6 +20,8 @@ struct AppOptions {
   bool panic = true;
   // Fn+h shows a QR code for this manual.
   Manual manual = Manual::BayMud;
+  // Fn+1-9 go to the page as keys with `fn` set, instead of jumping between pages.
+  bool fnDigits = false;
 };
 
 // Holds a mode's pages and the screens pushed on top of them, routes keys, and draws

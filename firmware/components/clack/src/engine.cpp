@@ -169,7 +169,7 @@ void Engine::render(float* out) {
       reverbIn[n] += s * b.reverb;
     }
     b.gain = b.target;
-    if (peak > b.peak) b.peak = peak;
+    if (peak > b.peak.load(std::memory_order_relaxed)) b.peak.store(peak, std::memory_order_relaxed);
     // Judged before the volume, so a loop turned right down still finishes ringing.
     if (!voiced) {
       float left = 0.0f;
@@ -228,9 +228,7 @@ int Engine::activeVoices() const {
 }
 
 float Engine::takePeak(int loop) {
-  const float p = buses_[loop].peak;
-  buses_[loop].peak = 0.0f;
-  return p;
+  return buses_[loop].peak.exchange(0.0f, std::memory_order_relaxed);
 }
 
 }  // namespace clack

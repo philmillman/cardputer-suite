@@ -17,6 +17,7 @@ MANUALS = [
     ("kBayMud", "/manual/bay-mud/"),
     ("kWorkshop", "/manual/workshop/"),
     ("kSistra", "/manual/sistra/"),
+    ("kClackputer", "/manual/clackputer/"),
 ]
 # Version 4 at level M holds 62 bytes, enough for the longest URL with room to spare, and
 # every code the same size keeps the screen's layout fixed.

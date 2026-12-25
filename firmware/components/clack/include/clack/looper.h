@@ -73,6 +73,8 @@ class Looper {
   bool takeMidi(midi::Event& e) { return midiOut_.pop(e); }
 
   // ---- The song, with the audio task paused ----
+  // Stops everything, closing any recording. The rest of what's here leaves it stopped.
+  void halt();
   void newSong();
   // The song as bytes; counts them when `out` is null.
   int encode(uint8_t* out) const;

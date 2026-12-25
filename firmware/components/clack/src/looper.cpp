@@ -1004,6 +1004,12 @@ void Looper::publish() {
 
 // ---- The song ----
 
+void Looper::halt() {
+  releaseAll();
+  stop();
+  publish();
+}
+
 void Looper::newSong() {
   playing_ = provisional_ = metronome_ = resume_ = false;
   hitCount_ = 0;

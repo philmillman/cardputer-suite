@@ -114,7 +114,7 @@ class TextEntryDialog : public Screen {
 };
 
 // Which firmware's manual Fn+h points to.
-enum class Manual : uint8_t { BayMud, Workshop, Sistra };
+enum class Manual : uint8_t { BayMud, Workshop, Sistra, Clackputer };
 
 // A QR code that opens the firmware's manual on the site, with its address beside it for
 // typing in. Enter or Back closes it.

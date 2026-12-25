@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 
 #include "clack/audio.h"
@@ -38,7 +39,7 @@ class Engine {
   void render(int16_t* out);
 
   int activeVoices() const;
-  // The loudest a loop has been since the last call, 0..1.
+  // The loudest a loop has been since the last call, 0..1. For the screens, from any task.
   float takePeak(int loop);
 
  private:
@@ -53,7 +54,7 @@ class Engine {
     float reverb = 0.0f;
     float gain = 0.0f;
     float target = 0.0f;
-    float peak = 0.0f;
+    std::atomic<float> peak{0.0f};
     bool busy = false;  // something is playing or still ringing
   };
 

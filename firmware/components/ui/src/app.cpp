@@ -103,7 +103,8 @@ void App::handleKeyInner(const RawKey& raw) {
   }
   Screen* screen = top();
   if (!screen) return;
-  const KeyAction key = mapKey(raw, screen->playView());
+  KeyAction key = mapKey(raw, screen->playView());
+  if (key.action == Action::Page && options_.fnDigits) key.action = Action::Char;
   if (key.action == Action::None) return;
 
   if (key.action == Action::Panic) {
