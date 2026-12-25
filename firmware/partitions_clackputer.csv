@@ -1,0 +1,13 @@
+# Clackputer's own table. It's the only firmware on the board, and its app holds the sounds,
+# so it has one big app slot. Flashing Bay Mud or Workshop Cardputer back writes their own
+# table.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x4000
+# Kept so upload_slot.py and the web flasher treat this table like the others. With no
+# OTA slots it's never read.
+otadata,  data, ota,     0xd000,   0x2000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  4M
+# LittleFS, for songs. In the same place as Bay Mud's, whose presets and projects stay here
+# beside them.
+storage,  data, spiffs,  0x410000, 2M

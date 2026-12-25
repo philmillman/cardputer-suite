@@ -4,15 +4,15 @@
 [![Tests](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml/badge.svg)](https://github.com/philmillman/cardputer-suite/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Three firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
+Four firmwares for the [M5Stack Cardputer-ADV](https://docs.m5stack.com/en/core/Cardputer-Adv),
 built on the same drivers and the same UI, and flashed from a browser at
 [cardputer.philmill.dev](https://cardputer.philmill.dev). Workshop Cardputer also runs on
 the original Cardputer.
 
-| [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) |
-|---|---|---|
-| Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards and edits an 8mu | Portative sampler and step sequencer |
-| [Manual](docs/bay-mud-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=baymud) | [Manual](docs/workshop-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=workshop) | [Manual](docs/sistra-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=sistra) |
+| [Bay Mud](#bay-mud) | [Workshop Cardputer](#workshop-cardputer) | [Sistra Cardputer](#sistra-cardputer) | [Clackputer](#clackputer) |
+|---|---|---|---|
+| Guitar synth, MIDI sequencer and LFOs | Writes Workshop Computer program cards and edits an 8mu | Portative sampler and step sequencer | Buttons and latches, looped live |
+| [Manual](docs/bay-mud-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=baymud) | [Manual](docs/workshop-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=workshop) | [Manual](docs/sistra-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=sistra) | [Manual](docs/clackputer-manual.pdf) · [Flash it](https://cardputer.philmill.dev/?firmware=clackputer) |
 
 ## Bay Mud
 
@@ -69,8 +69,8 @@ both USB and TRS. It writes the changes to the 8mu and reads them back to check,
 what the 8mu sends, and saves or restores all eight banks on the SD card.
 
 It runs on the original Cardputer as well as the ADV, and finds out which one it's on at
-start-up. On the original, flash Workshop Cardputer on its own: Bay Mud and Sistra
-Cardputer need the ADV.
+start-up. On the original, flash Workshop Cardputer on its own: the other firmwares need
+the ADV.
 
 | Cards | A card | Writing |
 |---|---|---|
@@ -104,6 +104,34 @@ colours of Sistra's records.
 
 It has its own flash layout, so it goes on a board by itself.
 
+## Clackputer
+
+[![Clackputer](https://img.shields.io/github/v/release/philmillman/cardputer-suite?filter=clackputer-v*&label=release)](https://github.com/philmillman/cardputer-suite/releases?q=clackputer&expanded=true)
+
+![Clackputer's start-up: an upside-down anchor presses down like a key and springs back](docs/images/clackputer-splash.gif)
+
+A percussion instrument made of keys, buttons, knobs and latches, from Josh Comeau's
+[button-sounds](https://github.com/joshwcomeau/button-sounds). There's no step sequencer:
+you play the keyboard into eight loops and build them up as they go round.
+
+- **The keyboard** is 26 pads. A key going down plays a button's press, and coming up its
+  release. There are six kits, accents, rolls, and a pitched mode.
+- **Eight loops**, each worked by one number key like a looper pedal, with overdubs and
+  undo. The first sets the tempo and the others fit it, or keep their own length.
+- **Quantized or not:** hits stay where you played them, or snap to a grid as you play.
+- **Each loop has** a volume, filter, resonator, drive, grit, echo and reverb sends, and its
+  own chance, direction and speed.
+- **On everything:** echo, reverb, drive, grit, a filter sweep, and held stutter, tape stop,
+  reverse and half speed, with tilt and shake to play them.
+- **USB MIDI:** clock and notes, in and out, each with its own switch.
+
+| Loops | A loop | Mixer |
+|---|---|---|
+| ![The Loops page: eight rings, five of them playing](docs/images/screen-clackputer-loops.png) | ![A loop's page: its filter and resonator](docs/images/screen-clackputer-loop.png) | ![The Mixer page: eight faders](docs/images/screen-clackputer-mixer.png) |
+
+It has its own flash layout, so it goes on a board by itself. It
+[runs in the browser](https://cardputer.philmill.dev/sim/?fw=clack) too.
+
 ## Sharing a board
 
 Bay Mud and Workshop Cardputer can both be on a board, one per app slot, and each
@@ -112,7 +140,13 @@ settings or files.
 
 Sistra Cardputer has the board to itself: its sample pool takes the flash the other two
 share. Flashing it replaces both of them, and Bay Mud's presets and projects; flashing
-them back gives them a fresh start. Settings in each firmware's own NVS namespace and
+them back gives them a fresh start.
+
+Clackputer has the board to itself too, since its sounds are part of the firmware. Flashing
+it replaces whichever firmwares are there, but Bay Mud's presets and projects stay in flash
+for when you flash it back.
+
+Settings in each firmware's own NVS namespace and
 everything on the SD card survive either way.
 
 ## Flashing
@@ -121,7 +155,7 @@ everything on the SD card survive either way.
 
 The easiest way is the web flasher at
 [cardputer.philmill.dev](https://cardputer.philmill.dev), in Chrome or Edge. Tick Bay Mud,
-Workshop Cardputer or both, or Sistra Cardputer on its own, put the board in download
+Workshop Cardputer or both, or Sistra Cardputer or Clackputer on its own, put the board in download
 mode, and flash. The manuals are there too, as web pages and PDFs.
 
 To put a board in download mode, press Fn+b on a running board, or switch it off and hold
@@ -146,7 +180,7 @@ fits beside Launcher.
 
 ## The SD card
 
-Each firmware reads things off the microSD card: Bay Mud its LFO device charts in `/midi`,
+All but Clackputer read things off the microSD card: Bay Mud its LFO device charts in `/midi`,
 Sistra Cardputer its samples in `/samples`, and Workshop Cardputer its cards in `/wscards`
 and 8mu backups in `/8mu`.
 The SD card page at [cardputer.philmill.dev/sd](https://cardputer.philmill.dev/sd/) fills
@@ -173,6 +207,7 @@ Needs PlatformIO, which downloads ESP-IDF and the compiler itself. Run from `fir
 | Bay Mud | `app`; `app-release` is USB MIDI only | `pio run -e app -t upload`: to the first slot, and starts there |
 | Workshop Cardputer | `cards`; `cards-diag` keeps the serial port for logs | `pio run -e cards -t upload`: to the second slot, and starts there |
 | Sistra Cardputer | `sistra`; `sistra-release` is USB MIDI only | `pio run -e sistra -t upload`: with its own partition table |
+| Clackputer | `clack`; `clack-release` is USB MIDI only | `pio run -e clack -t upload`: with its own partition table |
 
 `bringup`, `diag` and `release` build the hardware test page from
 [docs/bringup.md](docs/bringup.md). After adding a source file, clean first
@@ -191,9 +226,10 @@ builds too.
 Each firmware has its own version, and its own releases. To release one:
 
 1. Set its new version in `firmware/components/ui/include/ui/version.h` (`kBayMudVersion`,
-   `kWorkshopVersion` or `kSistraVersion`), add its section to the top of the changelog in
+   `kWorkshopVersion`, `kSistraVersion` or `kClackputerVersion`), add its section to the top of the changelog in
    `web/src/changes/index.html`, with the firmware's release name and the version as its id
-   (`id="bay-mud-v0.3.1"`, `id="workshop-cardputer-v0.4.1"`, `id="sistra-cardputer-v0.3.1"`),
+   (`id="bay-mud-v0.3.1"`, `id="workshop-cardputer-v0.4.1"`, `id="sistra-cardputer-v0.3.1"`,
+   `id="clackputer-v0.1.0"`),
    and point the flasher's "New in" line at it. `make -C host test` checks they agree.
 2. Merge it to `main`.
 
@@ -209,7 +245,7 @@ bootloader and partition table. A version that's already released is skipped, so
 workflow can also be run by hand, say to retry one that failed.
 `python3 -I web/build.py --release out` makes the same files on this computer, a folder
 per firmware; `--only workshop-cardputer` makes just that one, `--builds` prints the
-builds a release needs, and `--versions` prints the three versions.
+builds a release needs, and `--versions` prints the four versions.
 
 Once a release is published, the workflow deploys the web flasher with it, as below.
 
@@ -225,7 +261,7 @@ line there; a desktop test checks they agree. The flasher writes the same images
 above: the bootloader, partition table and `otadata`, then each chosen firmware in its
 slot. It never writes `nvs` or `storage` unless "Erase everything first" is ticked.
 
-To build it, which builds all three firmwares, the manuals and the simulator and puts
+To build it, which builds all four firmwares, the manuals and the simulator and puts
 everything in `web/dist/` (`--skip-build`, `--skip-manual`, `--skip-sim` and `--skip-synth`
 package the last ones as they are):
 
@@ -278,21 +314,22 @@ when something they're made from has changed, and come from the cache otherwise.
 ## On a desktop
 
 The components with no hardware in them run on a desktop too: every screen, the synth,
-the sequencers, the card writer and the sampler. Needs clang++ and Python 3. Run from
+the sequencers, the card writer, the sampler and the looper. Needs clang++ and Python 3. Run from
 `host/`:
 
 | Command | What it does |
 |---|---|
-| `make test` | All three firmwares' tests |
-| `make ui` | Every screen of all three, as PNGs in `host/out/ui/`, drawn by the same code as the board, with each splash a frame every 50ms |
-| `make render` | WAVs of Bay Mud's synth and sequencer and Sistra playing a made-up kit, in `host/out/`; `tools/analyze_wav.py` scans them for clicks and dropouts |
+| `make test` | All four firmwares' tests |
+| `make ui` | Every screen of all four, as PNGs in `host/out/ui/`, drawn by the same code as the board, with each splash a frame every 50ms |
+| `make render` | WAVs of Bay Mud's synth and sequencer, Sistra playing a made-up kit and a Clackputer song, in `host/out/`; `tools/analyze_wav.py` scans them for clicks and dropouts |
 | `make bench` | What the synth and the sampler cost, compared |
 | `make adpcm` | Sistra's demo from 16-bit and from ADPCM samples, in `host/out/`, to hear what ADPCM costs |
+| `make clack-kits` | Each of Clackputer's kits, in `host/out/` |
 | `make sting` | Bay Mud's start-up sound, to `host/out/sting.wav` |
-| `make manual` | All three manuals, as PDFs in `docs/` and as web pages for the flasher |
+| `make manual` | All four manuals, as PDFs in `docs/` and as web pages for the flasher |
 
 The whole firmwares run on a Mac too, in a window the size of the screen: `make
-sim-baymud`, `make sim-sistra` or `make sim-cards`. Each builds its firmware's own
+sim-baymud`, `make sim-sistra`, `make sim-cards` or `make sim-clack`. Each builds its firmware's own
 `app_main` and the rest of `firmware/main` with the board's drivers swapped for the
 computer's keyboard, sound card, CoreMIDI and folders, so start-up, saving, the engines and
 mode changes all run as on the board. It needs SDL2 (`brew install sdl2`);
@@ -312,14 +349,16 @@ needs `pip install mido python-rtmidi`.
 | `firmware/components/synth` | Bay Mud's voices, effects, presets, macros, TriplePlay input and start-up sound |
 | `firmware/components/cards` | Workshop Cardputer's card writer, catalogue and screens, with no hardware |
 | `firmware/components/sistra` | Sistra Cardputer's pool, voices, sequencer, recording and screens, with no hardware |
+| `firmware/components/clack` | Clackputer's sounds, kits, looper, effects and screens, with no hardware |
 | `firmware/main/app` | Bay Mud on the board: start-up, engines, storage |
 | `firmware/main/cards` | Workshop Cardputer on the board: start-up, settings, the task that writes a card |
 | `firmware/main/sistra` | Sistra Cardputer on the board: start-up, the audio and worker tasks, the pool in flash, SD files |
+| `firmware/main/clack` | Clackputer on the board: start-up, the audio and key tasks, songs in flash |
 | `firmware/main/bringup.cpp` | The hardware test page |
 | `host/` | Tests, the UI and WAV renderers, the benchmark, the manuals, the TriplePlay simulator, the card fetcher |
 | `host/sim` | The desktop simulator: stand-ins for ESP-IDF, FreeRTOS and the board's drivers |
 | `web/` | The web flasher and the SD card page in `src/`, their tests in `tests/`, and `build.py` to package them with the firmwares, manuals and `midi/` |
-| `docs/` | The three manuals, how each firmware works, and the board's hardware notes and bring-up results |
+| `docs/` | The four manuals, how each firmware works, and the board's hardware notes and bring-up results |
 | `profiles/` | An example synth profile, for `/profiles` on Bay Mud's SD card |
 | `midi/` | Device CC charts and LFO setups, for `/midi` on Bay Mud's SD card (CC BY-SA 4.0) |
 | `demos/` | The demo projects for Bay Mud and Sistra Cardputer, and the Sistra demo's public domain samples, as the SD card page copies them |
@@ -340,7 +379,9 @@ and keep their own terms:
 - `demos/samples/demo/`: public domain and CC0 recordings, credited in `CREDITS.txt`.
 - `firmware/components/platform/src/bmi270_config.inl`: Bosch Sensortec's BMI270 config, BSD-3-Clause.
 - `firmware/components/cards/assets/`: Music Thing Modular's Workshop Computer artwork, used with permission; see its README.
+- `firmware/components/clack/assets/samples.bin`: made from Josh Comeau's [button-sounds](https://github.com/joshwcomeau/button-sounds), MIT.
 - The Bay Mud and Sistra names and logos belong to them and are used with their permission. They aren't covered by the MIT License.
+- The nautical artifacts name and anchor aren't covered by the MIT License either.
 
 The firmware images the web flasher writes also contain ESP-IDF, TinyUSB, M5GFX, littlefs and
 other libraries; [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them and their licences.

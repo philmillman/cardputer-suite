@@ -16,7 +16,7 @@
 #include "sim/sim.h"
 
 #ifndef SIM_FIRMWARE
-#error "SIM_FIRMWARE names the firmware: baymud, sistra or cards"
+#error "SIM_FIRMWARE names the firmware: baymud, sistra, clack or cards"
 #endif
 
 namespace {
@@ -39,8 +39,8 @@ char cardputerKey(SDL_Keycode sym, bool& arrow) {
     case SDLK_RSHIFT: return platform::kKeyShift;
     case SDLK_LCTRL:
     case SDLK_RCTRL: return platform::kKeyFn;
-    case SDLK_LALT:
-    case SDLK_RALT: return platform::kKeyOpt;
+    case SDLK_LALT: return platform::kKeyOpt;
+    case SDLK_RALT: return platform::kKeyAlt;
     default: break;
   }
   if (sym > 0 && sym < 0x7F) {
@@ -72,7 +72,7 @@ void usage(const char* exe) {
 void printKeys() {
   std::fprintf(stderr,
                "Keys: the Cardputer's own, plus\n"
-               "  Ctrl = Fn   Option = Opt   Esc = `   arrows = Fn + ; . , /\n"
+               "  Ctrl = Fn   left Option = Opt   right Option = Alt   Esc = `   arrows = Fn + ; . , /\n"
                "  Backspace = Del   Return = Enter   Cmd+Q quits\n"
                "  F1 plugs a Workshop Computer in boot mode into the USB port, or unplugs it\n"
                "  Dragging with the mouse tilts the board, F2 shakes it and F3 levels it\n");

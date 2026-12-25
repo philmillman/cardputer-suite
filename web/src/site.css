@@ -45,6 +45,24 @@
   --mint-light: #c4f2e8;
 }
 
+/* Clackputer's, nautical artifacts' greys, as on the board
+   (firmware/components/clack/src/theme.cpp). */
+.book-clackputer, .choice.clackputer {
+  --black: #0a0a0a;
+  --bg: #0a0a0a;
+  --panel: #1a1a1a;
+  --panel-hi: #2b2b2b;
+  --line: #333333;
+  --text: #e8e8e8;
+  --dim: #888888;
+  --accent: #e8e8e8;
+  --good: #e8e8e8;
+  --bad: #e8e8e8;
+  --skull: #888888;
+  --mint: #e8e8e8;
+  --mint-light: #bdbdbd;
+}
+
 * { box-sizing: border-box; }
 
 [hidden] { display: none !important; }
@@ -498,6 +516,7 @@ label.row { display: block; margin: 4px 0; }
 .release.bay-mud { --fw: #ffb020; }
 .release.workshop-cardputer { --fw: #00ffc8; }
 .release.sistra-cardputer { --fw: #f29c8e; }
+.release.clackputer { --fw: #e8e8e8; }
 @media (max-width: 560px) {
   .release .firmware { font-size: 16px; }
 }

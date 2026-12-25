@@ -1,7 +1,7 @@
 # Publishes a GitHub release for each firmware whose version is new when a push to main
 # changes firmware/components/ui/include/ui/version.h. Each firmware has its own version
 # there, and its own releases, tagged with its release name: bay-mud-v0.3.1,
-# workshop-cardputer-v0.4.0, sistra-cardputer-v0.3.1. It runs all the tests, builds only
+# workshop-cardputer-v0.4.0, sistra-cardputer-v0.3.1, clackputer-v0.1.0. It runs all the tests, builds only
 # the firmwares whose version is new (firmware.yml), and publishes each at that commit: its
 # zip, SHA256SUMS.txt, and notes from its section of the changelog
 # (web/src/changes/index.html).

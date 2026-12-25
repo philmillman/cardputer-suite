@@ -122,6 +122,17 @@ esp_err_t saveFile(const char* name, const uint8_t* data, int size) {
   return std::rename(temp, path) == 0 ? ESP_OK : ESP_FAIL;
 }
 
+esp_err_t removeFile(const char* name) {
+  if (gDataError != ESP_OK) return gDataError;
+  char path[64];
+  char temp[68];
+  std::snprintf(path, sizeof(path), "%s/%s", kDataMountPoint, name);
+  std::snprintf(temp, sizeof(temp), "%s.new", path);
+  // First what a save cut off may have left, or loadFile would find it.
+  const bool hadTemp = std::remove(temp) == 0;
+  return std::remove(path) == 0 || hadTemp ? ESP_OK : ESP_FAIL;
+}
+
 esp_err_t dataBegin() {
   esp_vfs_littlefs_conf_t conf = {};
   conf.base_path = kDataMountPoint;

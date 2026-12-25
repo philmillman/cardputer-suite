@@ -12,6 +12,7 @@ for the computer's:
 | ES8311 codec, speaker and mic | the sound card and microphone, at 32kHz |
 | USB MIDI device | CoreMIDI ports named as the board names itself |
 | USB host, for writing cards | a pretend Workshop Computer in its boot ROM, plugged in with F1 |
+| USB host, for an 8mu | an empty port |
 | WiFi | one open network, "This computer", over the computer's own connection |
 | SD card at `/sd` | `host/out/sim/sd` |
 | NVS, LittleFS and the other partitions | files in `host/out/sim/board` |
@@ -20,8 +21,9 @@ for the computer's:
 
 So the screens, the audio engine, the sequencer, saving and loading, and the start-up all
 run the same code as on the board. What it can't check is the board's drivers themselves,
-timing on the ESP32-S3 (the CPU figures are the computer's), USB MIDI host mode, DIN MIDI,
-the radio and the battery. The heap figures on the Diagnostics pages are made up, like the
+timing on the ESP32-S3 (the CPU figures are the computer's), USB MIDI host mode, and with it
+reading and writing an 8mu, the original Cardputer's keyboard, DIN MIDI, the radio and the
+battery. The heap figures on the Diagnostics pages are made up, like the
 board's, since the computer's heap says nothing about the board's.
 
 Only macOS for now, as the MIDI ports use CoreMIDI. It needs SDL2: `brew install sdl2`.
@@ -32,6 +34,7 @@ From `host/`:
 
     make sim-baymud     # Bay Mud
     make sim-sistra     # Sistra Cardputer
+    make sim-clack      # Clackputer
     make sim-cards      # Workshop Cardputer
 
 The first run makes the SD card in `host/out/sim/sd`, with what a card for these firmwares
@@ -44,7 +47,8 @@ from `demos/`. Delete it to start the card over, or point at another folder:
 as a newly flashed board. Sistra Cardputer has its own partition table, so it gets a board
 of its own, `host/out/sim/sistra-board`, whose `partitions/samples.bin` is the sample pool.
 It's held in memory whole, which is what the firmware's mapping of it sees, as the board's
-flash cache does.
+flash cache does. Clackputer's is `host/out/sim/clack-board`, and its sounds are built into it,
+as on the board. It starts with no SD card and the microphone closed, since it uses neither.
 
 Bay Mud and Workshop Cardputer share a board, as they do on a real one, so Bay Mud's mode
 menu offers to restart into Workshop Cardputer and Workshop Cardputer's System page offers
@@ -55,17 +59,17 @@ terminal may use it. `--no-mic` leaves it closed.
 
 ## In a browser
 
-Bay Mud and Sistra Cardputer also run in a browser, built with Emscripten (`brew install emscripten`). From
-`host/`:
+Bay Mud, Sistra Cardputer and Clackputer also run in a browser, built with Emscripten
+(`brew install emscripten`). From `host/`:
 
     make sim-web-serve
 
 builds `host/out/sim-web` and serves it at http://localhost:8765/sim/, as the site has it
 (with the manuals too, once `make manual` has made them),
-with `?fw=baymud` or `?fw=sistra` picking the firmware. `web/build.py` builds it into the
-site's `sim/` too, and the Bay Mud and Sistra manuals link to it, each on its own
-firmware. It's the same firmware
-code and the same stand-ins, with the page (`sim/web`) in place of the window:
+with `?fw=baymud`, `?fw=sistra` or `?fw=clack` picking the firmware. `web/build.py` builds it
+into the site's `sim/` too, and those three manuals link to it, each on its own firmware.
+It's the same firmware code and the same stand-ins, with the page (`sim/web`) in place of the
+window:
 
 | On the desktop | In a browser |
 |---|---|
@@ -83,7 +87,8 @@ for `/sim/*` only, so the rest of the site can still link out. A browser only pl
 so the page waits for one before starting the firmware, and again after a restart.
 
 Option and Ctrl are both Fn there, as Ctrl+number and Ctrl+W belong to the browser outside
-a Mac. "Start over as a new board" erases the browser's flash and SD card.
+a Mac. For Clackputer only Ctrl is, since rolls are played with Opt and Alt, which are the left
+and right Option. "Start over as a new board" erases the browser's flash and SD card.
 
 A page can't make MIDI ports of its own the way CoreMIDI can, so the page offers the
 computer's: pick a MIDI in and a MIDI out, a synth, a keyboard, or a virtual bus (the IAC
@@ -114,7 +119,8 @@ The Cardputer's keys are where they are on the computer's keyboard. Also:
 | Computer | Cardputer |
 |---|---|
 | Ctrl | Fn |
-| Option | Opt |
+| left Option | Opt |
+| right Option | Alt |
 | Esc | `` ` `` (back) |
 | arrows | Fn + `;` `.` `,` `/` |
 | Backspace | Del |

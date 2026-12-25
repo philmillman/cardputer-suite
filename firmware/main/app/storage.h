@@ -29,6 +29,7 @@ int loadFile(const char* name, uint8_t* out, int capacity);
 // The size of a file under kDataMountPoint, or -1 if there isn't one.
 int dataFileSize(const char* name);
 esp_err_t saveFile(const char* name, const uint8_t* data, int size);
+esp_err_t removeFile(const char* name);
 
 // Adds the profiles in /sd/profiles/*.txt to the library, in name order. Returns how many
 // loaded. A file that can't be read is described in `error`, if there is one.

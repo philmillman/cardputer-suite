@@ -64,11 +64,15 @@ INFO = colors.HexColor("#58C4F2")
 SKULL = colors.HexColor("#D91F1A")
 MINT = colors.HexColor("#00FFC8")
 MINT_LIGHT = colors.HexColor("#C8FFF0")
+# The words in the text that are keys, and those on the screen.
+KEY_INK = "#FFB020"
+SCREEN_INK = "#00FFC8"
 
 # Each manual can have its own colours, as its firmware does (ui::Theme). Bay Mud's are the
 # ones above; Sistra Cardputer's come from components/sistra/src/theme.cpp and its splash.
 COLOR_NAMES = ("BLACK", "BG", "PANEL", "PANEL_HI", "LINE", "TEXT", "TEXT_DIM", "ACCENT",
-               "GOOD", "WARN", "BAD", "INFO", "SKULL", "MINT", "MINT_LIGHT")
+               "GOOD", "WARN", "BAD", "INFO", "SKULL", "MINT", "MINT_LIGHT", "KEY_INK",
+               "SCREEN_INK")
 DEFAULT_COLORS = {name: globals()[name] for name in COLOR_NAMES}
 SISTRA_COLORS = {
     "BLACK": colors.HexColor("#000000"),
@@ -87,10 +91,30 @@ SISTRA_COLORS = {
     "MINT": colors.HexColor("#F29C8E"),     # titles: coral
     "MINT_LIGHT": colors.HexColor("#C4F2E8"),
 }
+# Clackputer's greys, from components/clack/src/theme.cpp.
+CLACK_COLORS = {
+    "BLACK": colors.HexColor("#0A0A0A"),
+    "BG": colors.HexColor("#0A0A0A"),
+    "PANEL": colors.HexColor("#1A1A1A"),
+    "PANEL_HI": colors.HexColor("#2B2B2B"),
+    "LINE": colors.HexColor("#333333"),
+    "TEXT": colors.HexColor("#E8E8E8"),
+    "TEXT_DIM": colors.HexColor("#888888"),
+    "ACCENT": colors.HexColor("#E8E8E8"),
+    "GOOD": colors.HexColor("#E8E8E8"),
+    "WARN": colors.HexColor("#B8B8B8"),
+    "BAD": colors.HexColor("#E8E8E8"),
+    "INFO": colors.HexColor("#B8B8B8"),
+    "SKULL": colors.HexColor("#888888"),
+    "MINT": colors.HexColor("#E8E8E8"),
+    "MINT_LIGHT": colors.HexColor("#BDBDBD"),
+    "KEY_INK": "#FFFFFF",
+    "SCREEN_INK": "#BDBDBD",
+}
 
 
 def use_colors(book):
-    globals().update(book.colors or DEFAULT_COLORS)
+    globals().update({**DEFAULT_COLORS, **(book.colors or {})})
 
 
 # ---- The pixel font ----
@@ -183,6 +207,13 @@ BOOKS = [
           ("Memory", "109s of flash")],
          "User manual for Sistra Cardputer, firmware for the M5Stack Cardputer-ADV",
          content.sistra, SISTRA_COLORS),
+    Book("clackputer", "Clackputer", "Clackputer", ROOT / "docs" / "clackputer-manual.pdf",
+         "CLACK", "CLACKPUTER", "clack_splash_waiting", (0, 0, 960, 466),
+         [("Pads", "55 keys, buttons and latches"),
+          ("Loops", "eight, built up by playing"),
+          ("Effects", "for each loop, and on them all")],
+         "User manual for Clackputer, firmware for the M5Stack Cardputer-ADV",
+         content.clackputer, CLACK_COLORS),
 ]
 BOOK = BOOKS[0]
 
@@ -249,10 +280,10 @@ SECTION = {"code": "", "title": ""}
 
 
 def markup(text):
-    """<k>Fn+x</k> marks a key, in amber, and <m>Synth</m> what's on screen, in mint; both in
-    the pixel font."""
-    text = re.sub(r"<k>(.*?)</k>", r'<font name="Pixel" size="7.4" color="#FFB020">\1</font>', text)
-    text = re.sub(r"<m>(.*?)</m>", r'<font name="Pixel" size="7.4" color="#00FFC8">\1</font>', text)
+    """<k>Fn+x</k> marks a key, in KEY_INK, and <m>Synth</m> what's on screen, in SCREEN_INK;
+    both in the pixel font."""
+    text = re.sub(r"<k>(.*?)</k>", rf'<font name="Pixel" size="7.4" color="{KEY_INK}">\1</font>', text)
+    text = re.sub(r"<m>(.*?)</m>", rf'<font name="Pixel" size="7.4" color="{SCREEN_INK}">\1</font>', text)
     return text
 
 
@@ -273,9 +304,9 @@ class Mark(Flowable):
 
 
 class Rule(Flowable):
-    def __init__(self, color=SKULL, thickness=1.2, space=6):
+    def __init__(self, thickness=1.2, space=6):
         super().__init__()
-        self.color, self.thickness, self.space = color, thickness, space
+        self.color, self.thickness, self.space = SKULL, thickness, space
 
     def wrap(self, w, h):
         self.width = w
@@ -650,8 +681,8 @@ def build_html(book, blocks, version):
     flash = f"../../?firmware={book.key.replace('-', '')}"
     # The simulator, on this manual's firmware. Workshop Cardputer has none: writing cards
     # needs a board's USB port (host/sim/README.md).
-    sim = (f"../../sim/?fw={book.key.replace('-', '')}"
-           if book.key in ("bay-mud", "sistra") else None)
+    sims = {"bay-mud": "baymud", "sistra": "sistra", "clackputer": "clack"}
+    sim = f"../../sim/?fw={sims[book.key]}" if book.key in sims else None
     try_cta = f'<a class="cta" href="{sim}">Try it in the browser</a>' if sim else ""
     try_link = f' &middot; <a href="{sim}">Try it in the browser</a>' if sim else ""
     x0, y0, x1, y1 = book.crop
@@ -733,7 +764,7 @@ def main():
     # and to the site's changelog.
     header = (ROOT / "firmware/components/ui/include/ui/version.h").read_text()
     constants = {"bay-mud": "kBayMudVersion", "workshop": "kWorkshopVersion",
-                 "sistra": "kSistraVersion"}
+                 "sistra": "kSistraVersion", "clackputer": "kClackputerVersion"}
     versions = {key: re.search(rf'{name} = "([^"]+)"', header).group(1)
                 for key, name in constants.items()}
 

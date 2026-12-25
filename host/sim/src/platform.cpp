@@ -17,11 +17,14 @@
 #include "esp_timer.h"
 #include "midi/parser.h"
 #include "platform/battery.h"
+#include "platform/board.h"
 #include "platform/din_midi.h"
 #include "platform/display.h"
 #include "platform/firmware_slot.h"
+#include "platform/i2c_bus.h"
 #include "platform/imu.h"
 #include "platform/keyboard.h"
+#include "platform/matrix_keyboard.h"
 #include "platform/sd_card.h"
 #include "platform/usb_midi.h"
 #include "platform/usb_midi_host.h"
@@ -95,6 +98,14 @@ void Display::pushIndexed(const uint8_t* pixels, const uint16_t* palette) {
 esp_err_t Keyboard::begin() { return ESP_OK; }
 
 bool Keyboard::poll(KeyEvent& event) { return sim::popKey(event); }
+
+// Workshop Cardputer looks on the I2C bus to tell the ADV from the original Cardputer. This
+// is an ADV, so the original's keyboard never starts.
+i2c_master_bus_handle_t i2cBus() { return nullptr; }
+esp_err_t i2cBusRelease() { return ESP_OK; }
+
+esp_err_t MatrixKeyboard::begin() { return ESP_ERR_NOT_SUPPORTED; }
+bool MatrixKeyboard::poll(KeyEvent&) { return false; }
 
 // ---- SD card ----
 
@@ -228,10 +239,15 @@ bool usbMidiSend(const midi::Event& event) {
 
 void usbHandBackToSerialJtag() {}
 
-// The computer is the USB host here, so host mode has nothing to plug into.
-esp_err_t usbMidiHostBegin(MidiHandler, void*) { return ESP_ERR_NOT_SUPPORTED; }
+// Nothing can be plugged in for USB MIDI host. Workshop Cardputer's port is always a host, so
+// there it's a port with no 8mu on it; Bay Mud's is the computer's device, so host mode fails.
+esp_err_t usbMidiHostBegin(MidiHandler, void*) {
+  return sim::config().firmware == "cards" ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+}
+void usbMidiHostSetSysexHandler(SysexHandler, void*) {}
 UsbHostStatus usbMidiHostStatus() { return {}; }
 bool usbMidiHostSend(const midi::Event&) { return false; }
+bool usbMidiHostSendSysex(const uint8_t*, int) { return false; }
 
 // No DIN port: sends go nowhere, as with nothing plugged into the board's.
 esp_err_t dinMidiBegin(MidiHandler, void*) { return ESP_OK; }
@@ -259,6 +275,11 @@ esp_err_t bootOtherFirmwareNext() {
 }
 
 }  // namespace platform
+
+esp_err_t i2c_master_probe(i2c_master_bus_handle_t, uint16_t address, int) {
+  return address == board::kTca8418Address || address == board::kEs8311Address ? ESP_OK
+                                                                               : ESP_ERR_NOT_FOUND;
+}
 
 // Read by sim::restart().
 bool simBootOther() { return platform::gBootOther; }

@@ -10,7 +10,7 @@
 #include "sim/sim.h"
 
 #ifndef SIM_FIRMWARE
-#error "SIM_FIRMWARE names the firmware: baymud or sistra"
+#error "SIM_FIRMWARE names the firmware: baymud, sistra or clack"
 #endif
 
 namespace sim {

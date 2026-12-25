@@ -1,16 +1,16 @@
-"""Builds the web flasher into web/dist: the page, the three firmwares, a manifest, the
+"""Builds the web flasher into web/dist: the page, the four firmwares, a manifest, the
 manuals under manual/, the SD card page under sd/ with the repo's midi/ beside it, the
 simulator under sim/ (host/sim/README.md), and the preset editor under presets/ with the
 synth built for it.
 
 Run from anywhere:
 
-    python3 -I web/build.py                # builds app, cards and sistra, and the manuals, first
+    python3 -I web/build.py                # builds the four firmwares and the manuals first
     python3 -I web/build.py --skip-build   # packages what's already in firmware/.pio/build
     python3 -I web/build.py --skip-manual  # packages what's already in host/out/manual/site
     python3 -I web/build.py --skip-sim     # packages what's already in host/out/sim-web
     python3 -I web/build.py --skip-synth   # packages what's already in host/out/synth-web
-    python3 -I web/build.py --release out  # only the three firmwares, as release zips in out/
+    python3 -I web/build.py --release out  # only the four firmwares, as release zips in out/
     python3 -I web/build.py --release out --only workshop-cardputer
                                            # only that release, built from what it needs
     python3 -I web/build.py --builds workshop-cardputer
@@ -30,9 +30,9 @@ leaves web/dist alone.
 
 The images go where `pio run -t upload` puts them (firmware/partitions.csv and
 firmware/upload_slot.py): the bootloader, the partition table and otadata, then Bay Mud in
-factory and Workshop Cardputer in ota_0. Sistra Cardputer has its own set, from its own
-table (firmware/partitions_sistra.csv): it goes on a board by itself. The page picks which
-to write.
+factory and Workshop Cardputer in ota_0. Sistra Cardputer and Clackputer each have their own
+set, from their own table (firmware/partitions_sistra.csv, firmware/partitions_clackputer.csv):
+each goes on a board by itself. The page picks which to write.
 
 Each firmware is also made into one image written at 0x0, for M5Burner, Launcher and other
 tools that take one file (single_files()): the releases carry it beside the zip, and the
@@ -58,14 +58,14 @@ ROOT = os.path.dirname(WEB)
 FIRMWARE = os.path.join(ROOT, "firmware")
 BUILD = os.path.join(FIRMWARE, ".pio", "build")
 # The PlatformIO builds the flasher and the releases carry.
-BUILDS = ("app", "cards", "sistra")
+BUILDS = ("app", "cards", "sistra", "clack")
 SRC = os.path.join(WEB, "src")
 DIST = os.path.join(WEB, "dist")
 HOST = os.path.join(ROOT, "host")
-# host/tools/make_manual.py writes both manuals here, as HTML with their PDFs, laid out
+# host/tools/make_manual.py writes the manuals here, as HTML with their PDFs, laid out
 # as on the site: manual/bay-mud/, manual/workshop/, and pixel.ttf.
 MANUALS = os.path.join(HOST, "out", "manual", "site")
-# `make sim-web` in host/ builds Bay Mud and Sistra Cardputer for the browser here.
+# `make sim-web` in host/ builds the firmwares for the browser here, all but Workshop Cardputer.
 SIM = os.path.join(HOST, "out", "sim-web")
 # `make synth-web` in host/ builds the synth alone for the preset editor here.
 SYNTH_WASM = os.path.join(HOST, "out", "synth-web", "synth.wasm")
@@ -85,6 +85,7 @@ IMAGES = {
     "baymud.gif": os.path.join(ROOT, "docs", "images", "splash.gif"),
     "workshop.gif": os.path.join(ROOT, "docs", "images", "cards-splash.gif"),
     "sistra.gif": os.path.join(ROOT, "docs", "images", "sistra-splash.gif"),
+    "clackputer.gif": os.path.join(ROOT, "docs", "images", "clackputer-splash.gif"),
 }
 
 
@@ -248,6 +249,7 @@ VERSION_NAMES = {
     "bay-mud": "kBayMudVersion",
     "workshop-cardputer": "kWorkshopVersion",
     "sistra-cardputer": "kSistraVersion",
+    "clackputer": "kClackputerVersion",
 }
 
 
@@ -300,22 +302,23 @@ def firmware_files(builds=BUILDS):
         if "cards" in builds:
             files["workshop/firmware.bin"] = (read("cards", "firmware.bin"), table["ota_0"][0])
 
-    if "sistra" in builds:
-        sistra_table = partitions("partitions_sistra.csv")
+    # The firmwares that have the board to themselves, each with its own table.
+    for env, folder, csv in (("sistra", "sistra", "partitions_sistra.csv"),
+                             ("clack", "clackputer", "partitions_clackputer.csv")):
+        if env not in builds:
+            continue
+        table = partitions(csv)
         for name in ("otadata", "factory"):
-            if name not in sistra_table:
-                raise SystemExit("build.py: no %s in partitions_sistra.csv" % name)
-        if len(read("sistra", "firmware.bin")) > sistra_table["factory"][1]:
-            raise SystemExit("build.py: sistra's firmware.bin doesn't fit in its factory slot")
-        sistra_otadata_offset, sistra_otadata_size = sistra_table["otadata"]
-
-        # Sistra Cardputer's own set. Blank otadata, so an older one pointing at ota_0
-        # doesn't stay behind.
-        files["sistra/bootloader.bin"] = (read("sistra", "bootloader.bin"), 0x0)
-        files["sistra/partitions.bin"] = (read("sistra", "partitions.bin"), 0x8000)
-        files["sistra/otadata.bin"] = (b"\xff" * sistra_otadata_size, sistra_otadata_offset)
-        files["sistra/firmware.bin"] = (read("sistra", "firmware.bin"),
-                                        sistra_table["factory"][0])
+            if name not in table:
+                raise SystemExit("build.py: no %s in %s" % (name, csv))
+        if len(read(env, "firmware.bin")) > table["factory"][1]:
+            raise SystemExit("build.py: %s's firmware.bin doesn't fit in its factory slot" % env)
+        otadata_offset, otadata_size = table["otadata"]
+        files[folder + "/bootloader.bin"] = (read(env, "bootloader.bin"), 0x0)
+        files[folder + "/partitions.bin"] = (read(env, "partitions.bin"), 0x8000)
+        # Blank otadata, so an older one pointing at ota_0 doesn't stay behind.
+        files[folder + "/otadata.bin"] = (b"\xff" * otadata_size, otadata_offset)
+        files[folder + "/firmware.bin"] = (read(env, "firmware.bin"), table["factory"][0])
     return files
 
 
@@ -345,6 +348,14 @@ RELEASES = [
         ("sistra/firmware.bin", "sistra-cardputer.bin"),
     ], "It has the board to itself, with its own partition table: it replaces Bay Mud and\n"
        "Workshop Cardputer, and Bay Mud's presets and projects."),
+    ("clackputer", "Clackputer", [
+        ("clackputer/bootloader.bin", "bootloader.bin"),
+        ("clackputer/partitions.bin", "partitions.bin"),
+        ("clackputer/otadata.bin", "otadata.bin"),
+        ("clackputer/firmware.bin", "clackputer.bin"),
+    ], "It has the board to itself, with its own partition table: it replaces Bay Mud and\n"
+       "Workshop Cardputer. Bay Mud's presets and projects stay in flash, and are there again\n"
+       "if you flash it back."),
 ]
 
 # Launcher (github.com/bmorcelli/Launcher) installs a firmware from one image written at 0x0,
@@ -371,7 +382,9 @@ def single_files(files):
     - Workshop Cardputer goes in factory, in Bay Mud's place: an app image runs from any slot.
     - Sistra Cardputer gets a table cut to fit beside Launcher, the app's slot as small as it
       can be and the rest a SPIFFS partition of samples, which Launcher makes and the
-      firmware finds by its label. The web flasher keeps the whole board's table."""
+      firmware finds by its label. The web flasher keeps the whole board's table.
+    - Clackputer is what the web flasher writes for it. Its slot and its songs' partition fit
+      beside Launcher as they are, and it ends before the songs, so they stay."""
     singles = {}
     if "common/partitions.bin" in files:
         table = files["common/partitions.bin"][0]
@@ -412,6 +425,13 @@ def single_files(files):
             files["sistra/otadata.bin"],
             (app, start),
         ])
+
+    if "clackputer/partitions.bin" in files:
+        by_label = {row[0]: row for row in read_partition_table(files["clackputer/partitions.bin"][0])}
+        if by_label["factory"][4] + by_label["storage"][4] > FLASH_SIZE - LAUNCHER_END:
+            raise SystemExit("build.py: clackputer's partitions don't fit beside Launcher")
+        singles["clackputer"] = merge([files["clackputer/" + name + ".bin"] for name in
+                                       ("bootloader", "partitions", "otadata", "firmware")])
     return singles
 
 
@@ -429,6 +449,7 @@ SINGLE_NOTES = {
     "sistra-cardputer": "Its sample pool is smaller, about {seconds} seconds of sound instead of\n"
                         "about 109, so it fits beside Launcher. The separate images and the\n"
                         "web flasher give the whole pool.",
+    "clackputer": "It's laid out as the separate images are, and leaves saved songs alone.",
 }
 
 
@@ -438,7 +459,8 @@ def single_note(slug, single):
 
 
 # The PlatformIO build each release's firmware comes from.
-RELEASE_BUILDS = {"bay-mud": "app", "workshop-cardputer": "cards", "sistra-cardputer": "sistra"}
+RELEASE_BUILDS = {"bay-mud": "app", "workshop-cardputer": "cards", "sistra-cardputer": "sistra",
+                  "clackputer": "clack"}
 
 
 def builds_for(release_names):
@@ -646,7 +668,7 @@ def main():
     parser.add_argument("--skip-synth", action="store_true",
                         help="package the synth last made by make synth-web in host/")
     parser.add_argument("--release", metavar="DIR",
-                        help="write only the three firmwares, as release zips, to DIR")
+                        help="write only the four firmwares, as release zips, to DIR")
     parser.add_argument("--only", metavar="NAMES", type=names_list,
                         help="with --release, only these releases (bay-mud,sistra-cardputer)")
     parser.add_argument("--builds", metavar="NAMES", type=names_list,
@@ -741,7 +763,7 @@ def main():
         # Each firmware's version, as the System page will show it, by its key in parts.
         "versions": {key: versions[slug] for key, slug in
                      (("baymud", "bay-mud"), ("workshop", "workshop-cardputer"),
-                      ("sistra", "sistra-cardputer"))},
+                      ("sistra", "sistra-cardputer"), ("clackputer", "clackputer"))},
         "commit": git("rev-parse", "--short", "HEAD"),
         # Released firmware is as it was released, whatever the checkout has.
         "dirty": not FROM_RELEASES and bool(git("status", "--porcelain", "--", "firmware")),
