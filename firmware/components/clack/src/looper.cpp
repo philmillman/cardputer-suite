@@ -687,7 +687,7 @@ void Looper::sendNote(int loop, int note, int velocity) {
 
 void Looper::midi(const midi::Event& e, int late) {
   readParams();
-  const Time at = heardAt(late);
+  Time at = heardAt(late);
   if (e.isNoteOn() || e.isNoteOff()) {
     const int channel = params_.get(SongParam::NotesInChannel);
     if (!params_.get(SongParam::NotesIn) || (channel && channel != e.channel() + 1)) return;
@@ -713,23 +713,39 @@ void Looper::midi(const midi::Event& e, int late) {
     lastClock_ = frame;
     if (first) {
       clockFrames_ = 0.0f;
+      clockSlip_ = 0.0f;
       clockOdd_ = false;
       synced_ = false;
     } else {
-      // Settles fast, then smooths out what USB's timing adds. One odd gap is a clock that
-      // came late or got lost; two running are a new tempo.
-      const bool odd = clockFrames_ > 0.0f && std::fabs(gap - clockFrames_) > clockFrames_ * 0.25f;
+      // Each clock comes a little early or late of when it's due, which mustn't move the
+      // tempo. Both the time and the tempo are corrected by a small part of the miss: the best
+      // fit to every clock so far at first, so it settles fast, then a fixed part. One nowhere
+      // near its time came late or followed a lost one; two running are a new tempo.
+      const float miss = gap - clockFrames_ - clockSlip_;
+      const bool odd = clockFrames_ > 0.0f && std::fabs(miss) > clockFrames_ * 0.25f;
       if (clockFrames_ == 0.0f || (odd && clockOdd_)) {
         clockFrames_ = gap;
+        clockSlip_ = 0.0f;
+        clocksSeen_ = 1;
         clockOdd_ = false;
+      } else if (odd) {
+        clockSlip_ = -miss;
+        clockOdd_ = true;
       } else {
-        if (!odd) clockFrames_ += (gap - clockFrames_) * 0.05f;
-        clockOdd_ = odd;
+        constexpr int kSettled = 21;
+        if (clocksSeen_ < kSettled) ++clocksSeen_;
+        const float n = static_cast<float>(clocksSeen_);
+        const float share = 1.0f / ((n + 1.0f) * (n + 2.0f));
+        clockSlip_ = (2.0f * (2.0f * n + 1.0f) * share - 1.0f) * miss;
+        clockFrames_ += 6.0f * share * miss;
+        clockOdd_ = false;
       }
       const int tempo = static_cast<int>(6000.0f * static_cast<float>(kSampleRate) / (24.0f * clockFrames_) + 0.5f);
       const int shown = params_.get(SongParam::Tempo);
       if (tempo > shown + 20 || tempo < shown - 20) params_.set(SongParam::Tempo, tempo);
     }
+    // The loops follow the smoothed clock.
+    at += static_cast<Time>(clockSlip_ * static_cast<float>(rate_));
     if (startOnClock_) {
       startOnClock_ = false;
       if (playing_) stop();

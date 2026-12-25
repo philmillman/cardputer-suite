@@ -277,8 +277,10 @@ class Looper {
   bool synced_ = false;
   Time clockAt_ = 0;     // where the last clock should have fallen
   int64_t lastClock_ = -1;
-  float clockFrames_ = 0.0f;
-  bool clockOdd_ = false;  // the last gap was nothing like the ones before
+  float clockFrames_ = 0.0f;  // from one to the next, smoothed
+  float clockSlip_ = 0.0f;    // how much later than it came the last one was due, smoothed
+  int clocksSeen_ = 0;        // since it started finding the tempo
+  bool clockOdd_ = false;     // the last one was nowhere near when it was due
   Time bend_ = 0;        // added to the rate to close the gap
 
   midi::SpscQueue<midi::Event, 128> midiOut_;

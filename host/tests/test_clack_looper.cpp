@@ -535,6 +535,37 @@ TEST(clack_follows_midi_clock_through_its_jitter) {
   CHECK(!r->looper.playing());
 }
 
+TEST(clack_a_jittery_midi_clock_gives_a_steady_tempo) {
+  auto r = rig();
+  r->params.set(SongParam::TempoFrom, static_cast<int>(TempoFrom::Midi));
+  uint32_t random = 4242;
+  float at = 8000.0f;
+  int least = 0;
+  int most = 0;
+  // Each clock up to 1ms early or late, as over USB.
+  const auto clocks = [&](int count, float gap, int skip) {
+    least = 1000000;
+    most = 0;
+    for (int i = 0; i < count; ++i) {
+      at += gap;
+      const int64_t frame = static_cast<int64_t>(at) + static_cast<int64_t>(nextRandom(random) % 65) - 32;
+      r->until(frame);
+      if (frame > r->frame) r->block();
+      r->looper.midi(midi::Event::realtime(midi::kClock), static_cast<int>(r->frame - frame));
+      if (i < skip) continue;
+      const int tempo = r->params.get(SongParam::Tempo);
+      least = std::min(least, tempo);
+      most = std::max(most, tempo);
+    }
+  };
+  // 100 BPM, after a beat to find it.
+  clocks(24 * 32, 800.0f, 24);
+  CHECK(least >= 9975 && most <= 10025);
+  // A small change is followed inside two beats, and held as well.
+  clocks(24 * 16, 800.0f / 1.03f, 48);
+  CHECK(least >= 10275 && most <= 10325);
+}
+
 TEST(clack_one_late_midi_clock_doesnt_change_the_tempo) {
   auto r = rig();
   r->params.set(SongParam::TempoFrom, static_cast<int>(TempoFrom::Midi));
@@ -549,6 +580,11 @@ TEST(clack_one_late_midi_clock_doesnt_change_the_tempo) {
   clock(1600);
   CHECK(std::abs(r->params.get(SongParam::Tempo) - 10000) < 50);
   for (int i = 0; i < 10; ++i) clock(800);
+  CHECK(std::abs(r->params.get(SongParam::Tempo) - 10000) < 50);
+  // Late, then the next one on time.
+  clock(1060);
+  clock(540);
+  for (int i = 0; i < 4; ++i) clock(800);
   CHECK(std::abs(r->params.get(SongParam::Tempo) - 10000) < 50);
   // A real change is followed at once.
   for (int i = 0; i < 3; ++i) clock(533);

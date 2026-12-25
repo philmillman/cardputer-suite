@@ -81,8 +81,9 @@ WAV.
   heard already, so it's marked to be skipped once.
 - **Undo** takes off the hits of the newest pass. Each time round while overdubbing is a
   pass. A cleared loop's hits stay until something else is recorded there.
-- **MIDI clock** sets the rate from the gap between clocks, smoothed, and closes what
-  drift is left over a few clocks rather than jumping.
+- **MIDI clock** arrives up to a millisecond or so early or late, so the looper predicts
+  when each is due and corrects its time and tempo by a small part of the miss. The loops
+  follow that, and close what drift is left over a few clocks rather than jumping.
 
 ## The sound
 
