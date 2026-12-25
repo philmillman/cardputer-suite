@@ -3,7 +3,7 @@
 // host/sim/README.md says how it fits together.
 (() => {
   const params = new URLSearchParams(location.search);
-  const FIRMWARES = { baymud: "Bay Mud", sistra: "Sistra Cardputer" };
+  const FIRMWARES = { baymud: "Bay Mud", sistra: "Sistra Cardputer", clack: "Clackputer" };
   const fw = FIRMWARES[params.get("fw")] ? params.get("fw") : "baymud";
   const W = 240;
   const H = 135;
@@ -19,6 +19,12 @@
   }
   // Sistra in its own colours, as its manual and its card on the flasher are.
   document.body.classList.toggle("book-sistra", fw === "sistra");
+
+  if (fw === "clack") {
+    document.getElementById("fn-key").innerHTML =
+      "<kbd>Ctrl</kbd> is Fn, left <kbd>Option</kbd> is Opt and right <kbd>Option</kbd> is Alt";
+    document.getElementById("modes-key").hidden = true;
+  }
 
   // A firmware that restarted itself (a mode change) comes back to the same page.
   const restarted = sessionStorage.getItem("sim-restarted") === fw;
@@ -165,7 +171,8 @@
     FS().mount(Module.IDBFS || FS().filesystems.IDBFS, {}, "/sim");
     await sync(true);
     // A new SD card has the demos, device charts and profiles on it, as the desktop's.
-    if (!exists("/sim/sd/.made")) {
+    // Clackputer has no use for a card, so its build has nothing to put on one.
+    if (exists("/seed") && !exists("/sim/sd/.made")) {
       copyTree("/seed", "/sim/sd");
       FS().writeFile("/sim/sd/.made", "");
       await sync(false);
@@ -225,7 +232,7 @@
 
   // ---- Keys: by where they are on the keyboard, not what they type ----
 
-  const KEY = { fn: 1, shift: 2, tab: 9, enter: 10, del: 8 };
+  const KEY = { fn: 1, shift: 2, opt: 4, alt: 5, tab: 9, enter: 10, del: 8 };
   const CODES = {
     Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
     Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
@@ -235,6 +242,9 @@
     // Ctrl+number and Ctrl+W belong to the browser outside a Mac, so Option/Alt is Fn too.
     AltLeft: KEY.fn, AltRight: KEY.fn, ControlLeft: KEY.fn, ControlRight: KEY.fn,
   };
+  // Clackputer plays rolls with Opt and Alt held, so there only Ctrl is Fn.
+  const altIsFn = fw !== "clack";
+  if (!altIsFn) Object.assign(CODES, { AltLeft: KEY.opt, AltRight: KEY.alt });
   const ARROWS = { ArrowUp: ";", ArrowDown: ".", ArrowLeft: ",", ArrowRight: "/" };
   const held = new Map();  // code -> [key, arrow], to let go of on blur
 
@@ -280,7 +290,7 @@
       return;
     }
     if (pressed) {
-      setModifier(KEY.fn, e.altKey || e.ctrlKey);
+      setModifier(KEY.fn, (altIsFn && e.altKey) || e.ctrlKey);
       setModifier(KEY.shift, e.shiftKey);
       held.set(e.code || e.key, key);
     } else {

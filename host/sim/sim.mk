@@ -30,12 +30,20 @@ SIM_BAYMUD_SRC := $(addprefix $(FW)/main/app/,app_main.cpp board_system.cpp engi
                     motion_task.cpp)
 SIM_SISTRA_SRC := $(addprefix $(FW)/main/sistra/,sistra_main.cpp sistra_engine.cpp sistra_files.cpp \
                     sistra_store.cpp sistra_system.cpp sistra_bench.cpp) $(FW)/main/app/motion_task.cpp
+SIM_CLACK_SRC := $(addprefix $(FW)/main/clack/,clack_main.cpp clack_engine.cpp clack_store.cpp \
+                   clack_system.cpp clack_bench.cpp) $(addprefix $(FW)/main/app/,motion_task.cpp storage.cpp)
+# Clackputer's sounds, built into it as on the board.
+SIM_CLACK_SAMPLES := $(COMP)/clack/assets/samples.bin
 SIM_CARDS_SRC := $(addprefix $(FW)/main/cards/,cards_main.cpp cards_net.cpp cards_store.cpp \
                    cards_system.cpp cards_worker.cpp)
 
 $(SIM_BUILD)/fw/%.o: $(ROOT)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(SIM_CXXFLAGS) -include $(SIM)/include/sim/fs.h -c $< -o $@
+
+$(SIM_BUILD)/clack_samples.o: $(FW)/main/clack/clack_samples.S $(SIM_CLACK_SAMPLES)
+	@mkdir -p $(dir $@)
+	$(CXX) -DCLACK_SAMPLES_FILE='"$(abspath $(SIM_CLACK_SAMPLES))"' -c $< -o $@
 
 $(SIM_BUILD)/sim/%.o: $(SIM)/src/%.cpp
 	@mkdir -p $(dir $@)
@@ -65,6 +73,14 @@ SIM_BOARD_sistra := sistra-board
 $(BUILD)/sim_sistra: $(SIM_BUILD)/main_sistra.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_SISTRA_SRC))
 	$(CXX) $^ $(SIM_LIBS) -o $@
 
+# So does Clackputer, whose table has one big app slot.
+SIM_TITLE_clack := Clackputer
+SIM_PARTITIONS_clack := $(FW)/partitions_clackputer.csv
+SIM_BOARD_clack := clack-board
+
+$(BUILD)/sim_clack: $(SIM_BUILD)/main_clack.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_CLACK_SRC)) $(SIM_BUILD)/clack_samples.o
+	$(CXX) $^ $(SIM_LIBS) -o $@
+
 # Workshop Cardputer is in the other app slot of Bay Mud's board.
 SIM_TITLE_cards := Workshop Cardputer
 SIM_PARTITIONS_cards := $(FW)/partitions.csv
@@ -73,14 +89,18 @@ SIM_BOARD_cards := board
 $(BUILD)/sim_cards: $(SIM_BUILD)/main_cards.o $(SIM_DRIVER_OBJ) $(SIM_LIB_OBJ) $(call sim_fw_obj,$(SIM_CARDS_SRC))
 	$(CXX) $^ $(SIM_LIBS) -o $@
 
-.PHONY: sim sim-baymud sim-sistra sim-cards sim-sd
-sim: $(BUILD)/sim_baymud $(BUILD)/sim_sistra $(BUILD)/sim_cards
+.PHONY: sim sim-baymud sim-sistra sim-clack sim-cards sim-sd
+sim: $(BUILD)/sim_baymud $(BUILD)/sim_sistra $(BUILD)/sim_clack $(BUILD)/sim_cards
 
 sim-baymud: $(BUILD)/sim_baymud $(BUILD)/sim_cards sim-sd
 	./$(BUILD)/sim_baymud $(ARGS)
 
 sim-sistra: $(BUILD)/sim_sistra sim-sd
 	./$(BUILD)/sim_sistra $(ARGS)
+
+# No SD card: Clackputer doesn't use one.
+sim-clack: $(BUILD)/sim_clack
+	./$(BUILD)/sim_clack --no-sd --no-mic $(ARGS)
 
 # Bay Mud's mode menu restarts into it, as on the board, so it's built alongside.
 sim-cards: $(BUILD)/sim_cards $(BUILD)/sim_baymud sim-sd

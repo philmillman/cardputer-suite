@@ -1,0 +1,5 @@
+# Settings for the Clackputer targets (clack, clack-release, clack-bench), on top of
+# sdkconfig.defaults.
+
+# Its own flash layout: one app slot big enough for the sounds (partitions_clackputer.csv).
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_clackputer.csv"
