@@ -1131,6 +1131,7 @@ bool Looper::decode(const uint8_t* data, int size) {
       if (take) {
         loops_[l].length = length;
         loops_[l].state = LoopState::Playing;
+        loops_[l].marksDue = true;  // newSong() has shown it empty
       }
       for (int i = 0; i < count; ++i) {
         Hit h{};

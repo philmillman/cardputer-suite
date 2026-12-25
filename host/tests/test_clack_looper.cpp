@@ -681,6 +681,10 @@ TEST(clack_a_song_comes_back_as_it_was) {
   CHECK(copy->looper.decode(file.data(), static_cast<int>(file.size())));
   CHECK_EQ(copy->looper.hitCount(), 5);
   CHECK_EQ(copy->looper.length(2), 2 * kTicksPerBeat);
+  // The rings show its hits straight away.
+  r->block();  // so the first one's are up to date too
+  for (int l = 0; l < kLoops; ++l) CHECK(copy->looper.marks(l) == r->looper.marks(l));
+  CHECK(copy->looper.marks(0) != 0 && copy->looper.marks(2) != 0);
   CHECK_EQ(copy->params.get(2, LoopParam::Ring), 70);
   CHECK_EQ(copy->params.get(SongParam::Sweep), -40);
   CHECK(!copy->looper.playing());
