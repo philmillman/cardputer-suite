@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "cards/screens.h"
+#include "clack/pages.h"
 #include "sistra/system_page.h"
 #include "test.h"
 #include "ui/screens.h"
@@ -54,6 +55,7 @@ TEST(version_each_firmware_shows_its_own) {
   CHECK(std::string(ui::kFirmwareVersion) == ui::kBayMudVersion);
   CHECK(std::string(cards::kVersion) == ui::kWorkshopVersion);
   CHECK(std::string(sistra::kVersion) == ui::kSistraVersion);
+  CHECK(std::string(clack::kVersion) == ui::kClackputerVersion);
 }
 
 TEST(version_each_firmware_has_the_newest_section_of_its_changelog) {
@@ -67,7 +69,8 @@ TEST(version_each_firmware_has_the_newest_section_of_its_changelog) {
   };
   const Firmware firmwares[] = {{"bay-mud", ui::kBayMudVersion},
                                 {"workshop-cardputer", ui::kWorkshopVersion},
-                                {"sistra-cardputer", ui::kSistraVersion}};
+                                {"sistra-cardputer", ui::kSistraVersion},
+                                {"clackputer", ui::kClackputerVersion}};
   for (const Firmware& f : firmwares) {
     const std::string newest = newestSection(ids, f.release);
     const std::string own = std::string(f.release) + "-v" + f.version;

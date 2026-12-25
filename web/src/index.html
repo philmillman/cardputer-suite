@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cardputer Flasher</title>
-  <meta name="description" content="Put Bay Mud, Workshop Cardputer, or Sistra Cardputer on an M5Stack Cardputer-ADV from the browser.">
+  <meta name="description" content="Put Bay Mud, Workshop Cardputer, Sistra Cardputer or Clackputer on an M5Stack Cardputer-ADV from the browser.">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -25,6 +25,7 @@
         <a href="manual/bay-mud/">Bay Mud manual</a>
         <a href="manual/workshop/">Workshop Cardputer manual</a>
         <a href="manual/sistra/">Sistra Cardputer manual</a>
+        <a href="manual/clackputer/">Clackputer manual</a>
         <a href="changes/">Changes</a>
       </div>
     </details>
@@ -37,11 +38,11 @@
       <p class="tagline">Firmware for the M5Stack Cardputer-ADV</p>
       <p class="lede">Put Bay Mud, Workshop Cardputer, or both on the board. Each has its own
         slot, so flashing one leaves the other, your settings, presets and projects alone.
-        Sistra Cardputer, the sampler, has the board to itself. Workshop Cardputer also
-        runs on the original Cardputer, on its own.</p>
-      <p class="whats-new">New in <a href="changes/#bay-mud-v0.5.0">Bay Mud 0.5.0, Solo,
-        swing and a mixer</a>: solo, swing, pattern copying and a Mixer in the Sequencer, and
-        solo and bipolar slots in LFO mode.</p>
+        Sistra Cardputer, the sampler, and Clackputer, the live looper, each have the board to
+        themselves. Workshop Cardputer also runs on the original Cardputer, on its own.</p>
+      <p class="whats-new">New: <a href="changes/#clackputer-v0.1.0">Clackputer 0.1.0</a>, a
+        percussion instrument of keys, buttons and latches, with eight loops you build up by
+        playing the keyboard.</p>
     </header>
 
     <p id="unsupported" class="notice error" hidden>This browser can't talk to USB serial
@@ -81,12 +82,27 @@
           </label>
           <a class="manual-link" href="manual/sistra/">Sistra Cardputer manual</a>
         </div>
+        <div class="pick-card">
+          <label class="choice clackputer">
+            <input type="checkbox" id="pick-clackputer">
+            <img src="clackputer.gif" alt="Clackputer's start-up screen" width="480" height="270">
+            <span class="name">Clackputer</span>
+            <span class="what">Buttons and latches, looped live, on its own</span>
+            <span class="meta" id="meta-clackputer"></span>
+          </label>
+          <a class="manual-link" href="manual/clackputer/">Clackputer manual</a>
+        </div>
       </div>
 
       <p id="sistra-note" class="notice error" hidden>Sistra Cardputer has its own layout of the
         board's flash, for its samples. Flashing it replaces Bay Mud and Workshop Cardputer, and
         Bay Mud's presets and projects. Sistra's own projects and samples on the SD card aren't
         touched. Flashing Bay Mud back later gives it a fresh start.</p>
+
+      <p id="clackputer-note" class="notice error" hidden>Clackputer's sounds take up most of the
+        board's flash, so flashing it replaces Bay Mud and Workshop Cardputer, or Sistra
+        Cardputer and its samples. Bay Mud's presets and projects stay, for when you flash it
+        back.</p>
 
       <fieldset id="start-in">
         <legend>Start in</legend>
@@ -97,7 +113,7 @@
       <p id="start-only" class="hint"></p>
 
       <p class="hint" id="first-time">First time on this board, or coming from Sistra
-        Cardputer? Flash both. Otherwise the empty slot keeps whatever was there before.</p>
+        Cardputer or Clackputer? Flash both. Otherwise the empty slot keeps whatever was there before.</p>
 
       <details>
         <summary>Advanced</summary>
@@ -110,8 +126,8 @@
     <section class="step">
       <div class="chapter-head"><span class="pill">2</span><h2>Put it in download mode</h2></div>
       <ul class="steps">
-        <li><strong>If it's running Bay Mud, Workshop Cardputer or Sistra Cardputer:</strong> plug it in and
-          press <kbd>Fn+b</kbd>. The screen says "Download mode. Flash now."</li>
+        <li><strong>If it's running any of these firmwares:</strong> plug it in and press
+          <kbd>Fn+b</kbd>. The screen says "Download mode. Flash now."</li>
         <li><strong>Otherwise:</strong> turn the side switch off and unplug USB. Hold the
           <span class="m">G0</span> button, plug USB back in, and let go after a second. The
           screen stays dark.</li>
@@ -151,6 +167,7 @@
     <a href="manual/bay-mud/">Bay Mud manual</a> &middot;
     <a href="manual/workshop/">Workshop Cardputer manual</a> &middot;
     <a href="manual/sistra/">Sistra Cardputer manual</a> &middot;
+    <a href="manual/clackputer/">Clackputer manual</a> &middot;
     <a href="sd/">SD tools</a> &middot;
     <a href="sim/">Simulator</a> &middot;
     <a href="changes/">Changes</a> &middot;

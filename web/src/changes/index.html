@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cardputer Changes</title>
-  <meta name="description" content="What's new in Bay Mud, Workshop Cardputer and Sistra Cardputer, build by build.">
+  <meta name="description" content="What's new in Bay Mud, Workshop Cardputer, Sistra Cardputer and Clackputer, build by build.">
   <link rel="stylesheet" href="../site.css">
 </head>
 <body>
@@ -25,6 +25,7 @@
         <a href="../manual/bay-mud/">Bay Mud manual</a>
         <a href="../manual/workshop/">Workshop Cardputer manual</a>
         <a href="../manual/sistra/">Sistra Cardputer manual</a>
+        <a href="../manual/clackputer/">Clackputer manual</a>
         <a href="./" aria-current="page">Changes</a>
       </div>
     </details>
@@ -39,9 +40,48 @@
         always puts the newest on the board.</p>
       <p class="dim">The version a board runs is on its System page, in the Firmware row, at
         the bottom. Each firmware has its own, and each build below says which firmware it's
-        for. Up to 0.3.0 the three were numbered together. Boards flashed before 0.3.0 say
+        for. Up to 0.3.0, Bay Mud, Workshop
+        Cardputer and Sistra Cardputer were numbered together. Boards flashed before 0.3.0 say
         0.1.0 or 0.1.0-dev, whichever build they have.</p>
     </header>
+
+    <section class="step release clackputer" id="clackputer-v0.1.0">
+      <div class="chapter-head"><span class="firmware">Clackputer</span><span class="pill">0.1.0</span>
+        <h2>Buttons, latches and loops</h2></div>
+      <p class="dim">24 December 2026</p>
+      <p>A new firmware: a percussion instrument made of 55 recorded keys, buttons, knobs and
+        latches, from Josh Comeau's
+        <a href="https://github.com/joshwcomeau/button-sounds">button-sounds</a>. There's no
+        step sequencer. You play the Cardputer's keyboard into eight loops and build them up as
+        they go round. The <a href="../manual/clackputer/">manual</a> has the rest, and it runs
+        <a href="../sim/?fw=clack">in the browser</a> too.</p>
+
+      <h3>Playing</h3>
+      <ul class="steps">
+        <li>The letters are 26 pads, low sounds on the bottom row and high ones on the top. A key
+          going down plays a press, and coming up its release.</li>
+        <li>Six kits: best of, thock, tick, latch, tonal and dice. Or play the last sound you hit
+          up a scale.</li>
+        <li><kbd>Shift</kbd> accents a hit, and <kbd>Ctrl</kbd>, <kbd>Opt</kbd> or
+          <kbd>Alt</kbd> rolls it.</li>
+      </ul>
+
+      <h3>Looping</h3>
+      <ul class="steps">
+        <li><kbd>1</kbd> to <kbd>8</kbd> each work a loop like a looper pedal: arm, record, play,
+          overdub. <kbd>Del</kbd> takes off the last pass.</li>
+        <li>The first loop sets the tempo, and the others fit it, or keep the length they were
+          played at. Quantize as you play, or don't.</li>
+        <li>Each loop has a volume, filter, resonator, drive, grit, echo and reverb sends, chance,
+          direction and speed of its own.</li>
+        <li>On everything: echo, reverb, drive, grit, a filter sweep, and stutter, tape stop,
+          reverse and half speed while a key is held. Tilting and shaking the board can play them
+          too.</li>
+        <li>Sixteen songs save on the board. MIDI clock and notes go in and out over USB.</li>
+      </ul>
+
+      <p>Clackputer has the board to itself: flashing it replaces the other firmwares.</p>
+    </section>
 
     <section class="step release bay-mud" id="bay-mud-v0.5.0">
       <div class="chapter-head"><span class="firmware">Bay Mud</span><span class="pill">0.5.0</span>
@@ -439,6 +479,7 @@
     <a href="../manual/bay-mud/">Bay Mud manual</a> &middot;
     <a href="../manual/workshop/">Workshop Cardputer manual</a> &middot;
     <a href="../manual/sistra/">Sistra Cardputer manual</a> &middot;
+    <a href="../manual/clackputer/">Clackputer manual</a> &middot;
     <a href="https://github.com/philmillman/cardputer-suite">Source on GitHub</a>
   </footer>
   <script src="../nav.js"></script>

@@ -19,6 +19,7 @@
   }
   // Sistra in its own colours, as its manual and its card on the flasher are.
   document.body.classList.toggle("book-sistra", fw === "sistra");
+  document.body.classList.toggle("book-clackputer", fw === "clack");
 
   if (fw === "clack") {
     document.getElementById("fn-key").innerHTML =

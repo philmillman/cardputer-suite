@@ -1,4 +1,4 @@
-# Builds the firmwares the flasher and the releases carry (app, cards and sistra) with
+# Builds the firmwares the flasher and the releases carry (app, cards, sistra and clack) with
 # PlatformIO, and packages them as the release zips (web/build.py --release). The Release
 # workflow calls it with the releases whose version is new, and only the builds those need
 # are made (web/build.py --builds): Workshop Cardputer's zip has Bay Mud's bootloader and
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       releases:
-        description: "Only these releases, comma-separated (bay-mud, workshop-cardputer, sistra-cardputer); empty for all three"
+        description: "Only these releases, comma-separated (bay-mud, workshop-cardputer, sistra-cardputer, clackputer); empty for all four"
         type: string
         default: ""
       all:
@@ -21,7 +21,7 @@ on:
   workflow_call:
     inputs:
       releases:
-        description: The releases to build and package, comma-separated; empty for all three
+        description: The releases to build and package, comma-separated; empty for all four
         type: string
         default: ""
 
@@ -39,9 +39,9 @@ jobs:
       - id: builds
         run: |
           if [ "$ALL" = "true" ]; then
-            builds='["app", "cards", "sistra", "app-release", "cards-diag", "sistra-release", "sistra-bench", "bringup", "diag", "release"]'
+            builds='["app", "cards", "sistra", "clack", "app-release", "cards-diag", "sistra-release", "sistra-bench", "clack-release", "clack-bench", "bringup", "diag", "release"]'
           else
-            builds=$(python3 -I web/build.py --builds "${RELEASES:-bay-mud,workshop-cardputer,sistra-cardputer}")
+            builds=$(python3 -I web/build.py --builds "${RELEASES:-bay-mud,workshop-cardputer,sistra-cardputer,clackputer}")
           fi
           echo "Builds: $builds"
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
@@ -78,9 +78,9 @@ jobs:
       - run: pio run -e ${{ matrix.env }}
         working-directory: firmware
 
-      # The three the flasher and the releases carry. firmware.elf is for decoding the
+      # The four the flasher and the releases carry. firmware.elf is for decoding the
       # addresses in a crash report (firmware/main/app/crash_log.h).
-      - if: contains(fromJSON('["app", "cards", "sistra"]'), matrix.env)
+      - if: contains(fromJSON('["app", "cards", "sistra", "clack"]'), matrix.env)
         uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.env }}

@@ -90,7 +90,7 @@ inline int renderAll(const std::string& outDir, const Save& save) {
          c.keys("enter down down down down down down down down");
        }},
       {"clack_mixer", [](ClackUi& c) { playSong(c); c.keys("shift+2 tab tab"); c.wait(600); }},
-      {"clack_mixer_sends", [](ClackUi& c) { playSong(c); c.keys("fn+4 tab tab down"); c.wait(700); }},
+      {"clack_mixer_sends", [](ClackUi& c) { playSong(c); c.keys("fn+4 left tab tab down"); c.wait(700); }},
       {"clack_master", [](ClackUi& c) { playSong(c); c.keys("tab tab tab"); }},
       {"clack_song", [](ClackUi& c) { playSong(c); c.keys("tab tab tab tab"); }},
       {"clack_song_midi",

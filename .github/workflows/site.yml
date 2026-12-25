@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # Each keyed on what it's made from. The manuals draw the screens and read version.h,
-      # the font and the SD card page; the simulator is both firmwares and the SD card they
+      # the font and the SD card page; the simulator is the firmwares and the SD card they
       # start with; the synth is the synth alone.
       - id: manual
         uses: actions/cache@v6
