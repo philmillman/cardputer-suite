@@ -1,0 +1,31 @@
+schema: https://schema.ifw-wg.org/info/v1.json
+id: ent_N1BA0W7KF98SFTYQC7AD0Q9V60
+name: Sistra Cardputer
+kind: firmware
+summary: >-
+  Sixteen-track sampler and step sequencer for the Cardputer-ADV, made for Sistra, playing samples from the SD card or the built-in mic out of a 6.7 MB flash pool, with per-step parameter locks, per-sound LFOs, filters and effect sends.
+firmware_type: full-replacement
+license_notes: >-
+  The demo samples are public domain and CC0 recordings. The Sistra name and logo belong to their owners and are used with permission, outside the MIT License. THIRD_PARTY_NOTICES.md lists the libraries in the images.
+hosts:
+  - m5stack-cardputer # Cardputer-ADV only; the hardware registry has no Cardputer-ADV record yet
+release_tags: "sistra-cardputer-v*"
+artifacts:
+  - name: Web installer
+    method: installer
+    url: https://cardputer.philmill.dev
+    notes: Uses its own partition table, so it replaces Bay Mud and Workshop Cardputer and Bay Mud's presets and projects. The SD card and each firmware's NVS settings survive.
+  - name: Images and esptool command
+    release_asset: "sistra-cardputer-*.zip"
+    format: zip
+  - name: Single image for M5Burner or Launcher
+    release_asset: "sistra-cardputer-*.bin"
+    format: bin
+    notes: Written at 0x0, with a smaller sample pool (about 97 seconds).
+media:
+  - {type: image, url: "https://cardputer.philmill.dev/manual/sistra/cover.png", alt: "Sistra Cardputer's start-up screen"}
+links:
+  manual: https://cardputer.philmill.dev/manual/sistra/
+x-altstrument:
+  schema: https://altstrument.org/schema/x-altstrument/v1.json
+  slug: sistra-cardputer
