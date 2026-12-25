@@ -195,7 +195,7 @@ struct Pages {
   MixerPage mixer{desk};
   MasterPage master{desk};
   SongPage song{desk};
-  sistra::SystemPage system{nullptr, kVersion, false};
+  sistra::SystemPage system{nullptr, kVersion, false, "Josh Comeau"};
 };
 
 }  // namespace clack

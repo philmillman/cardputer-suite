@@ -112,6 +112,11 @@ inline int renderAll(const std::string& outDir, const Save& save) {
       {"clack_songs_stop",
        [](ClackUi& c) { playSong(c); c.keys("tab tab tab tab up up enter enter t i d e enter"); }},
       {"clack_system", [](ClackUi& c) { c.keys("tab tab tab tab tab"); }},
+      {"clack_system_end",
+       [](ClackUi& c) {
+         c.keys("tab tab tab tab tab");
+         for (int i = 0; i < 12; ++i) c.keys("down");
+       }},
       {"clack_manual", [](ClackUi& c) { c.keys("fn+h"); }},
   };
   clack::applyTheme();

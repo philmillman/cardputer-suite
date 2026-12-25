@@ -105,6 +105,12 @@ int SystemPage::build(ui::App& app, ui::ListRow* rows, Row* ids) {
   copyText(version.value, sizeof(version.value), version_);
   version.valueColor = ui::kTextDim;
   version.info = true;
+
+  if (soundsBy_) {
+    ui::ListRow& sounds = add(kSoundsBy, "Sounds by");
+    copyText(sounds.value, sizeof(sounds.value), soundsBy_);
+    sounds.info = true;
+  }
   return n;
 }
 

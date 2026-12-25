@@ -1708,7 +1708,7 @@ def clackputer():
 
     # ---- System
     s += chapter("SYS", "System", "The board's own settings.")
-    s += screens([("clack_system", "System")])
+    s += screens([("clack_system", "System"), ("clack_system_end", "And its last rows")])
     s += table([
         ["Row", "What it does"],
         ["Volume", "The output, speaker or headphones"],
@@ -1718,6 +1718,7 @@ def clackputer():
         ["Diagnostics", "CPU, voices, underruns, for when something goes wrong"],
         ["Flash mode", "Restarts into the flasher"],
         ["Firmware", "This firmware's version"],
+        ["Sounds by", "Josh Comeau, who recorded them"],
     ], [100, W - 100])
     s += h2("Updating the firmware")
     s += [P("The easiest way is the web flasher at <m>cardputer.philmill.dev</m>, in Chrome or Edge "

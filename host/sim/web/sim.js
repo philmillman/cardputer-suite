@@ -25,6 +25,7 @@
     document.getElementById("fn-key").innerHTML =
       "<kbd>Ctrl</kbd> is Fn, left <kbd>Option</kbd> is Opt and right <kbd>Option</kbd> is Alt";
     document.getElementById("modes-key").hidden = true;
+    document.getElementById("credit").hidden = false;
   }
 
   // A firmware that restarted itself (a mode change) comes back to the same page.
