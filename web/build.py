@@ -453,6 +453,13 @@ SINGLE_NOTES = {
 }
 
 
+# What esptool does to the settings with any of them: merge() fills the gap that nvs is in, and
+# esptool writes the filling too.
+SINGLE_SETTINGS_NOTE = ("Written with esptool, it clears the settings (nvs) of every firmware on the\n"
+                        "board, and leaves the SD card as it is. The separate images and the web\n"
+                        "flasher keep the settings.")
+
+
 def single_note(slug, single):
     seconds = single_samples_seconds(single) if slug == "sistra-cardputer" else 0
     return SINGLE_NOTES[slug].format(seconds=seconds)
@@ -583,6 +590,8 @@ running board, or hold G0 while plugging in USB), then run this from this folder
 
 {note}
 
+Settings (nvs) and everything on the SD card are left as they are.
+
 The release also has {single}, all of it in one image for M5Burner, Launcher
 and other tools that take one file. With esptool:
 
@@ -590,13 +599,13 @@ and other tools that take one file. With esptool:
 
 {single_note}
 
-Settings (nvs) and everything on the SD card are left as they are.
+{settings_note}
 
 The firmware is under the MIT License (LICENSE.txt), and contains the libraries listed in
 THIRD_PARTY_NOTICES.md, under their own licences. Source:
 https://github.com/philmillman/cardputer-suite
 """.format(name=name, version=version, site=SITE, args=args, note=note, single=single,
-           single_note=single_note)
+           single_note=single_note, settings_note=SINGLE_SETTINGS_NOTE)
 
 
 def release(out, only=None):
@@ -641,9 +650,10 @@ def release(out, only=None):
                      "command that writes them, in its README.txt. %s\n\n"
                      "`%s.bin` is all of it in one image, for M5Burner, Launcher and other "
                      "tools that take one file: `esptool.py --chip esp32s3 write_flash 0x0 "
-                     "%s.bin`. %s\n"
+                     "%s.bin`. %s %s\n"
                      % (SITE, " ".join(note.split()), stem, stem,
-                        " ".join(single_note_text.split())))
+                        " ".join(single_note_text.split()),
+                        " ".join(SINGLE_SETTINGS_NOTE.split())))
         print("%s is ready: %s %s: %s" % (folder, name, version, title))
 
 
