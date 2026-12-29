@@ -146,8 +146,8 @@ Clackputer has the board to itself too, since its sounds are part of the firmwar
 it replaces whichever firmwares are there, but Bay Mud's presets and projects stay in flash
 for when you flash it back.
 
-Settings in each firmware's own NVS namespace and
-everything on the SD card survive either way.
+Everything on the SD card survives either way. So do settings, each firmware's in its own
+NVS namespace, unless you flash a single image with esptool (below).
 
 ## Flashing
 
@@ -177,6 +177,11 @@ Each one has its app in the board's first slot, where Launcher installs from. So
 Workshop Cardputer's goes in Bay Mud's place (the zip and the web flasher keep the two
 side by side), and Sistra Cardputer's has a smaller sample pool, about 97 seconds, that
 fits beside Launcher.
+
+Written with esptool, a single image clears the settings of every firmware on the board,
+because it covers the `nvs` partition. The web flasher and the zip keep them. Bay Mud's
+presets and projects and Clackputer's songs are past the end of the Bay Mud, Workshop
+Cardputer and Clackputer images, so those three leave them alone.
 
 ## The SD card
 
