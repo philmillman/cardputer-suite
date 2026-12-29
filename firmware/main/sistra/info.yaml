@@ -8,7 +8,7 @@ firmware_type: full-replacement
 license_notes: >-
   The demo samples are public domain and CC0 recordings. The Sistra name and logo belong to their owners and are used with permission, outside the MIT License. THIRD_PARTY_NOTICES.md lists the libraries in the images.
 hosts:
-  - m5stack-cardputer # Cardputer-ADV only; the hardware registry has no Cardputer-ADV record yet
+  - m5stack-cardputer-adv # not the original: it needs the ADV's codec and motion sensor
 release_tags: "sistra-cardputer-v*"
 artifacts:
   - name: Web installer

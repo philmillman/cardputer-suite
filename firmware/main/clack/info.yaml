@@ -8,7 +8,7 @@ firmware_type: full-replacement
 license_notes: >-
   The built-in sounds are made from Josh Comeau's button-sounds, MIT. The nautical artifacts name and anchor aren't covered by the MIT License. THIRD_PARTY_NOTICES.md lists the libraries in the images.
 hosts:
-  - m5stack-cardputer # Cardputer-ADV only; the hardware registry has no Cardputer-ADV record yet
+  - m5stack-cardputer-adv # not the original: it needs the ADV's codec and motion sensor
 release_tags: "clackputer-v*"
 install:
   preserves: [user-data]
